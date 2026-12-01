@@ -1,0 +1,34 @@
+packages:
+  - packages/*
+  - apps/*
+
+# Safeguards agreed for M0. Ask the user before making an exception.
+ignoreScripts: true
+strictDepBuilds: true
+allowBuilds: {}
+minimumReleaseAge: 1440
+minimumReleaseAgeStrict: true
+blockExoticSubdeps: true
+
+# Peer dependencies must be listed explicitly. Problems fail the install.
+autoInstallPeers: false
+strictPeerDependencies: true
+
+# Do not install automatically before scripts run.
+verifyDepsBeforeRun: error
+saveExact: true
+
+catalog:
+  "@effect/atom-react": 4.1.7
+  "@effect/platform-node": 4.1.7
+  "@effect/vitest": 4.1.7
+  "@types/node": 24.12.4
+  "@types/react": 19.3.0
+  "@types/react-dom": 19.3.0
+  effect: 4.1.7
+  react: 19.3.0
+  react-dom: 19.3.0
+  redis: 6.2.1
+  scheduler: 0.28.0
+  vite: 8.3.6
+  vitest: 5.1.1

@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>C3Code v0.1 原型</title>
+<style>
+:root{
+  color-scheme:light;
+  --bg:#faf9f6;--side:#f2f0ea;--card:#fff;--text:#24231f;--muted:#67645c;--line:#e0ddd3;--control:#8d897e;
+  --hover:#e8e5dc;--user:#eeebe2;--accent:#2f6b5b;--on-accent:#fff;--soft:#e3efea;
+  --warn:#7d5200;--warn-soft:#fbf1dc;--bad:#9d372f;--bad-soft:#fae7e4;--add:#e3f2e6;--del:#fbe6e3;
+  --shadow:0 1px 2px #0000000a,0 8px 24px #0000000d;--r:14px;
+}
+@media (prefers-color-scheme:dark){:root{
+  color-scheme:dark;
+  --bg:#22221f;--side:#1b1b19;--card:#2b2b28;--text:#eeece5;--muted:#aeaaa0;--line:#3d3c37;--control:#858178;
+  --hover:#34332f;--user:#33322e;--accent:#86c5b1;--on-accent:#12241e;--soft:#26382f;
+  --warn:#edc475;--warn-soft:#3a3120;--bad:#f0a198;--bad-soft:#402a27;--add:#243a2a;--del:#432b28;
+  --shadow:0 1px 2px #0003,0 8px 24px #0003;
+}}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+button,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:default;opacity:.5}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+[tabindex="-1"]:focus{outline:none}
+[hidden]{display:none!important}
+h1,h2,h3,p,ul{margin:0}
+code{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.app{display:grid;grid-template-columns:256px minmax(0,1fr);height:100dvh}
+.app.panel-open{grid-template-columns:256px minmax(0,1fr) 392px}
+
+.side{background:var(--side);border-right:1px solid var(--line);padding:14px 10px;display:flex;flex-direction:column;gap:4px;overflow:auto}
+.brand{font-weight:650;padding:4px 10px 10px}
+.row{display:flex;align-items:center;gap:10px;width:100%;min-height:38px;padding:7px 10px;border:0;border-radius:9px;background:none;text-align:left}
+.row:hover{background:var(--hover)}
+.row[aria-current=page]{background:var(--hover);font-weight:550}
+.row .grow,.grow{flex:1;min-width:0}
+.clip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.group{font-size:12px;color:var(--muted);padding:16px 10px 4px}
+.project{margin-top:auto;padding:12px 10px 2px;font-size:13px;color:var(--muted)}
+
+.main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.top{display:flex;align-items:center;gap:8px;min-height:52px;padding:7px 16px}
+.top h1{font-size:15px;font-weight:550}
+.btn{min-height:34px;padding:5px 13px;border:1px solid var(--line);border-radius:9px;background:var(--card)}
+.btn:hover:not(:disabled){background:var(--hover)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:550}
+.btn.primary:hover:not(:disabled){background:var(--accent);filter:brightness(1.08)}
+.btn.danger{color:var(--bad)}
+.btn.plain{border-color:transparent;background:none}
+.icon{width:34px;padding:0;display:inline-grid;place-items:center;flex:none}
+.demo{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);border:1px dashed var(--control);border-radius:9px;padding:2px 4px 2px 9px}
+select{min-height:30px;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:2px 6px;max-width:150px}
+.demo select{border:0;background:none;font-size:12px}
+.scroll{flex:1;overflow:auto;padding:18px 24px 12px;scroll-padding:20px}
+.col{width:100%;max-width:728px;margin:0 auto}
+.stream{display:flex;flex-direction:column;gap:20px}
+.user{align-self:flex-end;max-width:84%;padding:10px 15px;border-radius:16px;background:var(--user);white-space:pre-wrap;overflow-wrap:anywhere}
+.lead{display:flex;flex-direction:column;gap:5px;overflow-wrap:anywhere}
+.by,.small{font-size:13px;color:var(--muted)}
+
+.card{border:1px solid var(--line);border-radius:var(--r);background:var(--card);overflow:hidden}
+.card>header{display:flex;align-items:center;gap:10px;padding:13px 16px}
+.card h2{font-size:15px;font-weight:600}
+.card .body{padding:0 16px 14px;display:flex;flex-direction:column;gap:10px}
+.card>footer{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px;border-top:1px solid var(--line)}
+.card.attn{border-color:var(--warn)}
+.note{padding:9px 12px;border-radius:9px;background:var(--warn-soft);color:var(--warn);font-size:14px}
+.cmd{display:block;padding:9px 12px;border-radius:9px;background:var(--side)}
+.task{display:flex;gap:12px;align-items:flex-start;padding:12px 16px;border-top:1px solid var(--line)}
+.worker{display:flex;gap:12px;align-items:center;width:100%;padding:11px 16px;border:0;border-top:1px solid var(--line);background:none;text-align:left}
+.worker:hover{background:var(--hover)}
+.worker:focus-visible{outline-offset:-2px}
+.st{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);white-space:nowrap}
+.st i{font-style:normal;width:16px;text-align:center}
+.st.working,.st.delivered{color:var(--accent)}
+.st.needs,.st.conflict{color:var(--warn);font-weight:550}
+.st.stopped{color:var(--bad)}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;font-size:14px;margin:0}
+.facts dt{color:var(--muted)}.facts dd{margin:0}
+
+.dock{padding:6px 24px 16px}
+.composer{border:1px solid var(--control);border-radius:18px;background:var(--card);box-shadow:var(--shadow);padding:11px 12px 9px 15px}
+.composer:focus-within{border-color:var(--accent)}
+textarea{display:block;width:100%;border:0;outline:0;background:none;resize:none;min-height:28px;max-height:180px;padding:2px 0}
+textarea::placeholder{color:var(--muted);opacity:1}
+.tools{display:flex;align-items:center;gap:6px;margin-top:7px}
+.tools select{border-color:transparent;background:none;font-size:13px}
+.tools select:hover{background:var(--hover)}
+.send{border-radius:50%}
+.welcome{min-height:100%;display:flex;flex-direction:column;justify-content:center;gap:8px;text-align:center}
+.welcome h2{font-size:27px;font-weight:500;letter-spacing:-.01em}
+
+.panel{border-left:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column;min-width:0;min-height:0}
+.panel>header{display:flex;align-items:center;gap:8px;min-height:52px;padding:7px 12px 7px 16px}
+.panel h2{font-size:15px;font-weight:600}
+.panel h3{font-size:13px;font-weight:550;color:var(--muted)}
+.pbody{flex:1;overflow:auto;padding:6px 16px 18px;display:flex;flex-direction:column;gap:14px}
+.pbody .worker{border:1px solid var(--line);border-radius:11px;background:var(--card);padding:10px 12px}
+.pbody .list{display:flex;flex-direction:column;gap:8px}
+.tabs{display:flex;gap:4px;padding:0 12px 8px}
+.tabs button{border:0;border-radius:8px;background:none;padding:5px 11px;color:var(--muted)}
+.tabs button:hover{background:var(--hover)}
+.tabs button[aria-selected=true]{background:var(--hover);color:var(--text);font-weight:550}
+.msg{border-left:2px solid var(--line);padding-left:11px;font-size:14px}
+.msg.ask{border-color:var(--warn)}
+.msg b{display:block;font-size:12px;font-weight:550;color:var(--muted)}
+.diff{border:1px solid var(--line);border-radius:10px;overflow:hidden;font:12.5px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace}
+.diff summary{padding:8px 11px;cursor:pointer;background:var(--side);overflow-wrap:anywhere}
+.diff div{padding:0 11px;white-space:pre-wrap;overflow-wrap:anywhere}
+.diff .a{background:var(--add)}.diff .d{background:var(--del)}
+.pdock{padding:8px 12px 12px;border-top:1px solid var(--line)}
+.pdock .composer{box-shadow:none;border-radius:13px;display:flex;align-items:end;gap:6px;padding:6px 6px 6px 12px}
+.backdrop{display:none}
+dialog{width:min(440px,calc(100vw - 32px));border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--text);padding:20px;box-shadow:var(--shadow)}
+dialog::backdrop{background:#0006}
+dialog h2{font-size:17px;margin-bottom:8px}
+dialog .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+
+@media (min-width:821px){#menu{display:none}}
+@media (max-width:1120px){
+  .app.panel-open{grid-template-columns:256px minmax(0,1fr)}
+  .panel{position:fixed;inset:0 0 0 auto;width:min(392px,100vw);z-index:4;box-shadow:var(--shadow)}
+}
+@media (max-width:820px){
+  .app,.app.panel-open{grid-template-columns:minmax(0,1fr)}
+  .side{position:fixed;inset:0 auto 0 0;width:min(286px,86vw);z-index:6;display:none}
+  .side.open{display:flex}
+  .side.open~.backdrop{display:block;position:fixed;inset:0;background:#0005;z-index:5}
+  .scroll{padding:14px 16px}.dock{padding:6px 12px 12px}.top{padding:7px 10px}
+  .demo span{display:none}.demo{padding-left:4px}.demo select{max-width:104px}
+  .task{flex-wrap:wrap}
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <nav class="side" id="side" aria-label="任务"></nav>
+  <div class="backdrop" id="backdrop"></div>
+  <main class="main">
+    <div class="top">
+      <button class="btn plain icon" id="menu" aria-label="打开任务列表" aria-expanded="false" aria-controls="side">☰</button>
+      <h1 class="grow clip" id="title"></h1>
+      <button class="btn plain" id="teamBtn" aria-expanded="false" aria-controls="panel">团队</button>
+      <label class="demo"><span>原型场景</span><select id="scene" aria-label="原型场景（正式产品中没有）"></select></label>
+    </div>
+    <div class="scroll" id="scroll"><div class="col" id="stream"></div></div>
+    <div class="dock"><div class="col">
+      <form class="composer" id="form">
+        <label class="sr" for="input">给主 agent 的消息</label>
+        <textarea id="input" rows="1"></textarea>
+        <div class="tools">
+          <select id="leadSel" aria-label="主 agent"><option value="claude">Claude 主导</option><option value="codex">Codex 主导</option></select>
+          <select id="mode" aria-label="权限模式"><option>每次询问</option></select>
+          <span class="grow"></span>
+          <button class="btn primary icon send" id="send" type="submit"></button>
+        </div>
+      </form>
+    </div></div>
+  </main>
+  <aside class="panel" id="panel" aria-label="团队" hidden></aside>
+</div>
+<dialog id="dlg" aria-labelledby="dlgTitle"></dialog>
+<div class="sr" role="status" id="live"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const AGENT = {claude:'Claude', codex:'Codex'};
+const STATUS = {queued:['○','排队中'],working:['●','工作中'],needs:['!','等你处理'],delivered:['✓','已交付'],stopped:['■','已停止'],conflict:['!','有冲突']};
+const PROMPT = '给登录接口加上速率限制：按账号和 IP 计算，每分钟最多 5 次。补上测试。';
+
+const WORKERS = {
+  impl:{name:'后端实现', scope:'src/auth/**、依赖文件', goal:'给登录接口加上速率限制，超过限制时返回 429 和 Retry-After。', accept:'登录成功和失败都计入次数；不改变现有的返回格式。',
+    diff:[['src/auth/login.ts',[['a','await limitLogin(input.account, request.ip)']]],['src/auth/rate-limit.ts',[['a','export async function limitLogin(account, ip) { … }']]]],
+    deps:[['package.json',[['a','"rate-limiter-flexible": "…"']]],['package-lock.json',[['a','（依赖记录）']]]]},
+  test:{name:'测试', scope:'tests/auth/**、依赖文件', goal:'按照约定测试次数限制、返回内容和时间窗口重置。', accept:'覆盖同一账号、同一 IP、超过限制和时间窗口重置。',
+    diff:[['tests/auth/login-rate-limit.test.ts',[['a','it("第 6 次请求返回 429", async () => {'],['a','  expect(response.status).toBe(429)'],['a','})']]],['package.json',[['a','"supertest": "…"']]],['package-lock.json',[['a','（依赖记录）']]]]},
+  review:{name:'独立审阅', scope:'只读', goal:'检查合并后的改动是否符合原始需求，并指出问题。', accept:'使用没有参与实现的新会话；不修改文件。', diff:[]}
+};
+const diffFor = id => [...WORKERS[id].diff, ...(id === 'impl' && !s.denied ? WORKERS.impl.deps : [])];
+const fileCount = () => new Set(Object.keys(WORKERS).flatMap(id => diffFor(id).map(d => d[0]))).size;
+const BASE_AGENTS = {impl:'codex', test:'claude', review:'codex'};
+
+const SCENES = {
+  empty:   {label:'新任务', w:null},
+  plan:    {label:'确认计划', w:null},
+  working: {label:'工作中', w:['working','working','queued'], n:4},
+  needs:   {label:'等你批准', w:['needs','working','queued'], n:4},
+  conflict:{label:'有冲突', w:['conflict','conflict','queued'], n:6},
+  review:  {label:'审阅中', w:['delivered','delivered','working'], n:7},
+  ready:   {label:'等你确认', w:['delivered','delivered','delivered'], n:11},
+  saved:   {label:'已保存', w:['delivered','delivered','delivered'], n:11},
+  stopped: {label:'已停止', w:['stopped','stopped','stopped'], n:4}
+};
+const MESSAGES = [
+  ['主 agent','后端实现','接口约定：超过限制时返回 429 和 Retry-After。'],
+  ['主 agent','测试','按同一约定编写测试，不用等实现完成。'],
+  ['测试','主 agent','次数按账号计算，还是按 IP 计算？',true],
+  ['主 agent','测试、后端实现','原始需求已经说明：账号和 IP 都要计算。'],
+  ['后端实现','主 agent','已交付。改动见“改动”标签。'],
+  ['测试','主 agent','已交付：新增了测试文件，并修改了依赖文件。'],
+  ['主 agent','独立审阅','两份改动已经合并，请检查合并后的版本。'],
+  ['独立审阅','主 agent','缺少时间窗口重置的测试。',true],
+  ['主 agent','测试','请补上这个测试（第 1 次返工，最多 2 次）。'],
+  ['测试','主 agent','已补上时间窗口重置的测试。'],
+  ['独立审阅','主 agent','已重新检查最新版本，没有新的问题。']
+];
+
+const s = {scene:'empty', prompt:PROMPT, lead:'claude', agents:{...BASE_AGENTS}, extra:[], override:{}, direct:{}, denied:false, panel:false, worker:null, tab:'task'};
+const status = id => s.override[id] || SCENES[s.scene].w?.[Object.keys(WORKERS).indexOf(id)] || 'queued';
+const running = () => ['working','needs','review'].includes(s.scene);
+const pill = st => `<span class="st ${st}"><i aria-hidden="true">${STATUS[st][0]}</i>${STATUS[st][1]}</span>`;
+const say = t => { $('live').textContent = ''; setTimeout(() => $('live').textContent = t, 30); };
+
+function sidebar(){
+  const here = s.scene !== 'empty';
+  const attention = ['plan','needs','conflict','ready'].includes(s.scene);
+  const current = `<button class="row" aria-current="page"><span class="grow clip">登录速率限制</span>${attention?'<span class="st needs"><i aria-hidden="true">!</i><span class="sr">等你处理</span></span>':''}</button>`;
+  $('side').innerHTML = `<div class="brand">C3Code</div>
+    <button class="row" data-act="new"><span aria-hidden="true">＋</span><span class="grow">新任务</span></button>
+    ${here && attention ? `<div class="group">等你处理</div>${current}` : ''}
+    ${here && running() && !attention ? `<div class="group">进行中</div>${current}` : ''}
+    ${here && !running() && !attention ? `<div class="group">最近</div>${current}` : ''}
+    <div class="project clip">项目：example-app</div>`;
+}
+
+function workerRow(id){
+  const w = WORKERS[id], st = status(id);
+  return `<button class="worker" data-act="open" data-id="${id}"><span class="grow"><span>${w.name}</span><br><span class="small">${AGENT[s.agents[id]]} · ${esc(w.scope)}</span></span>${pill(st)}</button>`;
+}
+function teamCard(){
+  const ids = Object.keys(WORKERS), done = ids.filter(i => status(i) === 'delivered').length;
+  return `<section class="card"><header><h2 class="grow">团队</h2><span class="small">${done}/${ids.length} 已交付</span></header>${ids.map(workerRow).join('')}</section>`;
+}
+function planCard(){
+  return `<section class="card attn"><header><h2 class="grow" tabindex="-1" data-focus>团队计划</h2><span class="small">3 个 agent</span></header>
+    <div class="body"><p>先由两个 agent 同时工作，再由一个新会话检查合并后的结果。</p>
+    <p class="note">“后端实现”和“测试”都可能修改依赖文件（package.json 和 lockfile）。它们会分开工作，合并时可能出现冲突。</p>
+    <p class="note">你有 3 个未提交的文件改动。agent 从最新的 commit 开始工作，看不到这些改动，也不会修改它们。</p></div>
+    ${Object.entries(WORKERS).map(([id,w]) => `<div class="task"><div class="grow"><strong>${w.name}</strong><p>${esc(w.goal)}</p><span class="small">范围：${esc(w.scope)}</span></div>
+      <select data-agent="${id}" aria-label="${w.name}使用的 agent">${Object.entries(AGENT).map(([k,v]) => `<option value="${k}"${s.agents[id]===k?' selected':''}>${v}</option>`).join('')}</select></div>`).join('')}
+    <footer><button class="btn primary" data-act="start">开始协作</button><button class="btn" data-act="edit">修改计划</button></footer></section>`;
+}
+const lead = html => `<div class="lead"><span class="by">主 agent · ${AGENT[s.lead]}</span><div>${html}</div></div>`;
+
+function stream(){
+  if (s.scene === 'empty') return `<div class="welcome"><h2 tabindex="-1" data-focus>今天想完成什么？</h2><p class="small">描述目标。主 agent 会安排分工，经你确认后再开始。</p></div>`;
+  const out = [`<div class="user">${esc(s.prompt)}</div>`];
+  if (s.scene === 'plan') out.push(lead('我把任务分成三部分。请先确认计划。'), planCard());
+  else {
+    out.push(lead('计划已经确认。每个负责实现的 agent 都有独立的工作目录。'), teamCard());
+    if (s.denied) out.push(lead('你拒绝了安装依赖。“后端实现”会改用不需要新依赖的方案。'));
+    if (s.scene === 'needs') out.push(`<section class="card attn"><header><h2 class="grow" tabindex="-1" data-focus>允许“后端实现”运行这个命令吗？</h2></header>
+      <div class="body"><code class="cmd">npm install rate-limiter-flexible</code><p>会修改 package.json 和 package-lock.json，并从网络下载代码。安装时可能运行脚本。</p><p class="small">只对这一次有效。主 agent 不能替你批准。</p></div>
+      <footer><button class="btn primary" data-act="allow">允许一次</button><button class="btn" data-act="deny">拒绝</button></footer></section>`);
+    if (s.scene === 'conflict') out.push(`<section class="card attn"><header><h2 class="grow" tabindex="-1" data-focus>有 2 个文件发生冲突</h2></header>
+      <div class="body"><code class="cmd">package.json<br>package-lock.json</code><p>两个 agent 修改了相同的位置。已经停止合并，两份改动都还在。</p></div>
+      <footer><button class="btn primary" data-act="resolve">让主 agent 提出方案</button><button class="btn" data-act="team">查看两份改动</button></footer></section>`);
+    if (s.scene === 'review') out.push(lead('两份改动已经合并。没有参与实现的新会话正在检查。'));
+    if (s.scene === 'ready') out.push(lead('团队已经完成工作，请检查结果。'), `<section class="card attn"><header><h2 class="grow" tabindex="-1" data-focus>结果等你确认</h2><span class="st needs"><i aria-hidden="true">!</i>未验证</span></header>
+      <div class="body"><dl class="facts"><dt>改动</dt><dd>${fileCount()} 个文件，都在约定范围内</dd><dt>测试</dt><dd>测试 agent 表示已通过。C3Code 没有独立运行测试</dd><dt>审阅</dt><dd>发现 1 个问题；修复后已重新检查最新版本</dd></dl></div>
+      <footer><button class="btn primary" data-act="save">保存到新分支…</button><button class="btn" data-act="team">查看改动</button><button class="btn plain" data-act="edit">继续修改</button></footer></section>`);
+    if (s.scene === 'saved') out.push(`<section class="card"><header><h2 class="grow" tabindex="-1" data-focus>已保存到新分支</h2><span class="small">未验证</span></header><div class="body"><code class="cmd">c3/login-rate-limit</code><p>当前分支和未提交的改动都没有变化。</p></div></section>`);
+    if (s.scene === 'stopped') out.push(`<section class="card"><header><h2 class="grow" tabindex="-1" data-focus>团队已停止</h2></header><div class="body"><p>已完成的改动和记录都会保留，没有合并到任何分支。</p></div><footer><button class="btn" data-act="edit">告诉主 agent 下一步怎么做</button></footer></section>`);
+  }
+  s.extra.forEach(t => out.push(`<div class="user">${esc(t)}</div>`, lead('<span class="small">这是原型，没有连接真实的 agent。正式版本会把消息发给主 agent。</span>')));
+  return `<div class="stream">${out.join('')}</div>`;
+}
+
+function panel(){
+  const open = s.panel && SCENES[s.scene].w;
+  $('panel').hidden = !open; $('app').classList.toggle('panel-open', !!open);
+  $('teamBtn').hidden = !SCENES[s.scene].w; $('teamBtn').setAttribute('aria-expanded', String(!!open));
+  if (!open) return;
+  const msgs = MESSAGES.slice(0, SCENES[s.scene].n);
+  const msg = ([f,t,x,ask]) => `<div class="msg${ask?' ask':''}"><b>${esc(f)} → ${esc(t)}</b>${esc(x)}</div>`;
+  if (!s.worker) {
+    $('panel').innerHTML = `<header><h2 class="grow" tabindex="-1" id="pTitle">团队</h2>${running()?'<button class="btn plain danger" data-act="stopAll">全部停止</button>':''}<button class="btn plain icon" data-act="close" aria-label="关闭团队面板">×</button></header>
+      <div class="pbody"><div class="list">${Object.keys(WORKERS).map(workerRow).join('')}</div><h3>团队消息</h3><div class="list">${msgs.map(msg).join('')}</div></div>`;
+    return;
+  }
+  const id = s.worker, w = WORKERS[id], st = status(id);
+  const mine = msgs.filter(m => m[0].includes(w.name) || m[1].includes(w.name));
+  const tabs = {task:'任务', progress:'进展', changes:'改动'};
+  const hasDiff = ['delivered','conflict'].includes(st) && diffFor(id).length;
+  const body = {
+    task:`<dl class="facts"><dt>目标</dt><dd>${esc(w.goal)}</dd><dt>范围</dt><dd>${esc(w.scope)}</dd><dt>完成标准</dt><dd>${esc(w.accept)}</dd><dt>工作目录</dt><dd>${id==='review'?'合并结果的只读副本':'独立的 worktree'}</dd></dl><p class="note">${id==='review'?'审阅结束后，会检查文件是否有变化。':'范围不能完全阻止 agent 修改其他文件。交付时会检查，超出范围的改动要由你确认。'}</p>`,
+    progress:`<div class="list">${mine.map(msg).join('')}${(s.direct[id]||[]).map(t => msg(['你',w.name,t])).join('') || ''}</div>${mine.length||(s.direct[id]||[]).length?'':'<p class="small">还没有消息。</p>'}`,
+    changes: hasDiff ? diffFor(id).map(([p,l]) => `<details class="diff" open><summary>${esc(p)}</summary>${l.map(([k,t]) => `<div class="${k}">${k==='a'?'+':'−'} ${esc(t)}</div>`).join('')}</details>`).join('') + '<p class="small">原型只显示部分改动。</p>' : `<p class="small">${id==='review'?'审阅 agent 不修改文件。':'交付后会在这里显示改动。'}</p>`
+  }[s.tab];
+  const active = ['working','needs'].includes(st);
+  $('panel').innerHTML = `<header><button class="btn plain icon" data-act="back" aria-label="返回团队">←</button><div class="grow clip"><h2 class="clip" tabindex="-1" id="pTitle">${w.name}</h2></div>${pill(st)}<button class="btn plain icon" data-act="close" aria-label="关闭团队面板">×</button></header>
+    <div class="tabs" role="tablist" aria-label="${w.name}">${Object.entries(tabs).map(([k,v]) => `<button role="tab" id="tab-${k}" aria-controls="tabBody" aria-selected="${s.tab===k}" tabindex="${s.tab===k?0:-1}" data-act="tab" data-tab="${k}">${v}</button>`).join('')}</div>
+    <div class="pbody" role="tabpanel" id="tabBody" aria-labelledby="tab-${s.tab}" tabindex="0"><span class="small">${AGENT[s.agents[id]]}</span>${body}${active?`<div><button class="btn danger" data-act="stopOne">停止这个 agent</button></div>`:''}</div>
+    ${active?`<div class="pdock"><form class="composer" id="pform"><label class="sr" for="pinput">给${w.name}的消息</label><textarea id="pinput" rows="1" placeholder="给${w.name}发消息，主 agent 也会看到"></textarea><button class="btn primary icon send" aria-label="发送">↑</button></form></div>`:''}`;
+}
+
+function sendState(){
+  const stop = running() && !$('input').value.trim();
+  $('send').textContent = stop ? '■' : '↑';
+  $('send').setAttribute('aria-label', stop ? '停止整个团队' : '发送');
+  $('send').disabled = !stop && !$('input').value.trim();
+}
+function grow(t){ t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 180) + 'px'; }
+
+function render({focus=false, focusPanel=false}={}){
+  sidebar(); $('stream').innerHTML = stream(); $('stream').style.height = s.scene === 'empty' ? '100%' : '';
+  panel();
+  $('title').textContent = s.scene === 'empty' ? '' : '登录速率限制';
+  $('scene').value = s.scene; $('leadSel').value = s.lead; $('leadSel').disabled = s.scene !== 'empty';
+  $('input').placeholder = s.scene === 'empty' ? '描述要完成的目标…' : '给主 agent 发消息…';
+  sendState();
+  const target = $('stream').querySelector('[data-focus]');
+  if (focusPanel && $('pTitle')) $('pTitle').focus();
+  else if (focus && target) { target.focus({preventScroll:true}); (target.closest('.card') || target).scrollIntoView({block:'nearest'}); }
+}
+function go(scene, opts={}){
+  s.scene = scene; s.override = {};
+  if (['needs','conflict'].includes(scene)) s.denied = false;
+  if (['empty','plan'].includes(scene)) { s.denied = false; s.direct = {}; s.extra = []; s.panel = false; s.worker = null; }
+  if (scene === 'empty') { s.prompt = PROMPT; s.agents = {...BASE_AGENTS}; }
+  render({focus:true, ...opts}); say(SCENES[scene].label);
+}
+function confirmBox(title, text, label, cls, done){
+  const d = $('dlg');
+  d.innerHTML = `<h2 id="dlgTitle">${esc(title)}</h2><p>${esc(text)}</p><div class="acts"><button class="btn" value="no" data-close autofocus>取消</button><button class="btn ${cls}" data-ok>${esc(label)}</button></div>`;
+  d.querySelector('[data-close]').onclick = () => d.close();
+  d.querySelector('[data-ok]').onclick = () => { d.close(); done(); };
+  d.showModal();
+}
+function setMenu(open){
+  $('side').classList.toggle('open', open); $('menu').setAttribute('aria-expanded', String(open));
+  if (open) $('side').querySelector('button').focus();
+}
+let opener = null;
+function closePanel(){
+  s.panel = false; s.worker = null; render();
+  const back = opener && document.querySelector(opener); (back || $('teamBtn')).focus(); opener = null;
+}
+const stopAll = () => confirmBox('停止整个团队？','主 agent 和所有正在工作的 agent 都会停止。已完成的改动会保留，不会合并。','全部停止','danger',() => go('stopped'));
+
+const ACT = {
+  new(){ setMenu(false); go('empty'); $('input').focus(); },
+  start(){ go('working'); },
+  edit(){ $('input').focus(); },
+  allow(){ s.denied = false; go('working'); },
+  deny(){ s.denied = true; go('working'); },
+  resolve(){ confirmBox('采用主 agent 的方案？','保留两个依赖，然后重新生成 lockfile。运行命令前仍会单独请求批准。合并后的结果会交给新会话审阅。','采用方案','primary',() => go('review')); },
+  team(){ opener = '#teamBtn'; s.panel = true; s.worker = null; render({focusPanel:true}); },
+  open(b){ if (!$('panel').contains(b)) opener = `#stream [data-act=open][data-id=${b.dataset.id}]`; s.panel = true; s.worker = b.dataset.id; s.tab = 'task'; render({focusPanel:true}); },
+  back(){ s.worker = null; render({focusPanel:true}); },
+  close: closePanel,
+  tab(b){ s.tab = b.dataset.tab; panel(); $('tab-' + s.tab).focus(); },
+  stopAll,
+  stopOne(){ const id = s.worker; confirmBox(`停止“${WORKERS[id].name}”？`,'其他 agent 会继续工作。主 agent 会问你是重新分配这个任务，还是取消它。','停止','danger',() => { s.override[id] = 'stopped'; if (s.scene === 'needs' && id === 'impl') s.scene = 'working'; render({focusPanel:true}); say(WORKERS[id].name + '已停止'); }); },
+  save(){ confirmBox('保存到新分支？','会创建 c3/login-rate-limit。不会修改当前分支，不会影响未提交的改动，也不会推送。结果仍会标为“未验证”。','创建分支','primary',() => go('saved')); }
+};
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && ACT[b.dataset.act]) ACT[b.dataset.act](b); });
+document.addEventListener('change', e => {
+  if (e.target.dataset.agent) s.agents[e.target.dataset.agent] = e.target.value;
+  if (e.target.id === 'scene') go(e.target.value);
+  if (e.target.id === 'leadSel') s.lead = e.target.value;
+});
+document.addEventListener('input', e => { if (e.target.tagName === 'TEXTAREA') grow(e.target); if (e.target.id === 'input') sendState(); });
+document.addEventListener('keydown', e => {
+  const composing = e.isComposing || e.keyCode === 229;
+  if (e.target.tagName === 'TEXTAREA' && e.key === 'Enter' && !e.shiftKey && !composing) {
+    e.preventDefault(); if (e.target.value.trim()) e.target.form.requestSubmit(); return;
+  }
+  if (e.target.getAttribute('role') === 'tab' && ['ArrowLeft','ArrowRight'].includes(e.key)) {
+    const all = [...e.target.parentElement.children], n = (all.indexOf(e.target) + (e.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length;
+    ACT.tab(all[n]); return;
+  }
+  if (e.key === 'Escape' && !composing && !$('dlg').open) {
+    if ($('side').classList.contains('open')) { setMenu(false); $('menu').focus(); }
+    else if (s.panel && !$('panel').hidden) closePanel();
+  }
+});
+document.addEventListener('submit', e => {
+  e.preventDefault();
+  if (e.target.id === 'pform') {
+    const v = $('pinput').value.trim(); if (!v) return;
+    (s.direct[s.worker] ||= []).push(v); s.tab = 'progress'; panel(); $('pinput').focus(); say('消息已发送，主 agent 也能看到'); return;
+  }
+  const v = $('input').value.trim();
+  if (!v) { if (running()) stopAll(); return; }
+  $('input').value = ''; grow($('input'));
+  if (s.scene === 'empty') { s.prompt = v; s.scene = 'plan'; render({focus:true}); say('团队计划等你确认'); }
+  else { s.extra.push(v); render(); $('scroll').scrollTop = $('scroll').scrollHeight; }
+});
+$('teamBtn').onclick = () => s.panel ? closePanel() : ACT.team();
+$('menu').onclick = () => setMenu(!$('side').classList.contains('open'));
+$('backdrop').onclick = () => { setMenu(false); $('menu').focus(); };
+$('scene').innerHTML = Object.entries(SCENES).map(([k,v]) => `<option value="${k}">${v.label}</option>`).join('');
+render(); $('input').focus();
+</script>
+</body>
+</html>

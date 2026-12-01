@@ -1,0 +1,66 @@
+# M0 checks. M0 cannot fully pass until this workflow passes on both Node versions.
+# Windows will be added if we decide to support it.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Read-only. No secrets are used, and nothing is published.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  m0:
+    name: M0 (Node ${{ matrix.node }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["26.13.1", "24.22.3"]
+    defaults:
+      run:
+        shell: bash
+        working-directory: work/m0-spike/project
+    env:
+      # Every check compares the Node version it runs on with this one.
+      M0_EXPECT_NODE: v${{ matrix.node }}
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # Only starts Corepack and the selector script. Node 24 still includes
+      # Corepack, but Node 26 does not. pnpm downloads the Node version under test.
+      - name: Set up Node to start pnpm
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24.22.3"
+          package-manager-cache: false
+
+      # package.json pins pnpm's exact version and checksum.
+      - name: Turn on the pinned pnpm
+        run: corepack enable pnpm
+
+      - name: Select the Node version to test
+        run: node ci/select-node.mjs ${{ matrix.node }}
+
+      # pnpm-workspace.yaml blocks install scripts and packages less than 24 hours old.
+      # There is no shared cache, so every run also tests a first-time install.
+      - name: Install from the lockfile
+        run: pnpm install --frozen-lockfile
+
+      - name: Run all checks
+        run: pnpm check
+
+      - name: Test the built server
+        run: pnpm smoke

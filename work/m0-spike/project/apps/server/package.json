@@ -1,0 +1,24 @@
+{
+  "name": "@m0/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node src/main.ts",
+    "build": "tsdown",
+    "start": "node dist/main.mjs",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@m0/contracts": "workspace:*",
+    "effect": "catalog:",
+    "redis": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "tsdown": "0.23.7",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}
