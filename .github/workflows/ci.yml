@@ -1,5 +1,5 @@
-# M0 checks. M0 cannot fully pass until this workflow passes on both Node versions.
-# Windows will be added if we decide to support it.
+# Runs the M0 checks on both tested Node versions.
+# v0.1 does not support Windows, so it is not tested here.
 name: CI
 
 on:

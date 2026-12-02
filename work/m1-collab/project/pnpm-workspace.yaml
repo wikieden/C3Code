@@ -1,0 +1,29 @@
+packages:
+  - .
+
+# Safeguards agreed for M0 and kept for M1. Ask the user before making an exception.
+ignoreScripts: true
+strictDepBuilds: true
+allowBuilds: {}
+minimumReleaseAge: 1440
+minimumReleaseAgeStrict: true
+blockExoticSubdeps: true
+
+# Peer dependencies must be listed explicitly. Problems fail the install.
+autoInstallPeers: false
+strictPeerDependencies: true
+
+# Do not install automatically before scripts run.
+verifyDepsBeforeRun: error
+saveExact: true
+
+overrides:
+  # C3Code runs the Claude Code the user installed, so the SDK's own copies are not needed.
+  "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-darwin-arm64": "-"
+  "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-darwin-x64": "-"
+  "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-linux-arm64": "-"
+  "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-linux-arm64-musl": "-"
+  "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-linux-x64": "-"
+  "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-linux-x64-musl": "-"
+  "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-win32-arm64": "-"
+  "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-win32-x64": "-"

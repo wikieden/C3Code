@@ -18,3 +18,9 @@ dist/
 !.env.example
 .claude/settings.local.json
 .DS_Store
+
+# Generated from the local Codex CLI. Regenerate with the steps in CODEX-SCHEMA-CHECK.md.
+work/m1-collab/results/codex-schema-*/
+
+# R0 reports from real CLIs: local paths and account details. Kept on this Mac only.
+work/m1-collab/results/r0-runs/

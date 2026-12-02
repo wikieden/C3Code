@@ -1,0 +1,603 @@
+/**
+ * Collaboration rules as pure functions: `decide` turns a command into events
+ * and `evolve` applies them. No I/O, clocks or random values. The store calls
+ * `decide` inside its transaction, so every check here holds at commit time.
+ */
+import type { Actor, AgentCommand, Command, Event, Plan, Provider, Role, TaskContract } from "./contracts.ts"
+
+/** Agents besides the lead, including the reviewer. This is not a spending cap. */
+export const MAX_AGENTS = 3
+
+export type ProcessStatus =
+  | "requested" // saved, but nothing has been started
+  | "starting" // saved just before the process is started; its PID is not known yet
+  | "running"
+  | "unknown" // processes were found, or could not be checked
+  | "interrupted" // no running processes were found, work unfinished
+  | "stopped" // no running processes were found after the team was stopped
+
+export interface Agent {
+  readonly id: string
+  readonly role: Role
+  readonly provider: Provider
+  readonly taskId: string | null
+  readonly process: ProcessStatus
+  readonly launchId: string | null
+  readonly pid: number | null
+  readonly startTime: string | null
+  readonly turn: { readonly id: string; readonly phase: "sending" | "active" } | null
+  readonly detail: string
+}
+
+export interface Question {
+  readonly id: string
+  readonly agentId: string
+  readonly text: string
+  readonly status: "lead" | "user" | "answered"
+  readonly escalation: string | null
+  readonly answer: { readonly by: "lead" | "user"; readonly text: string } | null
+}
+
+export interface Message {
+  readonly id: string
+  readonly to: string
+  readonly kind: Extract<Event, { _tag: "MessageQueued" }>["kind"]
+  readonly body: unknown
+  readonly delivery: "queued" | "sending" | "delivered" | "unsent" | "unknown"
+  readonly turnId: string | null
+}
+
+interface VersionedPlan {
+  readonly version: number
+  readonly plan: Plan
+}
+
+export interface Team {
+  readonly exists: boolean
+  readonly goal: string
+  readonly status: "active" | "stopping" | "stopped" | "interrupted"
+  readonly planVersion: number
+  readonly pending: VersionedPlan | null
+  readonly approved: VersionedPlan | null
+  readonly agents: Readonly<Record<string, Agent>>
+  readonly questions: ReadonlyArray<Question>
+  readonly results: Readonly<Record<string, string>>
+  readonly review: { readonly verdict: string; readonly summary: string } | null
+  readonly messages: ReadonlyArray<Message>
+}
+
+export const emptyTeam: Team = {
+  exists: false,
+  goal: "",
+  status: "active",
+  planVersion: 0,
+  pending: null,
+  approved: null,
+  agents: {},
+  questions: [],
+  results: {},
+  review: null,
+  messages: [],
+}
+
+/** Looks up saved entries only. `record["constructor"]` would find a built-in instead. */
+export const own = <A>(record: Readonly<Record<string, A>>, key: string): A | undefined =>
+  Object.hasOwn(record, key) ? record[key] : undefined
+
+// ---- evolve ----------------------------------------------------------------
+
+const patchAgent = (team: Team, id: string, patch: Partial<Agent>): Team => {
+  const agent = own(team.agents, id)
+  if (agent === undefined) throw new Error(`event refers to unknown agent ${id}`)
+  return { ...team, agents: { ...team.agents, [id]: { ...agent, ...patch } } }
+}
+
+const patchQuestion = (team: Team, id: string, patch: Partial<Question>): Team => ({
+  ...team,
+  questions: team.questions.map((q) => (q.id === id ? { ...q, ...patch } : q)),
+})
+
+const patchMessages = (team: Team, ids: ReadonlyArray<string>, patch: Partial<Message>): Team => ({
+  ...team,
+  messages: team.messages.map((m) => (ids.includes(m.id) ? { ...m, ...patch } : m)),
+})
+
+export const evolve = (team: Team, event: Event): Team => {
+  switch (event._tag) {
+    case "TeamCreated":
+      return { ...team, exists: true, goal: event.goal }
+    case "AgentRequested":
+      return {
+        ...team,
+        agents: {
+          ...team.agents,
+          [event.agentId]: {
+            id: event.agentId,
+            role: event.role,
+            provider: event.provider,
+            taskId: event.taskId,
+            process: "requested",
+            launchId: null,
+            pid: null,
+            startTime: null,
+            turn: null,
+            detail: "",
+          },
+        },
+      }
+    case "AgentRelaunchRequested":
+      return patchAgent(team, event.agentId, {
+        process: "requested",
+        launchId: null,
+        pid: null,
+        startTime: null,
+        turn: null,
+        detail: "",
+      })
+    case "LaunchStarting":
+      return patchAgent(team, event.agentId, { process: "starting", launchId: event.launchId })
+    case "LaunchRunning":
+      return patchAgent(team, event.agentId, { process: "running", pid: event.pid, startTime: event.startTime })
+    case "AgentEnded":
+      return patchAgent(team, event.agentId, { process: event.outcome, turn: null, detail: event.detail })
+    case "PlanProposed":
+      return { ...team, planVersion: event.version, pending: { version: event.version, plan: event.plan } }
+    case "PlanDecided":
+      return { ...team, pending: null, approved: event.approved ? team.pending : team.approved }
+    case "QuestionAsked":
+      return {
+        ...team,
+        questions: [
+          ...team.questions,
+          {
+            id: event.questionId,
+            agentId: event.agentId,
+            text: event.text,
+            status: "lead",
+            escalation: null,
+            answer: null,
+          },
+        ],
+      }
+    case "QuestionEscalated":
+      return patchQuestion(team, event.questionId, { status: "user", escalation: event.text })
+    case "QuestionAnswered":
+      return patchQuestion(team, event.questionId, {
+        status: "answered",
+        answer: { by: event.by, text: event.text },
+      })
+    case "ResultSubmitted":
+      return { ...team, results: { ...team.results, [event.taskId]: event.summary } }
+    case "ReviewSubmitted":
+      return { ...team, review: { verdict: event.verdict, summary: event.summary } }
+    case "MessageQueued":
+      return {
+        ...team,
+        messages: [
+          ...team.messages,
+          {
+            id: event.messageId,
+            to: event.to,
+            kind: event.kind,
+            body: event.body,
+            delivery: event.delivery,
+            turnId: null,
+          },
+        ],
+      }
+    case "MessageRequeued":
+      return patchMessages(team, [event.messageId], { delivery: "queued", turnId: null })
+    case "MessagesHeld":
+      return patchMessages(team, event.messageIds, { delivery: event.delivery })
+    case "TurnSending":
+      return patchMessages(
+        patchAgent(team, event.agentId, { turn: { id: event.turnId, phase: "sending" } }),
+        event.messageIds,
+        { delivery: "sending", turnId: event.turnId },
+      )
+    case "TurnStarted":
+      return {
+        ...patchAgent(team, event.agentId, { turn: { id: event.turnId, phase: "active" } }),
+        messages: team.messages.map((m) => (m.turnId === event.turnId ? { ...m, delivery: "delivered" as const } : m)),
+      }
+    case "TurnCompleted":
+      return patchAgent(team, event.agentId, { turn: null })
+    case "TeamStatusChanged":
+      return { ...team, status: event.status }
+  }
+}
+
+// ---- decide ----------------------------------------------------------------
+
+export type Decision =
+  | { readonly _tag: "Accepted"; readonly events: ReadonlyArray<Event>; readonly result: unknown }
+  | { readonly _tag: "Rejected"; readonly reason: string }
+
+const reject = (reason: string): Decision => ({ _tag: "Rejected", reason })
+const accept = (events: ReadonlyArray<Event>, result: unknown = { ok: true }): Decision => ({
+  _tag: "Accepted",
+  events,
+  result,
+})
+
+/** The only tools each role has. The MCP list and this check both use it. */
+export const ROLE_COMMANDS: Readonly<Record<Role, ReadonlyArray<AgentCommand["_tag"]>>> = {
+  lead: ["ProposePlan", "AssignTask", "AnswerQuestion", "AskUser", "StartReview"],
+  worker: ["AskLead", "SubmitResult"],
+  reviewer: ["SubmitReview"],
+}
+
+export const hasEnded = (process: ProcessStatus) => process === "stopped" || process === "interrupted"
+const mayBeAlive = (process: ProcessStatus) => process === "starting" || process === "running" || process === "unknown"
+
+/** The current launch of a running agent in an active team. Nothing else may act. */
+export const isCurrentAgent = (team: Team, agentId: string, launchId: string): boolean => {
+  const agent = own(team.agents, agentId)
+  return team.status === "active" && agent?.process === "running" && agent.launchId === launchId
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** Collects events and applies each one, so later steps see earlier changes. */
+class Draft {
+  readonly events: Array<Event> = []
+  team: Team
+  constructor(team: Team) {
+    this.team = team
+  }
+  add(event: Event) {
+    this.events.push(event)
+    this.team = evolve(this.team, event)
+    return this
+  }
+  message(to: string, kind: Message["kind"], body: unknown) {
+    const process = own(this.team.agents, to)?.process
+    const held = process === undefined || hasEnded(process) || process === "unknown"
+    return this.add({
+      _tag: "MessageQueued",
+      messageId: `m${this.team.messages.length + 1}`,
+      to,
+      kind,
+      body,
+      delivery: held ? "unsent" : "queued",
+    })
+  }
+  /** Ends a launch. Waiting messages are kept but never sent automatically. */
+  end(agent: Agent, outcome: "stopped" | "interrupted" | "unknown", detail: string) {
+    const mine = this.team.messages.filter((m) => m.to === agent.id)
+    const queued = mine.filter((m) => m.delivery === "queued").map((m) => m.id)
+    const sending = mine.filter((m) => m.delivery === "sending").map((m) => m.id)
+    if (queued.length > 0) this.add({ _tag: "MessagesHeld", messageIds: queued, delivery: "unsent" })
+    // It may or may not have arrived, so it must not be sent again automatically.
+    if (sending.length > 0) this.add({ _tag: "MessagesHeld", messageIds: sending, delivery: "unknown" })
+    this.add({ _tag: "AgentEnded", agentId: agent.id, launchId: agent.launchId, outcome, detail })
+    return this.settleStop()
+  }
+  /** "Stopped" appears only when no running processes were found for any agent. This cannot prove that all exited. */
+  settleStop() {
+    if (this.team.status === "stopping" && Object.values(this.team.agents).every((a) => hasEnded(a.process))) {
+      this.add({ _tag: "TeamStatusChanged", status: "stopped" })
+    }
+    return this
+  }
+}
+
+const planProblem = (team: Team, plan: Plan): string | null => {
+  const ids = plan.tasks.map((t) => t.taskId)
+  if (new Set(ids).size !== ids.length) return "task ids must be unique"
+  const started = Object.values(team.agents)
+  const taskAgents = new Set([...ids, ...started.flatMap((a) => (a.taskId === null ? [] : [a.taskId]))])
+  const reviewer = plan.reviewer !== null || team.agents.reviewer !== undefined
+  if (taskAgents.size + (reviewer ? 1 : 0) > MAX_AGENTS) {
+    return `at most ${MAX_AGENTS} agents besides the lead, including the reviewer`
+  }
+  for (const agent of started) {
+    if (agent.taskId === null) continue
+    const before = team.approved?.plan.tasks.find((t) => t.taskId === agent.taskId)
+    const after = plan.tasks.find((t) => t.taskId === agent.taskId)
+    if (!same(before, after)) return `task ${agent.taskId} has already started and cannot be changed or removed`
+  }
+  if (team.agents.reviewer !== undefined && plan.reviewer !== team.agents.reviewer.provider) {
+    return "the reviewer has already started and cannot be changed"
+  }
+  return null
+}
+
+const decideAgent = (team: Team, agent: Agent, command: AgentCommand): Decision => {
+  const draft = new Draft(team)
+  switch (command._tag) {
+    case "ProposePlan": {
+      const current = team.pending ?? team.approved
+      if (current !== null && same(current.plan, command.plan)) {
+        return accept([], { version: current.version })
+      }
+      const problem = planProblem(team, command.plan)
+      if (problem !== null) return reject(problem)
+      const version = team.planVersion + 1
+      return accept(draft.add({ _tag: "PlanProposed", version, plan: command.plan }).events, { version })
+    }
+    case "AssignTask": {
+      const task = team.approved?.plan.tasks.find((t) => t.taskId === command.taskId)
+      if (task === undefined) return reject("the user has not approved a plan with this task")
+      const agentId = `w-${task.taskId}`
+      // One agent per task, even when the request id is different.
+      if (own(team.agents, agentId) !== undefined) return accept([], { agentId })
+      if (Object.values(team.agents).filter((a) => a.role !== "lead").length >= MAX_AGENTS) {
+        return reject(`at most ${MAX_AGENTS} agents besides the lead`)
+      }
+      draft.add({
+        _tag: "AgentRequested",
+        agentId,
+        role: "worker",
+        provider: task.provider,
+        taskId: task.taskId,
+      })
+      return accept(draft.message(agentId, "task", task).events, { agentId })
+    }
+    case "AnswerQuestion":
+    case "AskUser": {
+      const question = team.questions.find((q) => q.id === command.questionId)
+      if (question === undefined) return reject("no such question")
+      if (command._tag === "AskUser") {
+        if (question.status === "user" && question.escalation === command.text) return accept([])
+        if (question.status !== "lead") return reject("this question is not waiting for the lead")
+        draft.add({ _tag: "QuestionEscalated", questionId: question.id, text: command.text })
+        return accept(draft.events)
+      }
+      if (question.answer?.by === "lead" && question.answer.text === command.text) return accept([])
+      if (question.status !== "lead") return reject("this question is not waiting for the lead")
+      draft.add({ _tag: "QuestionAnswered", questionId: question.id, by: "lead", text: command.text })
+      draft.message(question.agentId, "answer", { questionId: question.id, by: "lead", text: command.text })
+      return accept(draft.events)
+    }
+    case "StartReview": {
+      if (team.agents.reviewer !== undefined) return accept([], { agentId: "reviewer" })
+      const approved = team.approved?.plan
+      if (approved === undefined || approved.reviewer === null) return reject("the approved plan has no reviewer")
+      if (team.pending !== null) return reject("a changed plan is waiting for the user")
+      if (approved.tasks.some((t) => own(team.results, t.taskId) === undefined)) {
+        return reject("some tasks have no result yet")
+      }
+      draft.add({
+        _tag: "AgentRequested",
+        agentId: "reviewer",
+        role: "reviewer",
+        provider: approved.reviewer,
+        taskId: null,
+      })
+      draft.message("reviewer", "review-request", { goal: team.goal, results: team.results })
+      return accept(draft.events, { agentId: "reviewer" })
+    }
+    case "AskLead": {
+      const open = team.questions.find((q) => q.agentId === agent.id && q.status !== "answered")
+      if (open !== undefined) {
+        return open.text === command.text
+          ? accept([], { questionId: open.id })
+          : reject("you already have an open question")
+      }
+      if (agent.taskId !== null && own(team.results, agent.taskId) !== undefined) {
+        return reject("this task already has a result")
+      }
+      const questionId = `q${team.questions.length + 1}`
+      draft.add({ _tag: "QuestionAsked", questionId, agentId: agent.id, text: command.text })
+      draft.message("lead", "question", { questionId, taskId: agent.taskId, text: command.text })
+      return accept(draft.events, { questionId })
+    }
+    case "SubmitResult": {
+      // The task comes from the agent's identity, so it cannot submit another agent's task.
+      const taskId = agent.taskId
+      if (taskId === null) return reject("this agent has no task")
+      const existing = own(team.results, taskId)
+      if (existing !== undefined) {
+        return existing === command.summary ? accept([]) : reject("this task already has a result")
+      }
+      if (team.questions.some((q) => q.agentId === agent.id && q.status !== "answered")) {
+        return reject("your question has not been answered")
+      }
+      draft.add({ _tag: "ResultSubmitted", taskId, summary: command.summary })
+      return accept(draft.message("lead", "result", { taskId, summary: command.summary }).events)
+    }
+    case "SubmitReview": {
+      const review = { verdict: command.verdict, summary: command.summary }
+      if (team.review !== null) return same(team.review, review) ? accept([]) : reject("already reviewed")
+      draft.add({ _tag: "ReviewSubmitted", ...review })
+      return accept(draft.message("lead", "review", review).events)
+    }
+  }
+}
+
+const unfinished = (team: Team, agent: Agent): boolean =>
+  agent.role === "lead" ||
+  (agent.role === "worker" && agent.taskId !== null && own(team.results, agent.taskId) === undefined) ||
+  (agent.role === "reviewer" && team.review === null)
+
+const continueBody = (team: Team, agent: Agent): unknown => {
+  if (agent.role === "lead") {
+    return {
+      goal: team.goal,
+      plan: team.approved?.plan ?? null,
+      waitingForUser: team.pending?.version ?? null,
+      assigned: Object.values(team.agents).flatMap((a) => (a.taskId === null ? [] : [a.taskId])),
+      questions: team.questions.filter((q) => q.status !== "answered"),
+      results: team.results,
+      review: team.review,
+    }
+  }
+  if (agent.role === "reviewer") return { goal: team.goal, results: team.results }
+  const contract: TaskContract | undefined = team.approved?.plan.tasks.find((t) => t.taskId === agent.taskId)
+  return { contract, questions: team.questions.filter((q) => q.agentId === agent.id) }
+}
+
+const decideUser = (team: Team, command: Exclude<Command, AgentCommand>): Decision => {
+  const draft = new Draft(team)
+  if (command._tag === "CreateTeam") {
+    if (team.exists) return reject("this team already exists")
+    draft.add({ _tag: "TeamCreated", goal: command.goal, lead: command.lead })
+    draft.add({ _tag: "AgentRequested", agentId: "lead", role: "lead", provider: command.lead, taskId: null })
+    return accept(draft.message("lead", "goal", { goal: command.goal }).events)
+  }
+  if (!team.exists) return reject("no such team")
+  switch (command._tag) {
+    case "DecidePlan": {
+      if (team.status !== "active") return reject("the team is not active")
+      if (team.pending === null || team.pending.version !== command.version) {
+        return reject("this is not the plan version waiting for approval")
+      }
+      draft.add({
+        _tag: "PlanDecided",
+        version: command.version,
+        approved: command.approve,
+        note: command.note,
+      })
+      draft.message("lead", command.approve ? "plan-approved" : "plan-rejected", {
+        version: command.version,
+        note: command.note,
+      })
+      return accept(draft.events)
+    }
+    case "AnswerUserQuestion": {
+      if (team.status !== "active") return reject("the team is not active")
+      const question = team.questions.find((q) => q.id === command.questionId)
+      if (question?.status !== "user") return reject("this question is not waiting for the user")
+      const body = { questionId: question.id, by: "user", text: command.text }
+      draft.add({ _tag: "QuestionAnswered", questionId: question.id, by: "user", text: command.text })
+      draft.message(question.agentId, "answer", body)
+      return accept(draft.message("lead", "answer", body).events)
+    }
+    case "SendToLead":
+      if (team.status !== "active") return reject("the team is not active")
+      return accept(draft.message("lead", "user", { text: command.text }).events)
+    case "ResendMessage": {
+      const message = team.messages.find((m) => m.id === command.messageId)
+      if (message === undefined || (message.delivery !== "unsent" && message.delivery !== "unknown")) {
+        return reject("only a message marked unsent or unknown can be sent again")
+      }
+      if (team.status !== "active" || own(team.agents, message.to)?.process !== "running") {
+        return reject("the recipient is not running")
+      }
+      return accept(draft.add({ _tag: "MessageRequeued", messageId: message.id }).events)
+    }
+    case "StopTeam": {
+      if (team.status === "stopping" || team.status === "stopped") return accept([])
+      draft.add({ _tag: "TeamStatusChanged", status: "stopping" })
+      for (const agent of Object.values(team.agents)) {
+        // Nothing was started for this one, so there is nothing to confirm.
+        if (agent.process === "requested") draft.end(agent, "stopped", "never started")
+      }
+      return accept(draft.settleStop().events)
+    }
+    case "ResumeTeam": {
+      if (team.status === "stopping") return reject("the team is still stopping")
+      const agents = Object.values(team.agents)
+      if (agents.some((a) => a.process === "unknown" || a.process === "starting")) {
+        return reject("some processes are not confirmed to have exited")
+      }
+      const relaunch = agents.filter((a) => hasEnded(a.process) && unfinished(team, a))
+      if (relaunch.length === 0) return reject("there is nothing to continue")
+      if (team.status !== "active") draft.add({ _tag: "TeamStatusChanged", status: "active" })
+      for (const agent of relaunch) {
+        draft.add({ _tag: "AgentRelaunchRequested", agentId: agent.id })
+        draft.message(agent.id, "continue", continueBody(team, agent))
+      }
+      return accept(draft.events)
+    }
+    default:
+      return reject("the user cannot send this command")
+  }
+}
+
+const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Decision => {
+  const draft = new Draft(team)
+  if (command._tag === "Recover") {
+    if (!team.exists || team.status === "stopped" || team.status === "interrupted") return accept([])
+    if (team.status === "active") draft.add({ _tag: "TeamStatusChanged", status: "interrupted" })
+    for (const agent of Object.values(team.agents)) {
+      if (agent.process === "requested") {
+        draft.end(agent, "interrupted", "the server restarted before this agent was started")
+      } else if (agent.process === "starting" || agent.process === "running") {
+        draft.end(agent, "unknown", "the server restarted; this agent's processes have not been checked")
+      }
+    }
+    return accept(draft.events)
+  }
+  if (!("agentId" in command)) return reject("not a system command")
+  const agent = own(team.agents, command.agentId)
+  if (agent === undefined) return reject("no such agent")
+  if (command._tag === "BeginLaunch") {
+    if (team.status !== "active" || agent.process !== "requested") return reject("this agent is not waiting to start")
+    draft.add({
+      _tag: "LaunchStarting",
+      agentId: agent.id,
+      launchId: command.launchId,
+      tokenHash: command.tokenHash,
+    })
+    return accept(draft.events)
+  }
+  if (agent.launchId !== command.launchId) return reject("this is an earlier launch")
+  switch (command._tag) {
+    case "RecordProcess":
+      if (agent.process !== "starting") return reject("this agent is not starting")
+      draft.add({
+        _tag: "LaunchRunning",
+        agentId: agent.id,
+        launchId: command.launchId,
+        pid: command.pid,
+        startTime: command.startTime,
+      })
+      return accept(draft.events)
+    case "BeginTurn": {
+      if (!isCurrentAgent(team, agent.id, command.launchId)) return reject("this agent is not active")
+      if (agent.turn !== null) return reject("this agent is still working")
+      const queued = team.messages.filter((m) => m.to === agent.id && m.delivery === "queued")
+      if (queued.length === 0) return reject("there is nothing to send")
+      draft.add({
+        _tag: "TurnSending",
+        agentId: agent.id,
+        launchId: command.launchId,
+        turnId: command.turnId,
+        messageIds: queued.map((m) => m.id),
+      })
+      return accept(
+        draft.events,
+        queued.map((m) => ({ id: m.id, kind: m.kind, body: m.body })),
+      )
+    }
+    case "TurnStarted":
+    case "TurnCompleted": {
+      if (agent.turn?.id !== command.turnId) return reject("this is not the current turn")
+      if (command._tag === "TurnStarted" && agent.turn.phase === "active") return accept([])
+      const launch = { agentId: agent.id, launchId: command.launchId, turnId: command.turnId }
+      // Finishing a turn proves that it started, even if the start event was lost.
+      if (agent.turn.phase === "sending") draft.add({ _tag: "TurnStarted", ...launch })
+      if (command._tag === "TurnCompleted") draft.add({ _tag: "TurnCompleted", ...launch })
+      return accept(draft.events)
+    }
+    case "RecordEnd":
+      if (!mayBeAlive(agent.process)) return accept([])
+      if (!command.confirmed) {
+        if (agent.process === "unknown" && agent.detail === command.detail) return accept([])
+        return accept(draft.end(agent, "unknown", command.detail).events)
+      }
+      return accept(draft.end(agent, team.status === "stopping" ? "stopped" : "interrupted", command.detail).events)
+    default:
+      return reject("not a system command")
+  }
+}
+
+const AGENT_COMMANDS: ReadonlySet<string> = new Set(Object.values(ROLE_COMMANDS).flat())
+const isAgentCommand = (command: Command): command is AgentCommand => AGENT_COMMANDS.has(command._tag)
+
+export const decide = (team: Team, actor: Actor, command: Command): Decision => {
+  if (actor._tag === "Agent") {
+    const agent = own(team.agents, actor.agentId)
+    if (agent === undefined || !isCurrentAgent(team, actor.agentId, actor.launchId)) {
+      return reject("this agent session is no longer active")
+    }
+    if (!isAgentCommand(command) || !ROLE_COMMANDS[agent.role].includes(command._tag)) {
+      return reject("this role cannot do that")
+    }
+    return decideAgent(team, agent, command)
+  }
+  if (isAgentCommand(command)) return reject("only an agent can send this command")
+  return actor._tag === "User" ? decideUser(team, command) : decideSystem(team, command)
+}

@@ -1,0 +1,540 @@
+/**
+ * R0: start one real CLI through C3Code, check its connection, identity, tools,
+ * processes and credentials, then stop it. It never sends a prompt, so it should
+ * not use the model, but the CLI may still go online.
+ *
+ * Sign-in: an API key, or the user's own subscription. For Claude the subscription
+ * token from `claude setup-token` is handled like an API key. For Codex the
+ * subscription is a ChatGPT login, either in a folder made only for C3Code's tests
+ * ("own") or the user's own ~/.codex ("shared", the user's choice on 2026-12-01).
+ * R0 never opens a login file, and never writes to or cleans a shared folder.
+ *
+ * C3Code's server runs inside this process, so the CLI's credential stays in this
+ * process's memory until it goes on stdin to the bridge. Every temporary file is
+ * under `workDir`, which is searched for secrets and then deleted. An own Codex
+ * login folder is searched too, then emptied of everything but the login. In a
+ * shared one, only files changed during the run are searched, and nothing is removed.
+ */
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer"
+import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as HttpRouter from "effect/http/HttpRouter"
+import * as Layer from "effect/Layer"
+import { randomBytes } from "node:crypto"
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs"
+import { createServer } from "node:http"
+import { createServer as createNetServer } from "node:net"
+import { join, resolve } from "node:path"
+import type { Auth } from "../agents/common.ts"
+import { LOGIN_FILE, LOGIN_HOME_MARKER } from "../agents/codexConfig.ts"
+import type { Event } from "../src/contracts.ts"
+import { type Agent, type Team, toolsForRole } from "../src/domain.ts"
+import { McpConnections, routes } from "../src/http.ts"
+import { checkLaunch, findSurvivors, type Launch, listProcesses, MARKER, stopLaunch } from "../src/processes.ts"
+import * as Supervisor from "../src/Supervisor.ts"
+import * as TeamStore from "../src/TeamStore.ts"
+import { type ProcessFinding, scanFiles, scanProcess, type Secret } from "./scan.ts"
+
+export type RealProvider = "claude" | "codex"
+
+export interface R0Options {
+  readonly provider: RealProvider
+  /** Full path to the CLI program. */
+  readonly cli: string
+  readonly model: string
+  readonly auth: Auth
+  /** The API key, or Claude's subscription token. Null for a Codex subscription. */
+  readonly credential: string | null
+  /** For a Codex subscription: the folder with the ChatGPT login. */
+  readonly codexHome?: string
+  /** "own": a folder C3Code made for its login. "shared": the user's ~/.codex. */
+  readonly codexHomeMode?: "own" | "shared"
+  /** For a Claude subscription with the user's existing login: the user's home folder. */
+  readonly claudeUserHome?: string
+  /** A new, empty folder for every temporary file. It is deleted at the end. */
+  readonly workDir: string
+  /** Test only: extra bridge arguments, such as a test double for the SDK. */
+  readonly bridgeArgs?: ReadonlyArray<string>
+  /** Test only: the program allowed to hold the credential. Defaults to the CLI's real path. */
+  readonly keyHolder?: string
+  readonly readyLimitMs?: number
+}
+
+export interface CheckResult {
+  readonly id: string
+  readonly ok: boolean
+  readonly detail: string
+}
+
+const projectRoot = resolve(import.meta.dirname, "..")
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
+const TEAM = "r0"
+
+const freePort = () =>
+  new Promise<number>((done, fail) => {
+    const probe = createNetServer()
+    probe.once("error", fail)
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address()
+      probe.close(() =>
+        typeof address === "object" && address !== null ? done(address.port) : fail(new Error("no port")),
+      )
+    })
+  })
+
+type Json = Readonly<Record<string, unknown>>
+const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value)
+const get = (value: unknown, path: string): unknown =>
+  path.split(".").reduce<unknown>((at, key) => (isObject(at) ? at[key] : undefined), value)
+
+/** Everything R0 saw. Secrets are never stored here, only where they were found. */
+export interface Observed {
+  readonly provider: RealProvider
+  readonly auth: Auth
+  /** Instruction files that may load: only the global AGENTS.md of a shared ~/.codex. */
+  readonly allowedInstructions?: ReadonlyArray<string>
+  readonly cliProgram: string
+  readonly lead: Agent | null
+  readonly events: ReadonlyArray<Event>
+  readonly bridge: Json | null
+  readonly processes: ReadonlyArray<ProcessFinding>
+  readonly files: ReturnType<typeof scanFiles>
+  readonly finalCheck: string
+}
+
+const check = (id: string, ok: boolean, detail: string): CheckResult => ({ id, ok, detail })
+/** Claude Code reports a missing credential source as absent or "none". */
+const none = (value: unknown) => value === null || value === undefined || value === "none"
+
+/** Pure: decides each R0 check from what was observed. */
+export const evaluate = (seen: Observed): ReadonlyArray<CheckResult> => {
+  const { auth, bridge, lead, provider } = seen
+  const tags = seen.events.map((e) => e._tag)
+  const faults = seen.events.flatMap((e) => (e._tag === "TeamFaulted" ? [e.reason] : []))
+  const messages = isObject(bridge?.messages) ? Object.keys(bridge.messages) : []
+  const errors = Array.isArray(bridge?.errors) ? bridge.errors : []
+  const results: Array<CheckResult> = []
+
+  if (provider === "claude") {
+    const account = get(bridge, "account")
+    const source = get(account, "apiKeySource")
+    const token = get(account, "tokenSource")
+    const envNames = get(bridge, "spawn.envNames")
+    const passed = (name: string) => Array.isArray(envNames) && envNames.includes(name)
+    // Only the expected credential was passed, and Claude Code says it used that one.
+    const sharedLogin = get(bridge, "settings.homeMode") === "shared"
+    const ok =
+      auth === "api-key"
+        ? !none(source) &&
+          get(account, "hasSubscription") === false &&
+          get(account, "hasEmail") === false &&
+          none(token) &&
+          passed("ANTHROPIC_API_KEY") &&
+          !passed("CLAUDE_CODE_OAUTH_TOKEN")
+        : sharedLogin
+          ? // The existing login: no credential is passed, and Claude Code reports a claude.ai login.
+            // Claude Code 2.1.333 reports a subscriber's plan instead of the token source.
+            none(source) &&
+            (token === "claude.ai" || (token == null && get(account, "subscriptionType") != null)) &&
+            !passed("CLAUDE_CODE_OAUTH_TOKEN") &&
+            !passed("ANTHROPIC_API_KEY")
+          : none(source) && !none(token) && passed("CLAUDE_CODE_OAUTH_TOKEN") && !passed("ANTHROPIC_API_KEY")
+    results.push(check("uses-expected-login", ok, `expected: ${auth}; account: ${JSON.stringify(account ?? null)}`))
+  } else {
+    const type = get(bridge, "account.type")
+    const modelProvider = get(bridge, "thread.modelProvider")
+    const ok =
+      auth === "api-key"
+        ? (type === null || type === "apiKey") && modelProvider === "c3code-openai"
+        : type === "chatgpt" && modelProvider === "openai"
+    results.push(
+      check(
+        "uses-expected-login",
+        ok,
+        `expected: ${auth}; account type: ${String(type)}, plan: ${String(get(bridge, "account.planType"))}, provider: ${String(modelProvider)}`,
+      ),
+    )
+  }
+
+  results.push(
+    check(
+      "ready",
+      lead?.ready === true && lead.mcpVersion !== null && faults.length === 0,
+      `ready: ${String(lead?.ready)}, MCP version seen by the server: ${String(lead?.mcpVersion)}, faults: ${faults.join(",") || "none"}`,
+    ),
+  )
+
+  const servers = Array.isArray(get(bridge, "mcpServers")) ? (get(bridge, "mcpServers") as Array<Json>) : []
+  const list = (path: string) => (Array.isArray(get(bridge, path)) ? (get(bridge, path) as Array<unknown>) : [])
+  const turnedOff = list("disabledServers")
+  const pluginsOff = list("disabledPlugins")
+  // A server C3Code turned off may still be listed, but only as disabled and with no tools.
+  const isOff = (s: Json) =>
+    (turnedOff.includes(s.name) || (typeof s.pluginId === "string" && pluginsOff.includes(s.pluginId))) &&
+    s.runtimeStatus === "disabled" &&
+    Array.isArray(s.tools) &&
+    s.tools.length === 0
+  const off = servers.filter(isOff).map((s) => String(s.name))
+  const names = servers.filter((s) => !isOff(s)).map((s) => String(s.name))
+  const tools = servers
+    .filter((s) => s.name === "c3code")
+    .flatMap((s) => (Array.isArray(s.tools) ? s.tools.map(String) : []))
+    .map((t) => t.replace("mcp__c3code__", ""))
+    .toSorted()
+  const expected = toolsForRole("lead")
+  results.push(
+    check(
+      "only-c3code-tools",
+      names.length === 1 && names[0] === "c3code" && JSON.stringify(tools) === JSON.stringify(expected),
+      `MCP servers: ${names.join(",") || "none"}; tools: ${tools.join(",") || "none"}; turned off and listed as disabled: ${off.length}`,
+    ),
+  )
+
+  if (provider === "codex") {
+    const warnings = Array.isArray(get(bridge, "configWarnings"))
+      ? (get(bridge, "configWarnings") as Array<unknown>)
+      : []
+    const expectations: ReadonlyArray<readonly [string, unknown]> = [
+      ["thread.approvalsReviewer", "user"],
+      ["thread.sandbox.type", "readOnly"],
+      ["config.features.shell_tool", false],
+      ["config.features.multi_agent", false],
+      ["config.agents.enabled", false],
+      ["config.web_search", "disabled"],
+      ["config.analytics.enabled", false],
+      ["config.shell_environment_policy.inherit", "none"],
+      ...(auth === "subscription" && get(bridge, "homeMode") !== "shared"
+        ? ([
+            ["config.forced_login_method", "chatgpt"],
+            ["config.cli_auth_credentials_store", "file"],
+          ] as const)
+        : []),
+      ...(get(bridge, "homeMode") === "shared"
+        ? ([
+            ["thread.ephemeral", true],
+            ["config.features.hooks", false],
+            ["config.features.apps", false],
+            ["config.features.memories", false],
+            ["config.memories.use_memories", false],
+            ["config.memories.generate_memories", false],
+            ["config.skills.bundled.enabled", false],
+            ["config.plugins._default.enabled", false],
+            ["config.history.persistence", "none"],
+          ] as const)
+        : []),
+    ]
+    // The bridge records settings under their dotted names, such as "features.shell_tool".
+    const setting = (path: string) => {
+      const config = get(bridge, "config")
+      return path.startsWith("config.") ? (isObject(config) ? config[path.slice(7)] : undefined) : get(bridge, path)
+    }
+    const wrong = expectations.filter(([path, want]) => setting(path) !== want)
+    const sources = get(bridge, "thread.instructionSources")
+    const allowed = new Set(seen.allowedInstructions ?? [])
+    const sourcePath = (s: unknown) => (isObject(s) && typeof s.path === "string" ? s.path : String(s))
+    const noInstructions = Array.isArray(sources) && sources.every((s) => allowed.has(sourcePath(s)))
+    results.push(
+      check(
+        "settings-applied",
+        wrong.length === 0 && noInstructions && warnings.length === 0,
+        [
+          wrong.length === 0
+            ? "all expected settings"
+            : `not as expected: ${wrong.map(([p]) => `${p}=${JSON.stringify(setting(p) ?? null)}`).join(", ")}`,
+          `instruction files: ${JSON.stringify(sources ?? null)}${allowed.size === 0 ? "" : ` (allowed: ${[...allowed].join(", ")})`}`,
+          `config warnings: ${warnings.length}`,
+        ].join("; "),
+      ),
+    )
+  } else {
+    const spawnNames = get(bridge, "spawn.envNames")
+    const ok =
+      Array.isArray(spawnNames) &&
+      spawnNames.includes("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC") &&
+      spawnNames.includes("ENABLE_CLAUDEAI_MCP_SERVERS")
+    results.push(
+      check(
+        "settings-applied",
+        ok && JSON.stringify(get(bridge, "settings.tools")) === "[]",
+        `built-in tools option: ${JSON.stringify(get(bridge, "settings.tools") ?? null)}; environment names passed: ${JSON.stringify(spawnNames ?? null)}. The built-in tool list appears only in a turn, so R1 checks it.`,
+      ),
+    )
+  }
+
+  const turnMessages = messages.filter((m) =>
+    /^sdk:(assistant|user|result|stream_event|system\/init)|^notification:(turn|item|hook)\//.test(m),
+  )
+  results.push(
+    check(
+      "no-turn",
+      !tags.includes("TurnSending") && !tags.includes("TurnStarted") && turnMessages.length === 0,
+      `turn events: ${tags.filter((t) => t.startsWith("Turn")).join(",") || "none"}; turn messages: ${turnMessages.join(",") || "none"}`,
+    ),
+  )
+
+  const cliSeen = seen.processes.some((p) => p.program === seen.cliProgram)
+  const leaks = seen.processes.flatMap((p) => {
+    const keyAllowed = p.program === seen.cliProgram
+    const bad = [
+      ...p.inArgs.map((name) => `${name} in arguments`),
+      ...p.inEnv.filter((name) => name !== "cli-credential" || !keyAllowed).map((name) => `${name} in environment`),
+    ]
+    return bad.length === 0 ? [] : [`pid ${p.pid} (${p.program ?? "unknown"}): ${bad.join(", ")}`]
+  })
+  const unreadable = seen.processes.filter((p) => !p.readable).length
+  results.push(
+    check(
+      "no-secrets-in-processes",
+      cliSeen && leaks.length === 0 && unreadable === 0 && seen.processes.length > 0,
+      `processes checked: ${seen.processes.length}; CLI process found: ${cliSeen}; unreadable: ${unreadable}; problems: ${leaks.join("; ") || "none"}`,
+    ),
+  )
+
+  results.push(
+    check(
+      "no-secrets-in-files",
+      seen.files.found.length === 0 && seen.files.unreadable.length === 0 && seen.files.files > 0,
+      `files checked: ${seen.files.files}; found: ${seen.files.found.map((f) => `${f.path} (${f.secrets.join(",")})`).join("; ") || "none"}; unreadable: ${seen.files.unreadable.length}`,
+    ),
+  )
+
+  results.push(
+    check(
+      "stopped",
+      lead?.process === "stopped" && seen.finalCheck === "exited",
+      `state: ${String(lead?.process)}; final check: ${seen.finalCheck}`,
+    ),
+  )
+
+  results.push(
+    check("bridge-no-errors", errors.length === 0, `errors: ${errors.length === 0 ? "none" : errors.join(" | ")}`),
+  )
+  return results
+}
+
+/**
+ * Empties C3Code's Codex login folder of everything but the login itself. It refuses
+ * any folder without C3Code's marker, so it can never clean ~/.codex by mistake.
+ */
+export const cleanLoginHome = (dir: string): ReadonlyArray<string> => {
+  if (!existsSync(join(dir, LOGIN_HOME_MARKER))) throw new Error(`${dir} is not a C3Code login folder`)
+  const keep = new Set([LOGIN_FILE, LOGIN_HOME_MARKER])
+  const removed = readdirSync(dir).filter((name) => !keep.has(name))
+  for (const name of removed) rmSync(join(dir, name), { recursive: true, force: true })
+  return removed.toSorted()
+}
+
+export const runR0 = async (options: R0Options) => {
+  const { auth, provider, workDir } = options
+  const codexHome = provider === "codex" && auth === "subscription" ? options.codexHome : undefined
+  if (provider === "codex" && auth === "subscription" && codexHome === undefined)
+    throw new Error("a Codex subscription needs its login folder")
+  const shared = codexHome !== undefined && options.codexHomeMode === "shared"
+  // Files in a shared folder older than this are the user's, and are not opened.
+  const runStart = Date.now() - 2_000
+  const claudeShared = provider === "claude" && auth === "subscription" && options.claudeUserHome !== undefined
+  if ((auth === "api-key" || (provider === "claude" && !claudeShared)) && options.credential === null)
+    throw new Error("this sign-in needs a credential")
+  // Start from the login only, so every other file found afterwards is from this run.
+  const removedBefore = codexHome === undefined || shared ? [] : cleanLoginHome(codexHome)
+  mkdirSync(join(workDir, "homes"), { recursive: true, mode: 0o700 })
+  mkdirSync(join(workDir, "agents"), { recursive: true, mode: 0o700 })
+  const bridgeReport = join(workDir, "bridge-report.json")
+  const userToken = randomBytes(32).toString("base64url")
+  const tokens = new Map<string, string>()
+  const port = await freePort()
+  const cliProgram = options.keyHolder ?? realpathSync(options.cli)
+  const secretsFor = (token: string | undefined): ReadonlyArray<Secret> => [
+    ...(options.credential === null ? [] : [{ name: "cli-credential", value: options.credential }]),
+    { name: "user-token", value: userToken },
+    ...(token === undefined ? [] : [{ name: "c3-token", value: token }]),
+  ]
+
+  const bridge = {
+    command: process.execPath,
+    args: [
+      join(projectRoot, "agents", `${provider}-bridge.ts`),
+      "--cli",
+      options.cli,
+      "--model",
+      options.model,
+      "--home-root",
+      join(workDir, "homes"),
+      "--report",
+      bridgeReport,
+      "--auth",
+      auth,
+      ...(codexHome === undefined ? [] : ["--codex-home", codexHome, "--home-mode", shared ? "shared" : "own"]),
+      ...(claudeShared ? ["--home-mode", "shared", "--user-home", options.claudeUserHome!] : []),
+      ...(options.bridgeArgs ?? []),
+    ],
+  }
+  const supervisor = Supervisor.layer({
+    mcpUrl: `http://127.0.0.1:${port}/mcp`,
+    providers: { [provider]: bridge },
+    secrets: options.credential === null ? {} : { [provider]: options.credential },
+    holdTurns: true,
+    onLaunch: (launch) => tokens.set(launch.launchId, launch.token),
+    workRoot: join(workDir, "agents"),
+    readyTimeoutMs: options.readyLimitMs ?? 60_000,
+  })
+  const server = HttpRouter.serve(routes({ port, userToken }), { disableLogger: true }).pipe(
+    Layer.provide(supervisor),
+    Layer.provide(McpConnections.layer),
+    Layer.provide(TeamStore.layerSqlite(join(workDir, "m1.db"))),
+    Layer.provide(NodeHttpServer.layer(createServer, { host: "127.0.0.1", port })),
+  )
+  const fiber = Effect.runFork(Layer.launch(server))
+
+  const api = async (path: string, body?: unknown): Promise<Json> => {
+    // A new server answers 503 until its routes are ready (M1 report 8.2).
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+          method: body === undefined ? "GET" : "POST",
+          headers: { authorization: `Bearer ${userToken}`, "content-type": "application/json" },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        })
+        if (response.status === 503 && attempt < 50) {
+          await pause(100)
+          continue
+        }
+        if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`)
+        return (await response.json()) as Json
+      } catch (error) {
+        if (attempt >= 50) throw error
+        await pause(100)
+      }
+    }
+  }
+  const command = (requestId: string, body: Json) => api("/user/command", { teamId: TEAM, requestId, command: body })
+  const read = async () => {
+    const out = await api(`/user/teams/${TEAM}`)
+    const team = out.team as Team
+    const lead = Object.values(team.agents).find((a) => a.role === "lead") ?? null
+    return { team, lead, events: out.events as ReadonlyArray<Event> }
+  }
+
+  let processes: ReadonlyArray<ProcessFinding> = []
+  let finalCheck = "not run"
+  let state: Awaited<ReturnType<typeof read>> | null = null
+  let launch: Launch | null = null
+  // Processes are checked while R0 waits, not only once ready, so a launch that
+  // fails early is still checked. The latest finding for each process is kept.
+  const found = new Map<number, ProcessFinding>()
+  const scanNow = async (lead: Agent | null) => {
+    if (lead?.launchId == null || lead.pid === null) return
+    launch = { launchId: lead.launchId, pid: lead.pid, startTime: lead.startTime }
+    const list = await listProcesses()
+    const own = list === null ? [] : findSurvivors(list, launch, new Set()).own
+    const secrets = secretsFor(tokens.get(lead.launchId))
+    for (const finding of await Promise.all(own.map((p) => scanProcess(p.pid, secrets)))) {
+      // A process that ended between listing and scanning is gone, not unreadable.
+      if (finding !== null && (finding.readable || !found.has(finding.pid))) found.set(finding.pid, finding)
+    }
+  }
+  try {
+    await command("create", { _tag: "CreateTeam", goal: "R0 connection check. No work is sent.", lead: provider })
+    const deadline = Date.now() + (options.readyLimitMs ?? 60_000) + 15_000
+    let lastScan = 0
+    for (;;) {
+      state = await read()
+      const lead = state.lead
+      const done = lead?.ready === true || state.team.status !== "active" || lead?.process === "stopped"
+      if (done || lead?.process === "interrupted" || Date.now() > deadline) break
+      if (lead?.process === "running" && Date.now() - lastScan > 2_000) {
+        await scanNow(lead)
+        lastScan = Date.now()
+      }
+      await pause(250)
+    }
+    await scanNow(state.lead)
+    processes = [...found.values()]
+    const lead = state.lead
+    if (launch === null && lead?.launchId != null)
+      launch = { launchId: lead.launchId, pid: lead.pid, startTime: lead.startTime }
+
+    if (state.team.status === "active") await command("stop", { _tag: "StopTeam" })
+    const stopBy = Date.now() + 20_000
+    for (;;) {
+      state = await read()
+      if (state.team.status === "stopped" || state.team.status === "interrupted" || Date.now() > stopBy) break
+      await pause(250)
+    }
+    finalCheck = launch === null ? "no launch" : await checkLaunch(launch)
+  } finally {
+    // If anything went wrong, still stop every process this launch started.
+    if (launch !== null && finalCheck !== "exited") finalCheck = `after cleanup: ${await stopLaunch(launch)}`
+    await Effect.runPromise(Fiber.interrupt(fiber))
+  }
+
+  const lead = state?.lead ?? null
+  const token = lead?.launchId == null ? undefined : tokens.get(lead.launchId)
+  const secrets = secretsFor(token)
+  const inWork = scanFiles(workDir, secrets)
+  // The login file is Codex's own and is never opened, nor is the user's .env.
+  const skip = new Set([LOGIN_FILE, LOGIN_HOME_MARKER, ".env"])
+  const inLogin =
+    codexHome === undefined
+      ? null
+      : scanFiles(codexHome, secrets, shared ? { skip, modifiedSince: runStart } : { skip })
+  // Claude's own folder and settings file: only files changed during the run, never the login.
+  const claudeScans = claudeShared
+    ? [".claude", ".claude.json"].map((name) => ({
+        label: `home/${name}`,
+        result: existsSync(join(options.claudeUserHome!, name))
+          ? scanFiles(join(options.claudeUserHome!, name), secrets, {
+              skip: new Set([".credentials.json"]),
+              modifiedSince: runStart,
+            })
+          : { files: 0, found: [], unreadable: [] },
+      }))
+    : []
+  const extra = [...(inLogin === null ? [] : [{ label: "codex-home", result: inLogin }]), ...claudeScans]
+  const files = {
+    files: inWork.files + extra.reduce((n, e) => n + e.result.files, 0),
+    found: [
+      ...inWork.found,
+      ...extra.flatMap((e) => e.result.found.map((f) => ({ ...f, path: `${e.label}/${f.path}` }))),
+    ],
+    unreadable: [...inWork.unreadable, ...extra.flatMap((e) => e.result.unreadable.map((p) => `${e.label}/${p}`))],
+  }
+  const removedAfter = codexHome === undefined || shared ? [] : cleanLoginHome(codexHome)
+  const bridgeData = existsSync(bridgeReport) ? (JSON.parse(readFileSync(bridgeReport, "utf8")) as Json) : null
+  const seen: Observed = {
+    provider,
+    auth,
+    ...(shared ? { allowedInstructions: [join(codexHome, "AGENTS.md")] } : {}),
+    cliProgram,
+    lead,
+    events: state?.events ?? [],
+    bridge: bridgeData,
+    processes,
+    files,
+    finalCheck,
+  }
+  const checks = evaluate(seen)
+  const report = {
+    provider,
+    model: options.model,
+    auth,
+    node: process.version,
+    passed: checks.every((c) => c.ok),
+    checks,
+    events: seen.events.map((e) => e._tag),
+    processes,
+    bridge: bridgeData,
+    marker: MARKER,
+    ...(codexHome === undefined
+      ? {}
+      : shared
+        ? { codexHome: { mode: "shared", filesChangedDuringRun: inLogin?.files ?? 0 } }
+        : { loginFolder: { removedBefore, removedAfter } }),
+  }
+  const text = JSON.stringify(report, null, 2)
+  // The report goes outside workDir, so check it as well.
+  const leaked = secrets.filter((s) => text.includes(s.value)).map((s) => s.name)
+  if (leaked.length > 0) throw new Error(`the report would contain: ${leaked.join(", ")}`)
+  rmSync(workDir, { recursive: true, force: true })
+  return { passed: report.passed, checks, text }
+}

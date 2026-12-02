@@ -19,9 +19,13 @@ const run = (bin: string) => {
 
 const plain = run("tsc")
 const effect = run("effect-tsgo")
-console.log(`plain tsc: exit ${plain.status}${plain.out ? `\n${plain.out}` : ""}`)
-console.log(`effect-tsgo tsc: exit ${effect.status}\n${effect.out}`)
-
 const ok = plain.status === 0 && effect.status !== 0 && effect.out.includes("floatingEffect")
+
+// GitHub marks unindented TypeScript errors as failures, even when the job passes.
+// Indent the expected error, but leave unexpected output unchanged so it is still marked.
+const show = (out: string) => (ok ? out.replace(/^/gm, "  ") : out)
+console.log(`plain tsc: exit ${plain.status}${plain.out ? `\n${show(plain.out)}` : ""}`)
+console.log(`effect-tsgo tsc: exit ${effect.status}\n${show(effect.out)}`)
+
 console.log(ok ? "PASS: only effect-tsgo caught the deliberate Effect mistake" : "FAIL")
 process.exit(ok ? 0 : 1)
