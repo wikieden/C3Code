@@ -83,6 +83,8 @@ export const FaultReason = Schema.Literals([
   "not-ready-in-time",
   /** A request C3Code cannot answer safely, such as one asking the user to type something. */
   "unsupported-request",
+  /** The agent ran a command, changed a file, searched the web or started another agent. */
+  "forbidden-action",
 ])
 export type FaultReason = typeof FaultReason.Type
 

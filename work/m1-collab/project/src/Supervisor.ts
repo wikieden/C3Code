@@ -20,6 +20,8 @@ import { type Command, type Provider, Rejected } from "./contracts.ts"
 import { type Agent, hasEnded, own, type Team } from "./domain.ts"
 import { McpConnections, Recheck } from "./http.ts"
 import { type Check, checkLaunch, type Launch, MARKER, observeLaunch, startTimeOf, stopLaunch } from "./processes.ts"
+import { proxyEnv } from "./proxy.ts"
+import { agentBaseEnv, type Env } from "./shellEnv.ts"
 import { hashToken, TeamStore } from "./TeamStore.ts"
 
 export interface SupervisorOptions {
@@ -48,6 +50,11 @@ export interface SupervisorOptions {
   readonly workRoot: string
   /** An agent that is not ready by then never gets a message, and the team stops. */
   readonly readyTimeoutMs?: number | undefined
+  /**
+   * The user's shell environment, which each bridge and its CLI start from (src/shellEnv.ts).
+   * Defaults to this process's environment.
+   */
+  readonly baseEnv?: Env | undefined
   /** Test only: forces the server to crash here, for this role. */
   readonly crashAt?: string | undefined
 }
@@ -95,6 +102,7 @@ export const layer = (options: SupervisorOptions) =>
       const stopping = new Set<string>()
 
       const crash = crashPoint(options.crashAt)
+      const baseEnv = agentBaseEnv(options.baseEnv ?? process.env).env
 
       /** Returns undefined if the state has changed and the rules no longer allow it. */
       const system = (teamId: string, command: Command) =>
@@ -136,15 +144,17 @@ export const layer = (options: SupervisorOptions) =>
           return
         }
         options.onLaunch?.({ teamId, agentId: agent.id, launchId, token })
-        // Its own process group, and only the environment it needs. The token goes
-        // through stdin, because other programs of this user can read the environment.
+        // Its own process group. The user's environment, without the variables C3Code
+        // keeps for itself (src/shellEnv.ts). The token goes through stdin, because other
+        // programs of this user can read the environment.
         const cwd = join(options.workRoot, teamId, agent.id)
         mkdirSync(cwd, { recursive: true, mode: 0o700 })
         const child = spawn(provider.command, [...provider.args], {
           cwd,
           detached: true,
           stdio: ["pipe", "pipe", "ignore"],
-          env: { PATH: process.env.PATH ?? "", [MARKER]: launchId },
+          // Loopback is added to NO_PROXY, so C3Code's server is never proxied (src/proxy.ts).
+          env: { ...baseEnv, [MARKER]: launchId, ...proxyEnv(baseEnv) },
         })
         const unrecorded: Launch = { launchId, pid: child.pid ?? null, startTime: null }
         child.stdin.on("error", () => {})

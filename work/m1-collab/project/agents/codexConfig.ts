@@ -47,6 +47,10 @@ enabled = false
 [features]
 shell_tool = false
 multi_agent = false
+shell_snapshot = false
+computer_use = false
+browser_use = false
+in_app_browser = false
 
 [agents]
 enabled = false
@@ -72,6 +76,15 @@ export const sharedOverrides = (model: string): ReadonlyArray<string> => [
   "features.hooks=false",
   "features.apps=false",
   "features.memories=false",
+  // Each starts programs of its own: shell_snapshot runs the login shell, the others
+  // browser or Computer Use clients (seen in Codex R1 run 1). code_mode_host stays on:
+  // without it the model cannot call any MCP tool (Codex R1 run 2).
+  "features.shell_snapshot=false",
+  "features.computer_use=false",
+  "features.browser_use=false",
+  "features.in_app_browser=false",
+  // The user's `notify` program runs after every turn and is given the turn's text.
+  "notify=[]",
   "agents.enabled=false",
   "memories.use_memories=false",
   "memories.generate_memories=false",

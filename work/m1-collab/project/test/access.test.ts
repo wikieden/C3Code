@@ -15,7 +15,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Plan, UserCommand } from "../src/contracts.ts"
 import { toolsForRole } from "../src/domain.ts"
-import { McpConnections, Recheck, routes } from "../src/http.ts"
+import { McpConnections, Recheck, REQUEST_ID_DESCRIPTION, routes } from "../src/http.ts"
 import * as TeamStore from "../src/TeamStore.ts"
 import { mcpClient, plan, task } from "./harness.ts"
 
@@ -123,6 +123,23 @@ it("E4: the readiness check expects exactly these tools", () => {
 })
 
 describe.each(["2025-06-18", "2026-07-28"])("E5, C: identity and permissions with MCP %s", (version) => {
+  it.live("R2: every tool tells the agent to use a new request id for each new action", () =>
+    Effect.gen(function* () {
+      const t = yield* setup(version)
+      const lead = yield* t.team("team", plan([task("api")], "sim-b"))
+      const worker = yield* t.worker("team", lead, "api")
+      for (const agent of [lead, worker]) {
+        const { body } = yield* Effect.promise(() => agent.client.post("tools/list"))
+        const tools = body.result.tools as ReadonlyArray<any>
+        expect(tools.length).toBeGreaterThan(0)
+        for (const tool of tools) {
+          expect(tool.inputSchema.required).toContain("requestId")
+          expect(tool.inputSchema.properties.requestId.description).toBe(REQUEST_ID_DESCRIPTION)
+        }
+      }
+    }),
+  )
+
   it.live("C2, C3: each role sees only its tools, and calling any other changes nothing", () =>
     Effect.gen(function* () {
       const t = yield* setup(version)

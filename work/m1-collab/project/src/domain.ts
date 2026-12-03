@@ -16,6 +16,19 @@ import type {
   TurnOutcome,
 } from "./contracts.ts"
 
+/**
+ * Whether a relaunch resumes the agent's earlier session. The simulated agents do. The
+ * real CLIs start a new one, and their first message carries the team's state (the
+ * user's decision for R3, plan 4.4): resuming would need their session files in the
+ * user's ~/.claude and ~/.codex.
+ */
+export const RESUMES_SESSION: Readonly<Record<Provider, boolean>> = {
+  "sim-a": true,
+  "sim-b": true,
+  claude: false,
+  codex: false,
+}
+
 /** Agents besides the lead, including the reviewer. This is not a spending cap. */
 export const MAX_AGENTS = 3
 
@@ -155,6 +168,8 @@ export const evolve = (team: Team, event: Event): Team => {
       }
     case "AgentRelaunchRequested":
       return patchAgent(team, event.agentId, {
+        // A new session for a provider that does not resume, so its new id is expected.
+        ...(RESUMES_SESSION[own(team.agents, event.agentId)?.provider ?? "sim-a"] ? {} : { sessionId: null }),
         process: "requested",
         launchId: null,
         pid: null,
@@ -486,9 +501,21 @@ const unfinished = (team: Team, agent: Agent): boolean =>
   (agent.role === "worker" && agent.taskId !== null && own(team.results, agent.taskId) === undefined) ||
   (agent.role === "reviewer" && team.review === null)
 
-const continueBody = (team: Team, agent: Agent): unknown => {
+/** What an agent in a new session is told first (plan 4.4). The state follows it. */
+export const NEW_SESSION_NOTE =
+  "C3Code was stopped or restarted, and the user chose to continue. This is a new session, so your earlier conversation is not available. The rest of this message is the team's state so far. Carry on from there, and do not redo what is already done."
+
+/**
+ * The team's state for an agent that continues. `relaunch` is true when it starts again
+ * after a stop or restart; for a provider that does not resume, that is a new session,
+ * so it also gets what its earlier session would have known.
+ */
+const continueBody = (team: Team, agent: Agent, relaunch: boolean): unknown => {
+  const fresh = relaunch && !RESUMES_SESSION[agent.provider]
+  const intro = fresh ? { session: "new", note: NEW_SESSION_NOTE } : {}
   if (agent.role === "lead") {
     return {
+      ...intro,
       goal: team.goal,
       plan: team.approved?.plan ?? null,
       waitingForUser: team.pending?.version ?? null,
@@ -496,11 +523,20 @@ const continueBody = (team: Team, agent: Agent): unknown => {
       questions: team.questions.filter((q) => q.status !== "answered"),
       results: team.results,
       review: team.review,
+      ...(fresh
+        ? {
+            pendingPlan: team.pending,
+            answeredQuestions: team.questions.filter((q) => q.status === "answered"),
+            reviewStarted: Object.values(team.agents).some((a) => a.role === "reviewer"),
+          }
+        : {}),
     }
   }
-  if (agent.role === "reviewer") return { goal: team.goal, results: team.results }
+  if (agent.role === "reviewer") {
+    return { ...intro, goal: team.goal, results: team.results, ...(fresh ? { plan: team.approved?.plan ?? null } : {}) }
+  }
   const contract: TaskContract | undefined = team.approved?.plan.tasks.find((t) => t.taskId === agent.taskId)
-  return { contract, questions: team.questions.filter((q) => q.agentId === agent.id) }
+  return { ...intro, contract, questions: team.questions.filter((q) => q.agentId === agent.id) }
 }
 
 const decideUser = (team: Team, command: Exclude<Command, AgentCommand>): Decision => {
@@ -558,7 +594,7 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>): Decisi
         return reject("this agent is not waiting for you to continue it")
       }
       draft.add({ _tag: "AgentContinued", agentId: agent.id })
-      return accept(draft.message(agent.id, "continue", continueBody(team, agent)).events)
+      return accept(draft.message(agent.id, "continue", continueBody(team, agent, false)).events)
     }
     case "StopTeam": {
       if (team.status === "stopping" || team.status === "stopped") return accept([])
@@ -575,7 +611,7 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>): Decisi
       if (team.status !== "active") draft.add({ _tag: "TeamStatusChanged", status: "active" })
       for (const agent of relaunch) {
         draft.add({ _tag: "AgentRelaunchRequested", agentId: agent.id })
-        draft.message(agent.id, "continue", continueBody(team, agent))
+        draft.message(agent.id, "continue", continueBody(team, agent, true))
       }
       return accept(draft.events)
     }

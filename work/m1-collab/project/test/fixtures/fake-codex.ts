@@ -10,11 +10,20 @@
  * `forced_login_method = "chatgpt"`, or when started with `-c` settings (a shared
  * ~/.codex), it acts signed in to ChatGPT, unless the mode is fake-apikey-account.
  * `-c` settings override config.toml, as in Codex. It never writes config.toml.
+ *
+ * Turns: `turn/start` is answered with Codex's own turn id, then the turn's events
+ * in Codex 0.173.0's stable shapes. The fake calls C3Code's propose_plan through MCP,
+ * but only if the thread set C3Code's server to approve its tools; otherwise the call
+ * fails, as one waiting for an approval would. fake-turn-command runs a command,
+ * fake-turn-other-server uses another MCP server's tool, fake-turn-early sends
+ * `turn/started` before its reply, fake-turn-failed ends the turn as failed.
  */
+import { randomUUID } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
 import { makeMcpClient } from "../../sim/mcp.ts"
+import { callsFor, delayFor, roleOf } from "./fake-role.ts"
 
 const codexHome = process.env.CODEX_HOME ?? ""
 const config = readFileSync(join(codexHome, "config.toml"), "utf8")
@@ -25,7 +34,10 @@ for (let i = 0; i < argv.length; i++) {
   if (argv[i] !== "-c") continue
   const [key, ...rest] = (argv[++i] ?? "").split("=")
   const raw = rest.join("=")
-  overrides.set(key!, raw === "true" ? true : raw === "false" ? false : raw.replace(/^"(.*)"$/, "$1"))
+  overrides.set(
+    key!,
+    raw === "true" ? true : raw === "false" ? false : raw === "[]" ? [] : raw.replace(/^"(.*)"$/, "$1"),
+  )
 }
 const mode = String(overrides.get("model") ?? /^model = "([^"]+)"/m.exec(config)?.[1] ?? "fake-ok")
 const chatgpt = config.includes('forced_login_method = "chatgpt"') || overrides.size > 0
@@ -41,6 +53,59 @@ const notify = (method: string, params: unknown) => write({ method, params })
 let approvalAnswered: (body: any) => void = () => {}
 const approval = new Promise<any>((done) => (approvalAnswered = done))
 let tools: ReadonlyArray<string> = []
+let mcp: ReturnType<typeof makeMcpClient> | null = null
+let turns = 0
+let calls = 0
+let developerInstructions: unknown = null
+/** Each launch is a new thread, as with the real CLI. */
+const THREAD = `thr-${randomUUID().slice(0, 8)}`
+
+const runTurn = async (id: string, params: any) => {
+  const turnId = `turn-${++turns}`
+  const turn = (status: string) => ({ id: turnId, status, items: [] })
+  const threadId = params.threadId
+  const item = (method: string, it: Record<string, unknown>) =>
+    notify(method, { threadId, turnId, item: it, completedAtMs: 1 })
+  if (mode === "fake-turn-warning") notify("warning", { threadId, message: "Code Mode is unavailable" })
+  if (mode === "fake-turn-early") notify("turn/started", { threadId, turn: turn("inProgress") })
+  write({ id, result: { turn: turn("inProgress") } })
+  if (mode !== "fake-turn-early") notify("turn/started", { threadId, turn: turn("inProgress") })
+  item("item/started", { type: "userMessage", id: "u1", content: params.input })
+  item("item/completed", { type: "userMessage", id: "u1", content: params.input })
+  if (mode === "fake-turn-command") item("item/started", { type: "commandExecution", id: "c1", command: "ls" })
+  const server = threadConfig["mcp_servers.c3code"] as Record<string, unknown>
+  const approved = server.default_tools_approval_mode === "approve"
+  const text = (params.input as Array<{ text?: string }>).map((i) => i.text ?? "").join("\n")
+  const role = roleOf(tools)
+  const plannedCalls = callsFor(role, text, mode)
+  const delay = delayFor(role, text, mode)
+  if (delay > 0) await new Promise((done) => setTimeout(done, delay))
+  for (const [i, planned] of plannedCalls.entries()) {
+    const call = approved ? await mcp?.call(planned.tool, { requestId: `fake-${++calls}`, ...planned.args }) : undefined
+    item("item/completed", {
+      type: "mcpToolCall",
+      id: `m${i + 1}`,
+      server: mode === "fake-turn-other-server" ? "other" : "c3code",
+      tool: planned.tool,
+      status: call?.error === null ? "completed" : "failed",
+      arguments: {},
+    })
+  }
+  // After its last turn, a worker that checks for news on its own: C3Code must refuse it.
+  if (mode === "fake-r2-poll" && role === "worker" && plannedCalls.some((c) => c.tool === "submit_result"))
+    setTimeout(() => void mcp?.call("ask_lead", { requestId: `fake-${++calls}`, text: "Any news?" }), 300)
+  notify("item/agentMessage/delta", { threadId, turnId, itemId: "a1", delta: "Proposed." })
+  item("item/completed", { type: "agentMessage", id: "a1", text: "Proposed the plan." })
+  const usage = {
+    inputTokens: 1200,
+    cachedInputTokens: 0,
+    outputTokens: 90,
+    reasoningOutputTokens: 10,
+    totalTokens: 1300,
+  }
+  notify("thread/tokenUsage/updated", { threadId, turnId, tokenUsage: { total: usage, last: usage } })
+  notify("turn/completed", { threadId, turn: turn(mode === "fake-turn-failed" ? "failed" : "completed") })
+}
 
 const setPath = (target: Record<string, any>, path: string, value: unknown) => {
   const keys = path.split(".")
@@ -64,7 +129,14 @@ const base = (): Record<string, any> => ({
   sandbox_mode: "read-only",
   web_search: "disabled",
   analytics: { enabled: false },
-  features: { shell_tool: false, multi_agent: false },
+  features: {
+    shell_tool: false,
+    multi_agent: false,
+    shell_snapshot: false,
+    computer_use: false,
+    browser_use: false,
+    in_app_browser: false,
+  },
   // Codex may ignore a setting it does not know. This mode shows what R0 does then.
   agents: mode === "fake-config-ignored" ? undefined : { enabled: false },
   shell_environment_policy: { inherit: "none" },
@@ -89,6 +161,13 @@ const handle = async (message: any) => {
     case "initialized":
       return
     case "account/read":
+      // As in R2 pairing B: Codex logs why on stderr and answers with an internal error.
+      if (mode === "fake-account-error") {
+        process.stderr.write(
+          "\u001b[31m2026-12-02T11:37:40Z ERROR codex_core::routing: workspace routing discovery failed: request to https://chatgpt.com/backend-api/x?token=abcdefgh123 failed, Authorization: Bearer eyJabcdefghijklmnop.qrs\u001b[0m\n2026-12-02T11:37:40Z INFO codex_core: starting\n",
+        )
+        return write({ id, error: { code: -32603, message: "workspace routing discovery failed" } })
+      }
       return write({
         id,
         result:
@@ -103,6 +182,7 @@ const handle = async (message: any) => {
     case "thread/start": {
       ephemeral = params.ephemeral === true
       threadConfig = params.config
+      developerInstructions = params.developerInstructions ?? null
       const server = params.config["mcp_servers.c3code"]
       const token = String(server.http_headers.Authorization).replace(/^Bearer /, "")
       const sessions = join(codexHome, "sessions")
@@ -114,6 +194,7 @@ const handle = async (message: any) => {
       else if (!ephemeral) writeFileSync(sessionFile, '{"type":"session"}\n')
       notify("mcpServer/startupStatus/updated", { name: "c3code", status: "starting" })
       const client = makeMcpClient({ url: server.url, token, version: "2025-06-18", negotiate: true })
+      mcp = client
       await client.connect()
       tools = await client.tools()
       // Slow to start, then not ready: R0 must have checked the processes meanwhile.
@@ -123,18 +204,18 @@ const handle = async (message: any) => {
         write({
           id: "req-1",
           method: "item/commandExecution/requestApproval",
-          params: { threadId: "thr-1", turnId: "t", itemId: "i" },
+          params: { threadId: THREAD, turnId: "t", itemId: "i" },
         })
         const reply = await approval
         // Only a correct refusal lets this fake report ready.
         if (reply.id !== "req-1" || reply.result?.decision !== "decline") return
       }
-      notify("thread/started", { thread: { id: "thr-1" } })
+      notify("thread/started", { thread: { id: THREAD } })
       notify("mcpServer/startupStatus/updated", { name: "c3code", status: "ready" })
       return write({
         id,
         result: {
-          thread: { id: "thr-1", path: ephemeral ? null : sessionFile, ephemeral, cliVersion: "0.172.0" },
+          thread: { id: THREAD, path: ephemeral ? null : sessionFile, ephemeral, cliVersion: "0.172.0" },
           approvalPolicy: params.approvalPolicy,
           approvalsReviewer: params.approvalsReviewer,
           sandbox: { type: "readOnly", networkAccess: false },
@@ -148,7 +229,14 @@ const handle = async (message: any) => {
         },
       })
     }
+    case "turn/start":
+      // C3Code's instructions must have reached the thread.
+      if (typeof developerInstructions !== "string" || !developerInstructions.includes("C3Code"))
+        return write({ id, error: { code: -32000, message: "fake: no C3Code instructions" } })
+      return runTurn(id, params)
     case "plugin/installed":
+      // As in Codex R0 on 2026-12-02 behind a slow proxy: longer than the bridge's old 20-second limit.
+      if (mode === "fake-slow-plugins") await new Promise((done) => setTimeout(done, 21_000))
       return write({
         id,
         result: {

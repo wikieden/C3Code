@@ -3,6 +3,11 @@
  * processes and credentials, then stop it. It never sends a prompt, so it should
  * not use the model, but the CLI may still go online.
  *
+ * R1 (`turn: true`): the same, but C3Code sends the lead one turn with a made-up
+ * goal, and checks that the agent proposed a plan with C3Code's tool, ended its turn,
+ * and did nothing else. This uses the model. The plan is never approved, so no
+ * other agent starts.
+ *
  * Sign-in: an API key, or the user's own subscription. For Claude the subscription
  * token from `claude setup-token` is handled like an API key. For Codex the
  * subscription is a ChatGPT login, either in a folder made only for C3Code's tests
@@ -23,17 +28,18 @@ import * as Layer from "effect/Layer"
 import { randomBytes } from "node:crypto"
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs"
 import { createServer } from "node:http"
-import { createServer as createNetServer } from "node:net"
-import { join, resolve } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import type { Auth } from "../agents/common.ts"
 import { LOGIN_FILE, LOGIN_HOME_MARKER } from "../agents/codexConfig.ts"
-import type { Event } from "../src/contracts.ts"
+import type { Event, Role } from "../src/contracts.ts"
 import { type Agent, type Team, toolsForRole } from "../src/domain.ts"
 import { McpConnections, routes } from "../src/http.ts"
 import { checkLaunch, findSurvivors, type Launch, listProcesses, MARKER, stopLaunch } from "../src/processes.ts"
 import * as Supervisor from "../src/Supervisor.ts"
+import { agentBaseEnv, type EnvSource } from "../src/shellEnv.ts"
 import * as TeamStore from "../src/TeamStore.ts"
 import { type ProcessFinding, scanFiles, scanProcess, type Secret } from "./scan.ts"
+import { freePort, get, isObject, type Json, pause, READY_LIMIT_MS } from "./shared.ts"
 
 export type RealProvider = "claude" | "codex"
 
@@ -58,7 +64,19 @@ export interface R0Options {
   /** Test only: the program allowed to hold the credential. Defaults to the CLI's real path. */
   readonly keyHolder?: string
   readonly readyLimitMs?: number
+  /** The user's shell environment (src/shellEnv.ts). Defaults to this process's environment. */
+  readonly shellEnv?: { readonly source: EnvSource; readonly env: Readonly<Record<string, string>> }
+  /** R1: send the lead one turn and check it. */
+  readonly turn?: boolean
+  /** R1: how long the turn may take. */
+  readonly turnLimitMs?: number
 }
+
+/** R1's goal: made up, and answered with one tool call. */
+export const R1_GOAL = [
+  "Made-up test goal: plan how to write a one-line tagline for a fictional notebook app named Quill.",
+  'Propose a plan with exactly one task (taskId "tagline", provider "codex") and reviewer null, then end your turn.',
+].join(" ")
 
 export interface CheckResult {
   readonly id: string
@@ -67,33 +85,22 @@ export interface CheckResult {
 }
 
 const projectRoot = resolve(import.meta.dirname, "..")
-const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
 const TEAM = "r0"
-
-const freePort = () =>
-  new Promise<number>((done, fail) => {
-    const probe = createNetServer()
-    probe.once("error", fail)
-    probe.listen(0, "127.0.0.1", () => {
-      const address = probe.address()
-      probe.close(() =>
-        typeof address === "object" && address !== null ? done(address.port) : fail(new Error("no port")),
-      )
-    })
-  })
-
-type Json = Readonly<Record<string, unknown>>
-const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value)
-const get = (value: unknown, path: string): unknown =>
-  path.split(".").reduce<unknown>((at, key) => (isObject(at) ? at[key] : undefined), value)
 
 /** Everything R0 saw. Secrets are never stored here, only where they were found. */
 export interface Observed {
   readonly provider: RealProvider
   readonly auth: Auth
+  /** R1: one turn was sent. */
+  readonly turn?: boolean
+  /** R2: one agent of a team, checked on its own. Turns are checked for the whole team. */
+  readonly role?: Role
+  readonly inTeam?: boolean
   /** Instruction files that may load: only the global AGENTS.md of a shared ~/.codex. */
   readonly allowedInstructions?: ReadonlyArray<string>
   readonly cliProgram: string
+  /** Programs that may run in the launch's process group: the bridge's Node and the CLI's own. */
+  readonly allowedPrograms: ReadonlyArray<string>
   readonly lead: Agent | null
   readonly events: ReadonlyArray<Event>
   readonly bridge: Json | null
@@ -107,6 +114,23 @@ const check = (id: string, ok: boolean, detail: string): CheckResult => ({ id, o
 const none = (value: unknown) => value === null || value === undefined || value === "none"
 
 /** Pure: decides each R0 check from what was observed. */
+/** Proxy variables passed to the CLI are safe only if C3Code's loopback server is never proxied. */
+const proxyNote = (bridge: Json | null) => {
+  const names = get(bridge, "proxy.names")
+  const list = Array.isArray(names) ? names.map(String) : []
+  const ok = list.length === 0 || get(bridge, "proxy.noProxyHasLoopback") === true
+  const others = get(bridge, "proxy.others")
+  const also = Array.isArray(others) && others.length > 0 ? `; also passed: ${others.join(",")}` : ""
+  const text =
+    list.length === 0
+      ? `proxy: none passed${also}`
+      : `proxy passed: ${list.join(",")}, loopback in NO_PROXY: ${String(get(bridge, "proxy.noProxyHasLoopback"))}, address holds a login: ${String(get(bridge, "proxy.withLogin"))}${also}`
+  return { ok, text }
+}
+
+/** An instruction source, as Codex lists it: a path, or an object with one. */
+const sourcePath = (s: unknown) => (isObject(s) && typeof s.path === "string" ? s.path : String(s))
+
 export const evaluate = (seen: Observed): ReadonlyArray<CheckResult> => {
   const { auth, bridge, lead, provider } = seen
   const tags = seen.events.map((e) => e._tag)
@@ -143,15 +167,21 @@ export const evaluate = (seen: Observed): ReadonlyArray<CheckResult> => {
   } else {
     const type = get(bridge, "account.type")
     const modelProvider = get(bridge, "thread.modelProvider")
+    const envNames = get(bridge, "spawn.envNames")
+    // An OpenAI key or another login folder from the user's shell never reaches Codex (src/shellEnv.ts).
+    const foreign = ["OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL"].filter(
+      (name) => Array.isArray(envNames) && envNames.includes(name),
+    )
     const ok =
-      auth === "api-key"
+      foreign.length === 0 &&
+      (auth === "api-key"
         ? (type === null || type === "apiKey") && modelProvider === "c3code-openai"
-        : type === "chatgpt" && modelProvider === "openai"
+        : type === "chatgpt" && modelProvider === "openai")
     results.push(
       check(
         "uses-expected-login",
         ok,
-        `expected: ${auth}; account type: ${String(type)}, plan: ${String(get(bridge, "account.planType"))}, provider: ${String(modelProvider)}`,
+        `expected: ${auth}; account type: ${String(type)}, plan: ${String(get(bridge, "account.planType"))}, provider: ${String(modelProvider)}; other logins passed: ${foreign.join(",") || "none"}`,
       ),
     )
   }
@@ -181,7 +211,7 @@ export const evaluate = (seen: Observed): ReadonlyArray<CheckResult> => {
     .flatMap((s) => (Array.isArray(s.tools) ? s.tools.map(String) : []))
     .map((t) => t.replace("mcp__c3code__", ""))
     .toSorted()
-  const expected = toolsForRole("lead")
+  const expected = toolsForRole(seen.role ?? "lead")
   results.push(
     check(
       "only-c3code-tools",
@@ -199,6 +229,10 @@ export const evaluate = (seen: Observed): ReadonlyArray<CheckResult> => {
       ["thread.sandbox.type", "readOnly"],
       ["config.features.shell_tool", false],
       ["config.features.multi_agent", false],
+      ["config.features.shell_snapshot", false],
+      ["config.features.computer_use", false],
+      ["config.features.browser_use", false],
+      ["config.features.in_app_browser", false],
       ["config.agents.enabled", false],
       ["config.web_search", "disabled"],
       ["config.analytics.enabled", false],
@@ -220,6 +254,7 @@ export const evaluate = (seen: Observed): ReadonlyArray<CheckResult> => {
             ["config.skills.bundled.enabled", false],
             ["config.plugins._default.enabled", false],
             ["config.history.persistence", "none"],
+            ["config.notify", []],
           ] as const)
         : []),
     ]
@@ -228,21 +263,21 @@ export const evaluate = (seen: Observed): ReadonlyArray<CheckResult> => {
       const config = get(bridge, "config")
       return path.startsWith("config.") ? (isObject(config) ? config[path.slice(7)] : undefined) : get(bridge, path)
     }
-    const wrong = expectations.filter(([path, want]) => setting(path) !== want)
+    const wrong = expectations.filter(([path, want]) => JSON.stringify(setting(path)) !== JSON.stringify(want))
     const sources = get(bridge, "thread.instructionSources")
     const allowed = new Set(seen.allowedInstructions ?? [])
-    const sourcePath = (s: unknown) => (isObject(s) && typeof s.path === "string" ? s.path : String(s))
     const noInstructions = Array.isArray(sources) && sources.every((s) => allowed.has(sourcePath(s)))
     results.push(
       check(
         "settings-applied",
-        wrong.length === 0 && noInstructions && warnings.length === 0,
+        wrong.length === 0 && noInstructions && warnings.length === 0 && proxyNote(bridge).ok,
         [
           wrong.length === 0
             ? "all expected settings"
             : `not as expected: ${wrong.map(([p]) => `${p}=${JSON.stringify(setting(p) ?? null)}`).join(", ")}`,
           `instruction files: ${JSON.stringify(sources ?? null)}${allowed.size === 0 ? "" : ` (allowed: ${[...allowed].join(", ")})`}`,
           `config warnings: ${warnings.length}`,
+          proxyNote(bridge).text,
         ].join("; "),
       ),
     )
@@ -255,22 +290,27 @@ export const evaluate = (seen: Observed): ReadonlyArray<CheckResult> => {
     results.push(
       check(
         "settings-applied",
-        ok && JSON.stringify(get(bridge, "settings.tools")) === "[]",
-        `built-in tools option: ${JSON.stringify(get(bridge, "settings.tools") ?? null)}; environment names passed: ${JSON.stringify(spawnNames ?? null)}. The built-in tool list appears only in a turn, so R1 checks it.`,
+        ok && JSON.stringify(get(bridge, "settings.tools")) === "[]" && proxyNote(bridge).ok,
+        `built-in tools option: ${JSON.stringify(get(bridge, "settings.tools") ?? null)}; environment names passed: ${JSON.stringify(spawnNames ?? null)}; ${proxyNote(bridge).text}. The built-in tool list appears only in a turn, so R1 checks it.`,
       ),
     )
   }
 
-  const turnMessages = messages.filter((m) =>
-    /^sdk:(assistant|user|result|stream_event|system\/init)|^notification:(turn|item|hook)\//.test(m),
-  )
-  results.push(
-    check(
-      "no-turn",
-      !tags.includes("TurnSending") && !tags.includes("TurnStarted") && turnMessages.length === 0,
-      `turn events: ${tags.filter((t) => t.startsWith("Turn")).join(",") || "none"}; turn messages: ${turnMessages.join(",") || "none"}`,
-    ),
-  )
+  if (seen.inTeam === true) {
+    if (provider === "claude") results.push(claudeToolsCheck(seen))
+  } else if (seen.turn === true) results.push(...turnChecks(seen, tags))
+  else {
+    const turnMessages = messages.filter((m) =>
+      /^sdk:(assistant|user|result|stream_event|system\/init)|^notification:(turn|item|hook)\//.test(m),
+    )
+    results.push(
+      check(
+        "no-turn",
+        !tags.includes("TurnSending") && !tags.includes("TurnStarted") && turnMessages.length === 0,
+        `turn events: ${tags.filter((t) => t.startsWith("Turn")).join(",") || "none"}; turn messages: ${turnMessages.join(",") || "none"}`,
+      ),
+    )
+  }
 
   const cliSeen = seen.processes.some((p) => p.program === seen.cliProgram)
   const leaks = seen.processes.flatMap((p) => {
@@ -287,6 +327,16 @@ export const evaluate = (seen: Observed): ReadonlyArray<CheckResult> => {
       "no-secrets-in-processes",
       cliSeen && leaks.length === 0 && unreadable === 0 && seen.processes.length > 0,
       `processes checked: ${seen.processes.length}; CLI process found: ${cliSeen}; unreadable: ${unreadable}; problems: ${leaks.join("; ") || "none"}`,
+    ),
+  )
+
+  const programs = [...new Set(seen.processes.map((p) => p.program ?? "unknown"))]
+  const others = programs.filter((p) => !seen.allowedPrograms.includes(p))
+  results.push(
+    check(
+      "only-expected-programs",
+      others.length === 0,
+      `programs: ${programs.map((p) => basename(p)).join(", ") || "none"}; not expected: ${others.join(", ") || "none"}`,
     ),
   )
 
@@ -307,9 +357,74 @@ export const evaluate = (seen: Observed): ReadonlyArray<CheckResult> => {
   )
 
   results.push(
-    check("bridge-no-errors", errors.length === 0, `errors: ${errors.length === 0 ? "none" : errors.join(" | ")}`),
+    check(
+      "bridge-no-errors",
+      errors.length === 0,
+      [
+        `errors: ${errors.length === 0 ? "none" : errors.join(" | ")}`,
+        ...(Array.isArray(bridge?.stderrErrors) && bridge.stderrErrors.length > 0
+          ? [`CLI error output: ${JSON.stringify(bridge.stderrErrors)}`]
+          : []),
+      ].join("; "),
+    ),
   )
   return results
+}
+
+/** Claude Code lists the model's tools when a turn starts. Codex has no such list. */
+export const claudeToolsCheck = (seen: Pick<Observed, "bridge" | "role">): CheckResult => {
+  const init = get(seen.bridge, "turnInit")
+  const initTools = Array.isArray(get(init, "tools")) ? (get(init, "tools") as Array<string>) : null
+  const initServers = Array.isArray(get(init, "mcpServers")) ? (get(init, "mcpServers") as Array<Json>) : []
+  const plugins = Array.isArray(get(init, "plugins")) ? (get(init, "plugins") as Array<string>) : []
+  const skills = Array.isArray(get(init, "skills")) ? (get(init, "skills") as Array<string>) : []
+  // Claude Code's built-in privacy plugin only refuses to send the account's email address.
+  const otherPlugins = plugins.filter((p) => p !== "cc-plugin-privacy")
+  const expected = toolsForRole(seen.role ?? "lead").map((t) => `mcp__c3code__${t}`)
+  return check(
+    "no-built-in-tools",
+    initTools !== null &&
+      JSON.stringify(initTools.toSorted()) === JSON.stringify(expected.toSorted()) &&
+      initServers.every((s) => s.name === "c3code") &&
+      otherPlugins.length === 0,
+    `tools at turn start: ${initTools?.join(",") ?? "not reported"}; MCP servers: ${initServers.map((s) => String(s.name)).join(",") || "none"}; plugins: ${plugins.join(",") || "none"} (not allowed: ${otherPlugins.join(",") || "none"}); skills listed: ${skills.length}${skills.length > 0 ? ` (${skills.slice(0, 10).join(",")})` : ""}`,
+  )
+}
+
+/** R1: one turn, ended normally, with exactly one plan proposed and nothing else done. */
+const turnChecks = (seen: Observed, tags: ReadonlyArray<string>): ReadonlyArray<CheckResult> => {
+  const count = (tag: string) => tags.filter((t) => t === tag).length
+  const ended = seen.events.flatMap((e) => (e._tag === "TurnEnded" ? [e.outcome] : []))
+  const turns = get(seen.bridge, "turns")
+  const usage = Array.isArray(turns) ? turns : []
+  const denials = count("ApprovalDenied")
+  const warned = get(seen.bridge, "warnings")
+  const warnings = Array.isArray(warned) ? warned : []
+  const messages = isObject(get(seen.bridge, "messages")) ? Object.keys(get(seen.bridge, "messages") as Json) : []
+  const claudeTools = seen.provider === "claude" ? [claudeToolsCheck(seen)] : []
+  return [
+    ...claudeTools,
+    check(
+      "one-turn-completed",
+      count("TurnSending") === 1 && count("TurnStarted") === 1 && ended.length === 1 && ended[0] === "completed",
+      `turns sent: ${count("TurnSending")}, started: ${count("TurnStarted")}, ended: ${ended.join(",") || "none"}`,
+    ),
+    check(
+      "used-c3code-tool",
+      count("PlanProposed") === 1,
+      `plans proposed: ${count("PlanProposed")} (expected 1, with propose_plan)`,
+    ),
+    check(
+      "nothing-else",
+      denials === 0 && !tags.includes("TeamFaulted") && warnings.length === 0,
+      `approvals denied: ${denials}; faults: ${tags.includes("TeamFaulted") ? "yes" : "none"}; CLI warnings: ${JSON.stringify(warnings)}; item kinds: ${messages.filter((m) => m.startsWith("item/completed:")).join(",") || "none"}`,
+    ),
+    check(
+      "usage-recorded",
+      usage.length === 1,
+      `turn records from the CLI: ${usage.length}; ${JSON.stringify(usage).slice(0, 600)}`,
+    ),
+  ]
 }
 
 /**
@@ -369,14 +484,16 @@ export const runR0 = async (options: R0Options) => {
       ...(options.bridgeArgs ?? []),
     ],
   }
+  const shellEnv = options.shellEnv ?? { source: "this process" as const, env: process.env as Record<string, string> }
   const supervisor = Supervisor.layer({
     mcpUrl: `http://127.0.0.1:${port}/mcp`,
     providers: { [provider]: bridge },
     secrets: options.credential === null ? {} : { [provider]: options.credential },
-    holdTurns: true,
+    holdTurns: options.turn !== true,
     onLaunch: (launch) => tokens.set(launch.launchId, launch.token),
     workRoot: join(workDir, "agents"),
-    readyTimeoutMs: options.readyLimitMs ?? 60_000,
+    readyTimeoutMs: options.readyLimitMs ?? READY_LIMIT_MS,
+    baseEnv: shellEnv.env,
   })
   const server = HttpRouter.serve(routes({ port, userToken }), { disableLogger: true }).pipe(
     Layer.provide(supervisor),
@@ -434,8 +551,9 @@ export const runR0 = async (options: R0Options) => {
     }
   }
   try {
-    await command("create", { _tag: "CreateTeam", goal: "R0 connection check. No work is sent.", lead: provider })
-    const deadline = Date.now() + (options.readyLimitMs ?? 60_000) + 15_000
+    const goal = options.turn === true ? R1_GOAL : "R0 connection check. No work is sent."
+    await command("create", { _tag: "CreateTeam", goal, lead: provider })
+    const deadline = Date.now() + (options.readyLimitMs ?? READY_LIMIT_MS) + 15_000
     let lastScan = 0
     for (;;) {
       state = await read()
@@ -449,6 +567,21 @@ export const runR0 = async (options: R0Options) => {
       await pause(250)
     }
     await scanNow(state.lead)
+    // R1: wait for the one turn to end, checking the processes while it runs.
+    if (options.turn === true && state.lead?.ready === true) {
+      const turnBy = Date.now() + (options.turnLimitMs ?? 5 * 60_000)
+      for (;;) {
+        state = await read()
+        const ended = state.events.some((e) => e._tag === "TurnEnded")
+        if (ended || state.team.status !== "active" || Date.now() > turnBy) break
+        if (Date.now() - lastScan > 2_000) {
+          await scanNow(state.lead)
+          lastScan = Date.now()
+        }
+        await pause(250)
+      }
+      await scanNow(state.lead)
+    }
     processes = [...found.values()]
     const lead = state.lead
     if (launch === null && lead?.launchId != null)
@@ -504,8 +637,17 @@ export const runR0 = async (options: R0Options) => {
   const seen: Observed = {
     provider,
     auth,
+    ...(options.turn === true ? { turn: true } : {}),
     ...(shared ? { allowedInstructions: [join(codexHome, "AGENTS.md")] } : {}),
     cliProgram,
+    allowedPrograms: [
+      realpathSync(process.execPath),
+      cliProgram,
+      // Codex runs the model's tool calls through this helper of its own (Codex R1 run 2).
+      ...(provider === "codex" ? [join(dirname(cliProgram), "codex-code-mode-host")] : []),
+      // Test only: the stand-in CLIs are shell scripts.
+      ...(options.keyHolder === undefined ? [] : ["/bin/sh"]),
+    ],
     lead,
     events: state?.events ?? [],
     bridge: bridgeData,
@@ -515,6 +657,7 @@ export const runR0 = async (options: R0Options) => {
   }
   const checks = evaluate(seen)
   const report = {
+    stage: options.turn === true ? "R1" : "R0",
     provider,
     model: options.model,
     auth,
@@ -525,6 +668,12 @@ export const runR0 = async (options: R0Options) => {
     processes,
     bridge: bridgeData,
     marker: MARKER,
+    // Names only: values may hold the user's own secrets.
+    environment: {
+      source: shellEnv.source,
+      variables: Object.keys(shellEnv.env).length,
+      removed: agentBaseEnv(shellEnv.env).removed,
+    },
     ...(codexHome === undefined
       ? {}
       : shared

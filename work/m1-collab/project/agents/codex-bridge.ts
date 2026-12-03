@@ -4,8 +4,11 @@
  *   node codex-bridge.ts --cli <codex program> --model <id> --home-root <dir>
  *     [--auth api-key|subscription] [--codex-home <folder>] [--home-mode own|shared] [--report <file>]
  *
- * R0 STAGE: it starts Codex, opens a thread with C3Code's MCP server and reports
- * ready. It never starts a turn. A turn from C3Code stops it, because turns come in R1.
+ * It starts Codex, opens a thread with C3Code's MCP server and C3Code's instructions
+ * (`developerInstructions`), and reports ready. Each turn from C3Code goes in as
+ * `turn/start`, with C3Code's turn id as the request id, so the reply can be matched.
+ * C3Code's MCP tools run without asking (`default_tools_approval_mode = "approve"`);
+ * every other approval is decided, and denied, by C3Code.
  *
  * Only the stable app-server API is used (no `experimentalApi`). The C3Code
  * credential goes only in the `thread/start` request over stdio.
@@ -25,6 +28,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
+import { proxyEnv, proxySummary } from "../src/proxy.ts"
+import { agentBaseEnv } from "../src/shellEnv.ts"
 import { configToml, KEY_NAME, sharedOverrides } from "./codexConfig.ts"
 import {
   type BridgeHello,
@@ -34,6 +39,7 @@ import {
   makeReport,
   MARKER,
   parseHello,
+  parseTurn,
   pause,
   readArgs,
   readStdin,
@@ -52,6 +58,19 @@ if (!isAuth(auth)) throw new Error(`unknown --auth ${auth}`)
 const shared = args["home-mode"] === "shared"
 if (shared && auth !== "subscription") throw new Error("the shared home is only for a subscription")
 const report = makeReport(args.report)
+/** An error or warning line from the CLI, without colour codes or anything that looks like a credential. */
+export const cliErrorLine = (line: string): string | null => {
+  // oxlint-disable-next-line no-control-regex
+  const plain = line.replace(/\u001b\[[0-9;]*m/g, "").trim()
+  if (!/\b(error|warn(ing)?|failed|timed out)\b/i.test(plain)) return null
+  return plain
+    .replace(/(bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[hidden]")
+    .replace(/\b(sk|sess|rt|at)-[A-Za-z0-9_-]{8,}/g, "[hidden]")
+    .replace(/\beyJ[A-Za-z0-9_-]{10,}(\.[A-Za-z0-9_-]+)*/g, "[hidden]")
+    .replace(/([?&](?:token|key|code|access_token|refresh_token)=)[^&\s]+/gi, "$1[hidden]")
+    .slice(0, 300)
+}
+
 const launchId = process.env[MARKER] ?? ""
 
 let child: ChildProcess | null = null
@@ -59,6 +78,16 @@ let nextId = 1
 const pending = new Map<number, { readonly resolve: (value: Json) => void; readonly reject: (error: Error) => void }>()
 const startup = new Map<string, string>()
 const warnings: Array<string> = []
+const codexWarnings: Array<string> = []
+let threadId = ""
+let isReady = false
+/** Per turn: how it ended and what it used. No text is recorded. */
+const turns = new Map<string, Record<string, unknown>>()
+const turnRecord = (id: string) => {
+  let record = turns.get(id)
+  if (record === undefined) turns.set(id, (record = { turnId: id }))
+  return record
+}
 
 const running = (proc: ChildProcess | null): proc is ChildProcess =>
   proc !== null && proc.exitCode === null && proc.signalCode === null
@@ -79,13 +108,21 @@ const exit = async (code: number) => {
 
 const write = (message: Json) => child?.stdin?.write(`${JSON.stringify(message)}\n`)
 
-const request = (method: string, params: Json, limitMs = 20_000) =>
+/**
+ * How long the bridge waits for one app-server request. Every request is made before
+ * the agent is ready, and Codex reaches OpenAI before it answers some of them. Behind a
+ * slow proxy, 20 seconds was not enough for `plugin/installed` (Codex R0 on 2026-12-02,
+ * chatgpt.com taking 11.9 seconds to answer), so it is 60.
+ */
+const REQUEST_LIMIT_MS = 60_000
+
+const request = (method: string, params: Json, limitMs = REQUEST_LIMIT_MS) =>
   new Promise<Json>((resolve, reject) => {
     const id = nextId++
     pending.set(id, { resolve, reject })
     write({ id, method, params })
     setTimeout(() => {
-      if (pending.delete(id)) reject(new Error(`${method} timed out`))
+      if (pending.delete(id)) reject(new Error(`${method} timed out after ${limitMs / 1000} s`))
     }, limitMs).unref()
   }).then((result) => {
     report.count(`response:${method}`)
@@ -102,7 +139,26 @@ const onMessage = (message: Json) => {
     } else waiter.resolve(isObject(message.result) ? message.result : {})
     return
   }
-  report.count(`${id === undefined ? "notification" : "request"}:${String(method)}`)
+  report.count(
+    method === undefined
+      ? `response:${String(id)}`
+      : `${id === undefined ? "notification" : "request"}:${String(method)}`,
+  )
+  const params = isObject(message.params) ? message.params : {}
+  if (method === "thread/tokenUsage/updated" && typeof params.turnId === "string" && isObject(params.tokenUsage)) {
+    turnRecord(params.turnId).tokenUsage = params.tokenUsage.total ?? null
+    report.set("turns", [...turns.values()])
+  }
+  if (method === "turn/completed" && isObject(params.turn) && typeof params.turn.id === "string") {
+    const record = turnRecord(params.turn.id)
+    record.status = params.turn.status ?? null
+    record.durationMs = params.turn.durationMs ?? null
+    record.error = isObject(params.turn.error) ? (params.turn.error.codexErrorInfo ?? "present") : null
+    report.set("turns", [...turns.values()])
+  }
+  if ((method === "item/started" || method === "item/completed") && isObject(params.item)) {
+    report.count(`${method}:${String(params.item.type)}`)
+  }
   if (method === "mcpServer/startupStatus/updated" && isObject(message.params)) {
     const { name, status } = message.params
     if (typeof name === "string" && typeof status === "string") startup.set(name, status)
@@ -110,6 +166,11 @@ const onMessage = (message: Json) => {
   if (method === "remoteControl/status/changed" && isObject(message.params)) {
     // The status only. Installation and environment ids are not recorded.
     report.set("remoteControl", String(message.params.status).slice(0, 40))
+  }
+  if (method === "warning" && isObject(message.params)) {
+    // Codex's own warning text, not the agent's.
+    codexWarnings.push(String(message.params.message).slice(0, 300))
+    report.set("warnings", codexWarnings)
   }
   if (method === "configWarning" && isObject(message.params)) {
     warnings.push(String(message.params.summary).slice(0, 300))
@@ -128,12 +189,12 @@ interface ServerStatus {
 }
 
 /** Every page of `mcpServerStatus/list`. Names, plugin, status and tool names only. */
-const listServers = async (threadId: string): Promise<ReadonlyArray<ServerStatus>> => {
+const listServers = async (thread: string): Promise<ReadonlyArray<ServerStatus>> => {
   const out: Array<ServerStatus> = []
   let cursor: string | null = null
   for (let page = 0; page < 50; page++) {
     const result: Json = await request("mcpServerStatus/list", {
-      threadId,
+      threadId: thread,
       ...(cursor === null ? {} : { cursor }),
     })
     for (const s of Array.isArray(result.data) ? result.data.filter(isObject) : []) {
@@ -207,6 +268,12 @@ const pick = (config: Json) => {
     "features.hooks",
     "features.apps",
     "features.memories",
+    "features.shell_snapshot",
+    "features.code_mode_host",
+    "features.computer_use",
+    "features.browser_use",
+    "features.in_app_browser",
+    "notify",
     "memories.use_memories",
     "memories.generate_memories",
     "skills.bundled.enabled",
@@ -232,16 +299,22 @@ const start = async (hello: BridgeHello) => {
   mkdirSync(join(home, "tmp"), { mode: 0o700 })
   if (!shared) writeFileSync(join(codexHome, "config.toml"), configToml(args.model, auth), { mode: 0o600 })
   const cliArgs = ["app-server", ...(shared ? sharedOverrides(args.model).flatMap((o) => ["-c", o]) : [])]
+  // The user's shell environment, as C3Code gave it to this bridge, without the variables
+  // C3Code keeps for itself (src/shellEnv.ts). What follows replaces the rest.
+  const base = agentBaseEnv(process.env)
   const env: Record<string, string> = {
-    PATH: "/usr/bin:/bin",
+    ...base.env,
+    PATH: base.env.PATH ?? "/usr/bin:/bin",
     // Shared: the real home, so Codex finds the user's login wherever it keeps it.
-    // This bridge runs without HOME, so homedir() comes from the system user record.
-    HOME: shared ? homedir() : home,
+    HOME: shared ? (base.env.HOME ?? homedir()) : home,
     CODEX_HOME: codexHome,
     TMPDIR: join(home, "tmp"),
     ...(auth === "api-key" && hello.secret !== null ? { [KEY_NAME]: hello.secret } : {}),
     [MARKER]: launchId,
+    ...proxyEnv(base.env),
   }
+  report.set("proxy", proxySummary(env))
+  report.set("envRemoved", base.removed)
   report.set("auth", auth)
   report.set("homeMode", shared ? "shared" : "own")
   report.set("spawn", { command: args.cli, args: cliArgs, envNames: Object.keys(env).toSorted() })
@@ -249,9 +322,19 @@ const start = async (hello: BridgeHello) => {
   const proc = spawn(args.cli, cliArgs, { cwd: process.cwd(), env, stdio: ["pipe", "pipe", "pipe"] })
   child = proc
   let stderrBytes = 0
+  // Codex's own error and warning lines (R2 pairing B failed twice in account/read with only
+  // "workspace routing discovery failed" to go on). Other lines are counted, not kept.
+  const stderrErrors: Array<string> = []
+  const stderrLines = createInterface({ input: proc.stderr })
   proc.stderr.on("data", (chunk: Buffer) => {
     stderrBytes += chunk.length
     report.set("stderrBytes", stderrBytes)
+  })
+  stderrLines.on("line", (line) => {
+    const kept = cliErrorLine(line)
+    if (kept === null || stderrErrors.length >= 20) return
+    stderrErrors.push(kept)
+    report.set("stderrErrors", stderrErrors)
   })
   proc.on("exit", (code, signal) => {
     report.set("cliExit", { code, signal })
@@ -301,6 +384,7 @@ const start = async (hello: BridgeHello) => {
 
   const thread = await request("thread/start", {
     cwd: process.cwd(),
+    ...(hello.instructions === null ? {} : { developerInstructions: hello.instructions }),
     model: args.model,
     approvalPolicy: "on-request",
     approvalsReviewer: "user",
@@ -309,11 +393,17 @@ const start = async (hello: BridgeHello) => {
     ...(shared ? { ephemeral: true } : {}),
     config: {
       ...off.config,
-      [`mcp_servers.${SERVER}`]: { url: hello.mcpUrl, http_headers: { Authorization: `Bearer ${hello.token}` } },
+      [`mcp_servers.${SERVER}`]: {
+        url: hello.mcpUrl,
+        http_headers: { Authorization: `Bearer ${hello.token}` },
+        // C3Code's own tools run without asking. Every other request reaches C3Code, which denies it.
+        default_tools_approval_mode: "approve",
+      },
     },
   })
   const created = isObject(thread.thread) ? thread.thread : {}
-  const threadId = typeof created.id === "string" ? created.id : ""
+  threadId = typeof created.id === "string" ? created.id : ""
+  report.set("instructions", hello.instructions === null ? "none" : "c3code")
   report.set("thread", {
     approvalPolicy: thread.approvalPolicy ?? null,
     approvalsReviewer: thread.approvalsReviewer ?? null,
@@ -344,6 +434,7 @@ const start = async (hello: BridgeHello) => {
   const tools = [...(ours?.tools ?? [])]
   report.set("ready", { connected, startupStatus: startup.get(SERVER) ?? null, otherServers: others })
   report.write()
+  isReady = connected
   send({
     kind: "ready",
     sessionId: threadId === "" ? "none" : threadId,
@@ -368,8 +459,19 @@ readStdin(
     }
     if (value.kind === "reply" && isObject(value.message)) return void write(value.message)
     if (value.kind === "turn") {
-      report.error("turn", "turns are not supported in R0")
-      return void exit(3)
+      const turn = parseTurn(value)
+      // C3Code sends a turn only to a ready agent. Anything else is a fault in C3Code.
+      if (turn === null || !isReady) {
+        report.error("turn", turn === null ? "a turn that could not be read" : "a turn before ready")
+        return void exit(3)
+      }
+      report.count("turn")
+      // The reply comes back with this id and goes to C3Code, which matches it to the turn.
+      return void write({
+        id: turn.turnId,
+        method: "turn/start",
+        params: { threadId, input: [{ type: "text", text: turn.text, text_elements: [] }] },
+      })
     }
     report.count("unknown-from-c3code")
   },

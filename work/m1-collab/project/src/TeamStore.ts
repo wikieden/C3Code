@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient"
 import type { SqlError } from "effect/sql/SqlError"
 import { createHash } from "node:crypto"
 import { type Actor, type Command, Event, Rejected, StrictParse } from "./contracts.ts"
-import { decide, emptyTeam, evolve, isCurrentAgent, type Team } from "./domain.ts"
+import { decide, emptyTeam, evolve, isCurrentAgent, own, RESUMES_SESSION, type Team } from "./domain.ts"
 import * as SqliteClient from "./sqlite/SqliteClient.ts"
 
 export interface AgentIdentity {
@@ -53,7 +53,19 @@ const canonical = (value: unknown): string =>
       : item,
   )
 
-const actorKey = (actor: Actor) => (actor._tag === "Agent" ? `agent:${actor.agentId}` : actor._tag.toLowerCase())
+/**
+ * Whose request ids a receipt belongs to. An agent that resumes its session keeps its ids
+ * across launches, so a call it sends again after a restart gets the saved result. An agent
+ * that starts a new session after a stop or restart (plan 4.4) does not remember its
+ * earlier ids and may make up the same one, so each launch has its own.
+ */
+const actorKey = (team: Team, actor: Actor) => {
+  if (actor._tag !== "Agent") return actor._tag.toLowerCase()
+  const provider = own(team.agents, actor.agentId)?.provider
+  return provider !== undefined && !RESUMES_SESSION[provider]
+    ? `agent:${actor.agentId}:${actor.launchId}`
+    : `agent:${actor.agentId}`
+}
 
 const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(Event), StrictParse)
 const encodeEvent = Schema.encodeEffect(Schema.fromJsonString(Event), StrictParse)
@@ -97,7 +109,7 @@ export const layer = Layer.effect(
           if (requestId !== null) {
             const rows = yield* sql<{ readonly command_hash: string; readonly result: string }>`
               SELECT command_hash, result FROM receipts
-              WHERE team_id = ${teamId} AND actor = ${actorKey(actor)} AND request_id = ${requestId}`
+              WHERE team_id = ${teamId} AND actor = ${actorKey(team, actor)} AND request_id = ${requestId}`
             const receipt = rows[0]
             if (receipt !== undefined) {
               if (receipt.command_hash !== hash) {
@@ -122,7 +134,7 @@ export const layer = Layer.effect(
           }
           if (requestId !== null) {
             yield* sql`INSERT INTO receipts (team_id, actor, request_id, command_hash, result)
-              VALUES (${teamId}, ${actorKey(actor)}, ${requestId}, ${hash}, ${JSON.stringify(decision.result)})`
+              VALUES (${teamId}, ${actorKey(team, actor)}, ${requestId}, ${hash}, ${JSON.stringify(decision.result)})`
           }
           return { result: decision.result, changed: decision.events.length > 0 }
         }),

@@ -4,8 +4,10 @@
  *   node claude-bridge.ts --cli <claude program> --model <id> --home-root <dir>
  *     [--auth api-key|subscription] [--home-mode own|shared --user-home <dir>] [--report <file>]
  *
- * R0 STAGE: it starts Claude Code, connects C3Code's MCP server and reports ready.
- * It never sends a prompt. A turn from C3Code stops it, because turns come in R1.
+ * It starts Claude Code, connects C3Code's MCP server and reports ready. Each turn
+ * from C3Code goes in as one user message whose uuid is C3Code's turn id, so Claude
+ * Code's replies to it can be matched (`user_message_uuid`). C3Code's instructions
+ * replace Claude Code's own system prompt. A turn is limited to 10 model calls.
  *
  * Isolation: no built-in tools (`tools: []`), no settings files, only C3Code's MCP
  * server, no saved session, and a new empty HOME and CLAUDE_CONFIG_DIR. The
@@ -26,13 +28,39 @@ import { randomUUID } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync } from "node:fs"
 import { userInfo } from "node:os"
 import { dirname, join } from "node:path"
+import { proxyEnv, proxySummary } from "../src/proxy.ts"
+import { agentBaseEnv } from "../src/shellEnv.ts"
 import { fileURLToPath } from "node:url"
 import { toolsForRole } from "../src/domain.ts"
 import type { Role } from "../src/contracts.ts"
-import { type BridgeHello, isAuth, makeReport, MARKER, parseHello, pause, readArgs, readStdin, send } from "./common.ts"
+import {
+  type BridgeHello,
+  type BridgeTurn,
+  isAuth,
+  makeReport,
+  MARKER,
+  parseHello,
+  parseTurn,
+  pause,
+  readArgs,
+  readStdin,
+  send,
+} from "./common.ts"
 
 const SERVER = "c3code"
 const READY_LIMIT_MS = 40_000
+/** Model calls in one turn. C3Code's tools need few; more means the agent is stuck. */
+const MAX_TURNS = 10
+/**
+ * Plugins built into Claude Code 2.1.333 that it turns on by itself, and C3Code turns
+ * off (Claude R1 run 2): agents-md adds AGENTS.md to the model's instructions,
+ * plugin-authoring adds a skill, verbs changes the spinner. Its built-in privacy plugin,
+ * which only refuses to send the account's email address, stays on.
+ */
+export const BUILTIN_PLUGINS_OFF = ["cc-plugin-agents-md", "cc-plugin-plugin-authoring", "cc-plugin-verbs"]
+const pluginSettings = {
+  enabledPlugins: Object.fromEntries(BUILTIN_PLUGINS_OFF.map((name) => [`${name}@builtin`, false])),
+}
 const args = readArgs(
   process.argv.slice(2),
   ["cli", "model", "home-root"],
@@ -53,17 +81,73 @@ type Sdk = { readonly query: (params: { prompt: AsyncIterable<SDKUserMessage>; o
 const sdk = (await import(args.sdk ?? "@anthropic-ai/claude-agent-sdk")) as Sdk
 
 let query: Query | null = null
-let finishInput: () => void = () => {}
-const inputDone = new Promise<void>((done) => (finishInput = done))
-/** R0 sends nothing. The input stays open until C3Code closes the bridge. */
+let sessionId = ""
+let isReady = false
+/** Turns waiting for Claude Code to read them, and its wait for the next one. */
+const queued: Array<SDKUserMessage> = []
+let wake: (() => void) | null = null
+let inputClosed = false
+const finishInput = () => {
+  inputClosed = true
+  wake?.()
+}
+/** The input stays open until C3Code closes the bridge. */
 const prompt: AsyncIterable<SDKUserMessage> = {
   [Symbol.asyncIterator]: () => ({
-    next: async () => {
-      await inputDone
-      return { done: true, value: undefined }
+    next: async (): Promise<IteratorResult<SDKUserMessage>> => {
+      // Woken only by a new turn or by closing, so one wait is enough.
+      if (queued.length === 0 && !inputClosed) await new Promise<void>((done) => (wake = done))
+      wake = null
+      const next = queued.shift()
+      return next === undefined ? { done: true, value: undefined } : { done: false, value: next }
     },
   }),
 }
+
+const sendTurn = (turn: BridgeTurn) => {
+  report.count("turn")
+  queued.push({
+    type: "user",
+    message: { role: "user", content: turn.text },
+    parent_tool_use_id: null,
+    uuid: turn.turnId as SDKUserMessage["uuid"] & string,
+    session_id: sessionId,
+  })
+  wake?.()
+}
+
+/** Per turn: how it ended and what it used. No text is recorded. */
+const turns: Array<Record<string, unknown>> = []
+const recordResult = (message: Record<string, unknown>) => {
+  turns.push({
+    turnId: message.user_message_uuid ?? null,
+    subtype: message.subtype ?? null,
+    isError: message.is_error ?? null,
+    numTurns: message.num_turns ?? null,
+    durationMs: message.duration_ms ?? null,
+    estimatedCostUsd: message.total_cost_usd ?? null,
+    usage: message.usage ?? null,
+    modelUsage: message.modelUsage ?? null,
+    permissionDenials: Array.isArray(message.permission_denials) ? message.permission_denials.length : null,
+    // Claude Code's own error text, only when the turn failed (R2 pairing A run 2 had none recorded).
+    errorText:
+      message.is_error === true
+        ? String(Array.isArray(message.errors) ? message.errors.join("; ") : (message.result ?? "")).slice(0, 300)
+        : null,
+  })
+  report.set("turns", turns)
+}
+
+/** Each time Claude Code retries the Anthropic API: the attempt, the HTTP status and the kind of error. */
+const apiRetries: Array<Record<string, unknown>> = []
+export const retryRecord = (message: Record<string, unknown>) => ({
+  attempt: message.attempt ?? null,
+  maxRetries: message.max_retries ?? null,
+  delayMs: message.retry_delay_ms ?? null,
+  status: message.error_status ?? null,
+  error: typeof message.error === "string" ? message.error : null,
+  noResponse: message.no_response ?? null,
+})
 /** Pending tool permission requests, answered only after C3Code saved its denial. */
 const permissions = new Map<string, () => void>()
 
@@ -96,8 +180,14 @@ const start = async (hello: BridgeHello) => {
   if (hello.resume !== null) throw new Error("resuming is not supported in R0")
   const home = mkdtempSync(join(args["home-root"], "claude-"))
   mkdirSync(join(home, "tmp"), { mode: 0o700 })
+  // The user's shell environment, as C3Code gave it to this bridge, without the variables
+  // C3Code keeps for itself (src/shellEnv.ts). What follows replaces the rest.
+  const base = agentBaseEnv(process.env)
+  // With an API key, no user name either: Claude Code would look for a Keychain login under it.
+  const dropped = shared ? [] : ["USER", "LOGNAME"].filter((name) => name in base.env)
   const env: Record<string, string> = {
-    PATH: "/usr/bin:/bin",
+    ...Object.fromEntries(Object.entries(base.env).filter(([name]) => !dropped.includes(name))),
+    PATH: base.env.PATH ?? "/usr/bin:/bin",
     TMPDIR: join(home, "tmp"),
     ...(shared
       ? // Claude Code finds the Keychain login under the account named by USER (seen in Claude R0 run 2).
@@ -110,11 +200,16 @@ const start = async (hello: BridgeHello) => {
     DISABLE_ERROR_REPORTING: "1",
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
+    // Claude Code's own skills (Claude R1 run 2 listed 15). `skills: []` already hides them.
+    CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: "1",
     // strictMcpConfig already skips claude.ai connectors and plugin servers; this is a second guard.
     ENABLE_CLAUDEAI_MCP_SERVERS: "false",
     CLAUDE_AGENT_SDK_CLIENT_APP: "c3code-m1/0.0.0",
+    ...proxyEnv(base.env),
   }
-  const sessionId = randomUUID()
+  report.set("proxy", proxySummary(env))
+  report.set("envRemoved", [...base.removed, ...dropped].toSorted())
+  sessionId = randomUUID()
   report.set("sdkVersion", sdkVersion())
   report.set("settings", {
     auth,
@@ -124,6 +219,11 @@ const start = async (hello: BridgeHello) => {
     strictMcpConfig: true,
     persistSession: false,
     model: args.model,
+    maxTurns: MAX_TURNS,
+    skills: [],
+    settings: pluginSettings,
+    // Whether C3Code's instructions replaced Claude Code's system prompt. Not the text.
+    systemPrompt: hello.instructions === null ? "default" : "c3code",
     envNames: Object.keys(env).toSorted(),
   })
 
@@ -164,6 +264,12 @@ const start = async (hello: BridgeHello) => {
       sessionId,
       model: args.model,
       maxBudgetUsd: 0.5,
+      maxTurns: MAX_TURNS,
+      // No skill is listed to the model (the SDK's own switch; settingSources alone does not do it).
+      skills: [],
+      // The flag settings layer, which loads even with settingSources: [].
+      settings: pluginSettings,
+      ...(hello.instructions === null ? {} : { systemPrompt: hello.instructions }),
       spawnClaudeCodeProcess: spawnCli,
       canUseTool: async (toolName, _input, options) => {
         report.count(`can-use-tool:${toolName}`)
@@ -183,6 +289,27 @@ const start = async (hello: BridgeHello) => {
       for await (const message of query) {
         const subtype = "subtype" in message && typeof message.subtype === "string" ? `/${message.subtype}` : ""
         report.count(`sdk:${message.type}${subtype}`)
+        if (message.type === "result") recordResult(message as unknown as Record<string, unknown>)
+        if (message.type === "system" && message.subtype === "api_retry" && apiRetries.length < 50) {
+          apiRetries.push(retryRecord(message as unknown as Record<string, unknown>))
+          report.set("apiRetries", apiRetries)
+        }
+        // The kind of API error Claude Code put on its reply, if any. No text.
+        if (message.type === "assistant" && typeof message.error === "string")
+          report.count(`assistant-error:${message.error}`)
+        if (message.type === "system" && message.subtype === "init") {
+          // What the model can use in a turn. Names only.
+          report.set("turnInit", {
+            tools: message.tools,
+            mcpServers: message.mcp_servers.map((s) => ({ name: s.name, status: s.status })),
+            skills: message.skills,
+            plugins: (message.plugins ?? []).map((p) => p.name),
+            agents: message.agents ?? [],
+            slashCommands: message.slash_commands.length,
+            model: message.model,
+            permissionMode: message.permissionMode,
+          })
+        }
         send({ kind: "sdk", message })
       }
       report.set("streamEnded", true)
@@ -242,6 +369,7 @@ const start = async (hello: BridgeHello) => {
       const connected = ours?.status === "connected" && others.length === 0
       report.set("ready", { connected, otherServers: others })
       report.write()
+      isReady = connected
       send({ kind: "ready", sessionId, tools, mcp: connected ? "connected" : "failed" })
       return
     }
@@ -265,8 +393,13 @@ readStdin(
     }
     if (value.kind === "permission" && typeof value.id === "string") return permissions.get(value.id)?.()
     if (value.kind === "turn") {
-      report.error("turn", "turns are not supported in R0")
-      return void exit(3)
+      const turn = parseTurn(value)
+      // C3Code sends a turn only to a ready agent. Anything else is a fault in C3Code.
+      if (turn === null || !isReady) {
+        report.error("turn", turn === null ? "a turn that could not be read" : "a turn before ready")
+        return void exit(3)
+      }
+      return sendTurn(turn)
     }
     report.count("unknown-from-c3code")
   },

@@ -150,3 +150,57 @@ it("only shows stopped once no running processes are found for any agent", () =>
   expect(reason(team, user, { _tag: "ResumeTeam" })).toContain("still stopping")
   expect(apply(team, system, end("w-a", true)).status).toBe("stopped")
 })
+
+const stoppedLead = (lead: "sim-a" | "claude" | "codex") => {
+  const team = prepare(apply(emptyTeam, user, { _tag: "CreateTeam", goal: "g", lead }), "lead")
+  const stopping = apply(team, user, { _tag: "StopTeam" })
+  return apply(stopping, system, {
+    _tag: "RecordEnd",
+    agentId: "lead",
+    launchId: "launch-lead",
+    confirmed: true,
+    detail: "",
+  })
+}
+const readyWith = (team: Team, sessionId: string) =>
+  decide(
+    apply(apply(team, system, { _tag: "BeginLaunch", agentId: "lead", launchId: "again", tokenHash: "h2" }), system, {
+      _tag: "RecordProcess",
+      agentId: "lead",
+      launchId: "again",
+      pid: 11,
+      startTime: "t2",
+    }),
+    system,
+    {
+      _tag: "RecordReady",
+      agentId: "lead",
+      launchId: "again",
+      sessionId,
+      tools: toolsForRole("lead"),
+      mcpVersion: "2025-06-18",
+    },
+  )
+
+it.each(["claude", "codex"] as const)("starts a new %s session, told what happened and the team's state", (lead) => {
+  const resumed = apply(stoppedLead(lead), user, { _tag: "ResumeTeam" })
+  expect(resumed.agents.lead?.sessionId).toBeNull()
+  const body = resumed.messages.at(-1)?.body as Record<string, unknown>
+  expect(resumed.messages.at(-1)?.kind).toBe("continue")
+  expect(body.session).toBe("new")
+  expect(String(body.note)).toContain("new session")
+  expect(body).toMatchObject({ goal: "g", pendingPlan: null, answeredQuestions: [], reviewStarted: false })
+  // The new session has a new id, and that is expected, not a fault.
+  const ready = readyWith(resumed, "a-new-session")
+  expect(ready._tag).toBe("Accepted")
+  expect(JSON.stringify(ready)).not.toContain("wrong-session")
+})
+
+describe("continuing after a stop (plan 4.4)", () => {
+  it("still resumes the same session for a simulated agent", () => {
+    const resumed = apply(stoppedLead("sim-a"), user, { _tag: "ResumeTeam" })
+    expect(resumed.agents.lead?.sessionId).toBe("session-lead")
+    expect(resumed.messages.at(-1)?.body).not.toHaveProperty("session")
+    expect(JSON.stringify(readyWith(resumed, "a-new-session"))).toContain("wrong-session")
+  })
+})

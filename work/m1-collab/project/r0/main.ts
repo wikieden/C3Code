@@ -1,7 +1,11 @@
 /**
  * Runs R0 for one CLI, in the user's own terminal.
  *
- *   node r0/main.ts --provider claude|codex --model <model id> [--auth subscription|api-key]
+ *   node r0/main.ts --provider claude|codex --model <model id> [--auth subscription|api-key] [--stage r0|r1]
+ *   node r0/main.ts --stage r2 --lead claude|codex --claude-model <id> --codex-model <id>   (see r2-main.ts)
+ *   node r0/main.ts --stage r3 --lead claude|codex --claude-model <id> --codex-model <id>   (see r3-main.ts)
+ *
+ * `--stage r1` sends the lead one turn with a made-up goal (R1). That uses the model.
  *
  * It checks the system, Node and CLI versions first and asks the user to confirm.
  *
@@ -19,26 +23,17 @@
  * A pasted credential is kept in memory only, and the report says only where it
  * was found, never what it is.
  */
-import { execFileSync, spawnSync } from "node:child_process"
+import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { createInterface } from "node:readline/promises"
 import { type Auth, isAuth } from "../agents/common.ts"
 import { LOGIN_FILE, LOGIN_HOME_MARKER, loginConfigToml } from "../agents/codexConfig.ts"
+import { CLI, cliVersion, NODE } from "./clis.ts"
+import { captureShellEnv } from "../src/shellEnv.ts"
 import { type RealProvider, runR0 } from "./r0.ts"
 
-const CLI: Readonly<Record<RealProvider, { readonly path: string; readonly version: RegExp; readonly name: string }>> =
-  {
-    claude: { path: join(homedir(), ".local/bin/claude"), version: /^2\.1\.333 \(Claude Code\)$/, name: "Anthropic" },
-    codex: {
-      path: join(homedir(), ".codex/packages/standalone/current/bin/codex"),
-      // 0.173.0 since 2026-12-01: its schema changes nothing C3Code reads (results/CODEX-SCHEMA-CHECK.md 7).
-      version: /^codex-cli 0\.173\.0$/,
-      name: "OpenAI",
-    },
-  }
-const NODE = "v26.13.1"
 const resultsDir = resolve(import.meta.dirname, "../../results/r0-runs")
 /** C3Code's own Codex login, apart from ~/.codex. Outside the project, so it can never be committed. */
 const CODEX_LOGIN_HOME = join(homedir(), ".c3code-test", "codex-home")
@@ -55,12 +50,18 @@ const option = (name: string) => {
   const at = argv.indexOf(`--${name}`)
   return at === -1 ? undefined : argv[at + 1]
 }
+const stage = option("stage") ?? "r0"
+// R2 has its own entry, which ends the process when it is done.
+if (stage === "r2") await import("./r2-main.ts")
+if (stage === "r3") await import("./r3-main.ts")
+if (stage !== "r0" && stage !== "r1") fail("use --stage r0, r1, r2 or r3")
 const provider = option("provider")
 const model = option("model")
 const auth = (option("auth") ?? "subscription") as Auth
 if (!isAuth(auth)) fail("use --auth subscription or --auth api-key")
 const codexLogin = option("codex-login") ?? "existing"
 const claudeLogin = option("claude-login") ?? "existing"
+const turn = stage === "r1"
 if (claudeLogin !== "existing" && claudeLogin !== "token") fail("use --claude-login existing or --claude-login token")
 if (codexLogin !== "existing" && codexLogin !== "separate") fail("use --codex-login existing or --codex-login separate")
 if (provider !== "claude" && provider !== "codex") fail("use --provider claude or --provider codex")
@@ -71,18 +72,9 @@ if (process.version !== NODE) fail(`run it with Node ${NODE}, not ${process.vers
 if (!process.stdin.isTTY || !process.stdout.isTTY)
   fail("run it in a terminal, so a credential can be typed without showing")
 
-let version = ""
-try {
-  // A version command only. It does not start an agent.
-  version = execFileSync(realpathSync(cli.path), ["--version"], {
-    encoding: "utf8",
-    timeout: 20_000,
-    env: { PATH: "/usr/bin:/bin" },
-  }).trim()
-} catch {
-  fail(`could not run ${cli.path} --version`)
-}
-if (!cli.version.test(version)) fail(`expected the tested version, found "${version}". The plan must be updated first.`)
+const checked = cliVersion(provider as RealProvider)
+if ("problem" in checked) fail(checked.problem)
+const { version } = checked as { readonly version: string }
 
 /** Reads a line without echoing it. Ctrl-C cancels. */
 const readHidden = (prompt: string) =>
@@ -145,11 +137,20 @@ const signIn =
           : `your ChatGPT subscription, signed in only for C3Code in ${CODEX_LOGIN_HOME}`
 process.stdout.write(
   [
-    `R0 connection check: ${provider}, ${version}, model ${model}, Node ${process.version}.`,
+    turn
+      ? `R1 single turn: ${provider}, ${version}, model ${model}, Node ${process.version}.`
+      : `R0 connection check: ${provider}, ${version}, model ${model}, Node ${process.version}.`,
     `Sign-in: ${signIn}.`,
     "It starts the CLI through C3Code, connects C3Code's MCP server, checks tools, identity,",
-    "processes and credentials, then stops it. It sends no prompt, so it should not use the model,",
-    "but the CLI may still go online. Temporary files are searched for secrets and then deleted.",
+    "processes and credentials, then stops it.",
+    ...(turn
+      ? [
+          "It sends the agent ONE turn with a made-up goal and checks that it proposes a plan with",
+          "C3Code's tool and nothing else. THIS USES THE MODEL and counts against your plan's limits.",
+          "The plan is never approved, so no other agent starts. The turn may take up to five minutes.",
+        ]
+      : ["It sends no prompt, so it should not use the model, but the CLI may still go online."]),
+    "Temporary files are searched for secrets and then deleted.",
     "",
   ].join("\n"),
 )
@@ -191,7 +192,11 @@ if (!codexSubscription && !claudeShared) {
 const workDir = mkdtempSync(join(tmpdir(), "c3-r0-"))
 let code = 1
 try {
-  process.stdout.write("Running. This takes up to two minutes.\n")
+  const shellEnv = await captureShellEnv()
+  process.stdout.write(
+    `Environment for the CLIs: ${shellEnv.source === "login shell" ? "your login shell's" : "this terminal's (your login shell could not be read)"}, ${Object.keys(shellEnv.env).length} variables; C3Code sets the login and its own variables.\n`,
+  )
+  process.stdout.write(`Running. This takes up to ${turn ? "nine" : "four"} minutes.\n`)
   const result = await runR0({
     provider: provider as RealProvider,
     cli: cli.path,
@@ -205,13 +210,18 @@ try {
         : { codexHome: CODEX_LOGIN_HOME, codexHomeMode: "own" as const }
       : {}),
     workDir,
+    turn,
+    shellEnv,
   })
   credential = null
   mkdirSync(resultsDir, { recursive: true, mode: 0o700 })
-  const reportPath = join(resultsDir, `${provider}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`)
+  const reportPath = join(
+    resultsDir,
+    `${turn ? "r1-" : ""}${provider}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`,
+  )
   writeFileSync(reportPath, result.text, { mode: 0o600 })
   for (const c of result.checks) process.stdout.write(`${c.ok ? "PASS" : "FAIL"}  ${c.id}: ${c.detail}\n`)
-  process.stdout.write(`\nR0 ${result.passed ? "passed" : "did not pass"}. Report: ${reportPath}\n`)
+  process.stdout.write(`\n${turn ? "R1" : "R0"} ${result.passed ? "passed" : "did not pass"}. Report: ${reportPath}\n`)
   code = result.passed ? 0 : 1
 } catch (error) {
   process.stderr.write(`R0 stopped with an error: ${error instanceof Error ? error.message : String(error)}\n`)

@@ -18,6 +18,14 @@ export interface BridgeHello {
   readonly role: string
   readonly resume: string | null
   readonly secret: string | null
+  /** The agent's standing instructions from C3Code. Absent from older C3Code tests. */
+  readonly instructions: string | null
+}
+
+/** One turn from C3Code: its id and its text. */
+export interface BridgeTurn {
+  readonly turnId: string
+  readonly text: string
 }
 
 export type Json = Readonly<Record<string, unknown>>
@@ -63,20 +71,29 @@ export const readStdin = (onLine: (value: Json) => void, onEnd: () => void) => {
 }
 
 export const parseHello = (value: Json): BridgeHello | null => {
-  const { kind, mcpUrl, token, role, resume, secret } = value
+  const { kind, mcpUrl, token, role, resume, secret, instructions = null } = value
   if (kind !== "hello" || typeof mcpUrl !== "string" || typeof token !== "string" || typeof role !== "string") {
     return null
   }
   if (resume !== null && typeof resume !== "string") return null
   if (secret !== null && typeof secret !== "string") return null
-  return { mcpUrl, token, role, resume, secret }
+  if (instructions !== null && typeof instructions !== "string") return null
+  return { mcpUrl, token, role, resume, secret, instructions }
+}
+
+export const parseTurn = (value: Json): BridgeTurn | null => {
+  const { kind, turnId, text } = value
+  if (kind !== "turn" || typeof turnId !== "string" || turnId === "" || typeof text !== "string") return null
+  return { turnId, text }
 }
 
 /**
  * What the bridge saw, for the R0 report. Every write replaces the credential and
- * the API key, wherever they appear, before anything reaches the disk.
+ * the API key, wherever they appear, before anything reaches the disk. `{launch}` in
+ * the path becomes this launch's id, so agents of the same CLI write separate reports.
  */
-export const makeReport = (path: string | undefined) => {
+export const makeReport = (template: string | undefined) => {
+  const path = template?.replaceAll("{launch}", process.env[MARKER] || "no-launch")
   const data: Record<string, unknown> = {}
   const secrets: Array<string> = []
   const counts: Record<string, number> = {}
