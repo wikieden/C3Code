@@ -1,6 +1,6 @@
-# 五个头部项目的架构深度对比：Orca / T3 Code / Vibe Kanban / Happy / Paradev
+# 七个头部项目的架构深度对比：Orca / T3 Code / Vibe Kanban / Happy / Paradev / Herdr / Paseo
 
-> 日期：2026-11-27。所有仓库都浅克隆到 `work/reference/<name>/` 只读阅读，没有安装依赖，也没有运行。
+> 日期：2026-11-27；2026-12-03 补充 Herdr、Paseo（第 6、7 节）。所有仓库都浅克隆到 `work/reference/<name>/` 只读阅读，没有安装依赖，也没有运行。
 > T3 Code 的完整拆解见 [t3code-research.md](t3code-research.md)，本文只放它的对比摘要。
 > 代码行数按 `.ts/.tsx/.rs/.swift/.kt` 粗略统计，不含 `node_modules`、测试和生成文件，只用来比较量级。
 > 标注：**[事实]** 来自仓库、文档或 API；**[判断]** 是我的分析。
@@ -9,24 +9,27 @@
 
 ## 0. 一页结论
 
-| | Orca | T3 Code | Vibe Kanban | Happy | Paradev（原 Superset） |
-| --- | --- | --- | --- | --- | --- |
-| ★（2026-11-27） | 140k | 81k | 29k | 25k | 17k |
-| 许可 | MIT | MIT | Apache-2.0 | MIT | MIT |
-| 量级 | 约 370 万行 TS | 约 127 万行 TS | 约 22 万行（Rust + TS 各半） | CLI 6.4 万 + server 3 万；原生 iOS 44 万、Android 31 万 | 约 86 万行 TS |
-| 形态 | Electron「agent IDE」+ 手机 + 云 relay | Node server + Web/Electron/RN | `npx` 启动的本地 Web 服务 | CLI 包装 + 加密同步服务 + 原生 App | Electron + Next.js + Expo + 云 |
-| Agent 接入 | **终端为主**（PTY + hook + OSC 7501），另有 native chat | **只走结构化协议**（SDK / app-server / ACP） | 每次运行都新起 CLI 进程，再把日志规范化 | 本地真实 CLI ⇄ 远程 SDK，两种模式切换 | **终端 agent + chat 会话分开**（PTY + hook；Claude Agent SDK / ACP） |
-| 状态模型 | Profile 快照 + SQLite 缓存 | 事件溯源 + 投影 + outbox | SQLite 关系表 + 原始日志 + JSON Patch 流 | 端到端加密的消息存储（服务端看不懂内容） | chat：journal / projection / replay；云端 Postgres + Electric |
-| 远程 | 云 relay 拼接 WebSocket；SSH、WSL、远程 orcad | 局域网、Tailscale、SSH、T3 Connect 隧道 | 云端配对 + relay 隧道 / WebRTC | 所有流量经加密中继服务 | relay（Hono）+ 云 workspace（Temporal） |
-| 当前状态 | 活跃，迭代极快 | 活跃，迭代极快 | **2026-04 宣布停止商业运营**，转社区维护 | 活跃，手机端已改写为原生 | 活跃 |
+| | Orca | T3 Code | Vibe Kanban | Happy | Paradev（原 Superset） | Herdr | Paseo |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| ★ | 140k | 81k | 29k | 25k | 17k | 54k | 27k |
+| 许可 | MIT | MIT | Apache-2.0 | MIT | MIT | Apache-2.0 | Apache-2.0 |
+| 量级 | 约 370 万行 TS | 约 127 万行 TS | 约 22 万行（Rust + TS 各半） | CLI 6.4 万 + server 3 万；原生 iOS 44 万、Android 31 万 | 约 86 万行 TS | 终端版约 25 万行 Rust（含内联测试）；桌面版约 11 万 | 约 74 万行 TS（Expo 客户端 40 万、daemon 24 万） |
+| 形态 | Electron「agent IDE」+ 手机 + 云 relay | Node server + Web/Electron/RN | `npx` 启动的本地 Web 服务 | CLI 包装 + 加密同步服务 + 原生 App | Electron + Next.js + Expo + 云 | Rust 单二进制 TUI（「懂 agent 的 tmux」）+ GPUI 桌面版 | Node daemon + Electron / Expo（手机、Web）/ CLI |
+| Agent 接入 | **终端为主**（PTY + hook + OSC 7501），另有 native chat | **只走结构化协议**（SDK / app-server / ACP） | 每次运行都新起 CLI 进程，再把日志规范化 | 本地真实 CLI ⇄ 远程 SDK，两种模式切换 | **终端 agent + chat 会话分开**（PTY + hook；Claude Agent SDK / ACP） | **只走终端**：屏幕 manifest + agent 主动上报 + hook | **结构化为主**（Agent SDK / app-server / ACP），终端只是工具 |
+| 状态模型 | Profile 快照 + SQLite 缓存 | 事件溯源 + 投影 + outbox | SQLite 关系表 + 原始日志 + JSON Patch 流 | 端到端加密的消息存储（服务端看不懂内容） | chat：journal / projection / replay；云端 Postgres + Electric | 内存 AppState + session.json 布局快照 | 只追加的时间线（SQLite）+ agent JSON 文件 + 最新投影同步 |
+| 远程 | 云 relay 拼接 WebSocket；SSH、WSL、远程 orcad | 局域网、Tailscale、SSH、T3 Connect 隧道 | 云端配对 + relay 隧道 / WebRTC | 所有流量经加密中继服务 | relay（Hono）+ 云 workspace（Temporal） | SSH（远端跑 server，本地绘制；多机一个窗口） | 直连 / Tailscale，或零知识加密 relay（Noise） |
+| 当前状态 | 活跃，迭代极快 | 活跃，迭代极快 | **2026-04 宣布停止商业运营**，转社区维护 | 活跃，手机端已改写为原生 | 活跃 | 活跃，正拆出 herdr-core 和桌面版 | 活跃 |
 
-**[判断] 对 C3Code 最重要的 5 个结论：**
+★ 前五家是 2026-11-27 的数据，Herdr、Paseo 是 2026-12-03 的数据。
 
-1. **头部产品都同时支持「终端 agent」和「结构化 chat」两种接入**（Orca、Paradev、Happy；T3 是例外，只做结构化）。C3Code 的 `gate_strength` 正好能把两者统一：终端 lane 是 containment，结构化 lane 是 full 或 cooperative。
-2. **每台机器一个常驻宿主进程，PTY 托管独立出来**，UI 重启不杀终端。Orca 的 daemon 和 orcad、Paradev 的 host-service 和 pty-daemon、Happy 的 daemon 都这么做。
+**[判断] 对 C3Code 最重要的 6 个结论：**
+
+1. **多数头部产品同时支持「终端 agent」和「结构化 chat」两种接入**（Orca、Paradev、Happy）。两端各有纯粹派：T3 和 Paseo 只做结构化，Herdr 只做终端。C3Code 的 `gate_strength` 正好能把两者统一：终端 lane 是 containment，结构化 lane 是 full 或 cooperative。
+2. **每台机器一个常驻宿主进程，PTY 托管独立出来**，UI 重启不杀终端。Orca 的 daemon 和 orcad、Paradev 的 host-service 和 pty-daemon、Happy 的 daemon、Herdr 的 server、Paseo 的 terminal worker 都这么做。
 3. **用 hook 低成本覆盖几十个 CLI**：Orca 给约 40 个 agent 装 hook，再用 OSC 7501 终端协议兜底，拿到「在跑 / 卡在审批 / 完成」状态。比给每个 agent 写结构化适配器便宜一个数量级。
 4. **跨版本兼容是硬约束**：宿主和客户端版本不同步是常态。Paradev 用「tRPC 只增不改 + `MIN_HOST_SERVICE_VERSION`」，T3 用前向兼容 Schema 和能力协商。C3Code 的 Effect Schema 契约从第一天就要定好这条规则。
-5. **体量和商业化的警示**：头部项目都是百万行级，而且明显大量由 agent 自己写，C3Code 不可能在功能面上追平。Vibe Kanban 有 2.9 万星，还是因为「找不到让团队兴奋的商业模式」停掉了商业运营。C3Code 需要一个尖锐的切入点（「可验证」），也要早想清楚可持续性从哪来。
+5. **终端 lane 的状态可以让 agent 自己报**：Herdr 用四个环境变量加一条 `report-agent` 命令，让 agent 主动上报状态和续跑命令，屏幕识别只做兜底。这比 Orca 给每个 CLI 装 hook 还便宜，而且把维护责任交给了 agent 厂商。
+6. **体量和商业化的警示**：头部项目都是百万行级，而且明显大量由 agent 自己写，C3Code 不可能在功能面上追平。Vibe Kanban 有 2.9 万星，还是因为「找不到让团队兴奋的商业模式」停掉了商业运营。C3Code 需要一个尖锐的切入点（「可验证」），也要早想清楚可持续性从哪来。
 
 ---
 
@@ -212,32 +215,167 @@
 
 ---
 
-## 6. 横向对比
+## 6. Herdr（herdrdev/herdr）
 
-### 6.1 Agent 接入方式
+> 2026-12-03 补充。读的是 `herdr`（终端版，提交 e8d7d97）和 `herdr-app`（桌面版，提交 a020822），没有读 `herdr-core`。
+
+### 6.1 定位 [事实]
+
+「the runtime your coding agents live on」：一个 Rust 单二进制的终端工作区管理器，可以理解成「懂 agent 的 tmux」。它不包装、不替换 agent，只托管它们的终端：Claude Code、Codex、Cursor、OpenCode、Grok 等 22 种 CLI 直接在 pane 里运行。核心卖点：
+
+- 关掉客户端或 SSH 断线，agent 照常运行；
+- 一个窗口里看本机和多台 SSH 机器；
+- 每个 pane 标出 working / blocked / done / idle，卡住的 agent 一眼能看到；
+- agent 自己可以通过 CLI 和 socket API 开 pane、给别的 agent 发提示、等别的 agent 进入 blocked。
+
+Apache-2.0。2026-03 创建，★ 约 5.4 万（2026-12-03），主要由一位维护者（Can）开发，靠赞助和企业合作维持。2026-10 起拆出 `herdr-core`（终端内核）和 `herdr-app`（桌面版），正在迁移。
+
+### 6.2 架构 [事实]
+
+```
+ 终端客户端（TUI，鼠标和 tmux 式前缀键都支持）   herdr-app（GPUI 桌面窗口，用 Zed 的 UI 框架）
+        │ 私有客户端 socket（同版本）／ 稳定端点协议（generation 1，跨版本）
+ herdr server（每个 session 一个后台进程，持有全部 pane 和进程）
+   ├─ 终端仿真：vendored libghostty-vt（crates/ghostty-vt）
+   ├─ AppState（纯数据，不碰 PTY）与 PaneRuntime 分离；render 只读 AppState
+   ├─ detect：前台进程识别 + 屏幕 manifest（src/detect/manifests/*.toml，22 个 agent）
+   ├─ integration：给各 CLI 装 hook / 扩展，上报会话 ID，部分还上报状态
+   ├─ api：JSON socket API + 事件订阅 + wait（等 agent 状态）
+   ├─ persist：session.json + 最多 48 个布局快照 + 3 份损坏备份
+   └─ remote：SSH 远端跑 herdr server，本地只负责绘制；多台机器各自独立重连
+```
+
+规模：`src` 约 24.6 万行 Rust（含同文件的内联测试），`herdr-app` 约 11 万行 Rust（不含 vendored 的 GPUI）。
+
+### 6.3 实现要点 [事实]
+
+- **状态识别有三个来源**，优先级从高到低：
+  - **agent 主动上报**：pane 里的每个进程都继承 `HERDR_ENV`、`HERDR_PANE_ID`、`HERDR_BIN_PATH`、`HERDR_SOCKET_PATH` 四个环境变量。agent 调 `herdr pane report-agent <pane> --state working|idle|blocked --seq N` 上报状态，另外上报续跑命令，退出时释放 pane。文档明确鼓励 agent 厂商在自家代码里接入，不用给 Herdr 提 PR。Pi、OpenCode、Kimi 等 6 家的官方集成已经这样上报。
+  - **屏幕 manifest**：每个 agent 一个 TOML，规则写「在哪个区域（OSC 标题、底部 N 行、提示框上方一行）匹配什么正则 → 什么状态」，带优先级和 `any` / `not` 组合。Claude Code 的状态就靠它判断（Claude 的 hook 只上报会话 ID）。
+  - **前台进程**：识别出是哪个 agent。
+- **manifest 的规矩很严**：改规则前必须先用 `herdr agent read <pane> --source detection` 抓住真实画面，判断哪些控件是不变的、哪些是可替换的，写成显式的 AND/OR 条件；不准匹配整屏的偶然文字，不准用用户能滚动的可见区域。manifest 支持热加载（`herdr server reload-agent-manifests`），本地覆盖文件优先于内置文件。规则里有按 Claude Code 版本区分的 spinner 字符，说明要跟着 CLI 版本持续维护。
+- **持久化分四级**：
+  - detach：进程不停，最强；
+  - server 重启：进程没了，恢复布局和工作目录，靠集成拿到的会话 ID 让 agent 续上原会话；
+  - 升级时 `--handoff`：尽力把运行中的进程交给新 server；
+  - 桌面版另外支持 OSC 7577「程序告诉终端怎么续跑自己」（和 Orca 用的 OSC 7501 是同一套协议）。
+- **跨版本兼容写成规则**：generation 1 的编解码器冻结，不准增删改字段和枚举；新 JSON 字段必须 optional，新枚举值要有 `Unknown` 兜底；新功能通过「服务端声明支持的方法」暴露，缺了只禁用那一个操作，不能断开连接；固定的 fixture 和 bincode 摘要当作合约，不准为了让测试通过去改期望值。
+- **正在做「服务端拥有运行时，TUI 只是一个客户端」的迁移**：新状态必须先分类，是运行时事实（放服务端，走 JSON API）还是界面状态（只放客户端），API 不准用 sidebar、card 这类界面词。
+- **性能纪律**：渲染、PTY 解析、状态识别、多客户端帧分发都按「乘法路径」对待；改这些路径要在 1 个和至少 15 个 pane 下分别测量，并报告变化。
+
+### 6.4 优点 / 缺点 [判断]
+
+- **优点**：
+  - 最轻：一个 Rust 二进制，没有 Electron，在任何终端里、通过 SSH 在任何服务器上都能用；
+  - 原生体验完全保留，「不包装 agent」让它几乎不受 agent 自身变动的影响；
+  - agent 主动上报协议（四个环境变量 + 一条命令）极便宜，又把集成的维护责任交还给 agent 厂商；
+  - 兼容规则和状态 / 运行时分离写得很成熟。
+- **缺点**：
+  - 屏幕正则识别本质上是脆弱的：CLI 改一次界面就可能误判，只能靠持续维护 manifest；
+  - 只知道「在跑 / 卡住 / 完成」，拿不到逐工具调用的内容，也就没有审批门控、diff 审阅、PR 这些能力；
+  - server 重启后进程不在，续跑依赖各 agent 自己的会话恢复；
+  - 没有看到手机端；产品正拆成 herdr、herdr-core、herdr-app 三个仓库，迁移期两套入口并存；
+  - 核心开发集中在一个人身上，可持续性有风险。
+- **C3Code 可借鉴**：
+  - **终端 lane 的状态协议直接抄 Herdr 的做法**：环境变量注入 + `report-agent` 带序号上报 + 续跑命令 + 退出释放；
+  - **屏幕 manifest 作为兜底**：声明式、可热加载、按证据写规则，比硬编码解析好维护；
+  - generation 冻结 + `Unknown` 兜底 + 方法声明的兼容规则，和 Paradev、T3 的规则可以合并成一份 C3Code 契约规则；
+  - `agent wait`「等到对方真的 blocked」可以作为 lead 等待 worker 的语义参考。
+
+---
+
+## 7. Paseo（getpaseo/paseo）
+
+> 2026-12-03 补充。提交 37c5f74。
+
+### 7.1 定位 [事实]
+
+「一个界面驱动 Claude Code、Codex、Copilot、OpenCode、Pi 等 agent」：本机常驻一个 daemon，桌面（Electron）、手机（iOS / Android）、Web、CLI 都是它的客户端。一个窗口里有 agent、编辑器、终端、diff、PR 和浏览器；每个 agent 可以在自己的 worktree 里并行跑；agent 之间能互相开 worktree、启动和对话（跨 Provider）。另有语音模式、定时 agent、插件。
+
+Apache-2.0（第三方组件按原许可）。2025-10 创建，★ 约 2.7 万（2026-12-03），作者 Mohamed Boudra。主打「隐私优先」：README 写明没有遥测、没有追踪、不强制登录。周边仓库都开源：生产 relay（`paseo-relay`，Elixir）、自托管的自动化服务 `hub`、插件注册表。
+
+### 7.2 架构 [事实]
+
+```
+ 手机 / Web（Expo，共用一套 UI）   桌面（Electron，自带并托管 daemon）   CLI（Commander）
+        │ 一条 WebSocket：JSON 文本帧 + 二进制终端帧（直连 TCP / Tailscale，或经加密 relay）
+ daemon（Node.js，packages/server）
+   ├─ AgentManager：agent 状态机（initializing / running / closed）和订阅者
+   ├─ providers：Claude（Agent SDK）、Codex（app-server）、OpenCode、Pi 是直连适配器；
+   │             Copilot、Cursor 和用户自定义的 Provider 走 ACP（ACPAgentClient 基类）
+   ├─ timeline：只追加、按 epoch 分段的 agent 历史，存在 SQLite（$PASEO_HOME/paseo.db，node:sqlite）
+   ├─ agent-storage：agent 元数据存为 JSON 文件（按 cwd 分目录）
+   ├─ tools：与传输无关的工具目录（workspace、agent、权限、自动化），MCP 只是其中一个适配器
+   ├─ directory-sync：项目 / workspace / agent 只保留最新投影 + 有界墓碑 + 单调序号
+   └─ schedule、plugins、relay-transport、Hub 连接
+ terminal worker（独立进程，脱离 daemon 后被 init 收养）：所有 PTY，daemon 重启、崩溃、升级都不中断
+ packages/protocol：所有线上消息的 Schema（单一来源）；packages/client：SDK
+```
+
+规模：约 74 万行 TS，其中 Expo 客户端约 40 万、daemon 约 24 万，其余（desktop、cli、protocol、client、relay）约 7.6 万。
+
+### 7.3 实现要点 [事实]
+
+- **结构化接入为主，终端只是工具**：agent 一律通过 SDK、app-server 或 ACP 驱动；终端是独立的面板，跑在单独的 terminal worker 里。路线和 T3 一样，但没有用 Effect，代码更直白。新 Provider 推荐走 ACP：继承 `ACPAgentClient`，声明能力和启动命令即可；不支持 ACP 的才实现 `agent-sdk-types.ts` 里的完整接口。插件也能注册 Provider。
+- **时间线是权威数据**：实时流只负责「快」，`fetch_agent_timeline_request` 才是权威，断线后分页补齐到完整。时间戳一律由 daemon 生成，客户端不准按本地时钟猜。
+- **权限模型把「人」和「凭据」分开**：principal（持久身份）→ grants（9 种语义权限，如 `workspace.write`、`automation.manage`、`hub.execute`）；凭据只证明设备或服务代表哪个 principal，可以轮换和吊销；配对邀请是一次性、会过期的交换。文档明确写：**agent 和终端都能执行代码，所以共用 workspace 权限，单独拆写权限会假装一个 daemon 守不住的隔离边界。**
+- **relay 是零知识的**：用 Noise `NK` 握手，每条记录带计数器，旧版本回退到 NaCl box；扫码配对传递 daemon 公钥；新装的 daemon 在用户同意配对前不开 relay。
+- **Hub 默认没有执行权**：daemon 主动连出去，连上只有身份和在线状态；要让 GitHub、Slack、Discord、Linear 的触发去建 workspace、跑 agent，必须另外授予 `hub.execute`。
+- **重启恢复是尽力而为**：默认关闭；打开后，崩溃或正常关机前在跑的 agent 会重新打开原会话，并发一句 `Resume working.`。文档自己承认：可能丢一次或重复一次续跑，没有重试循环，也不保证 exactly-once。
+- **插件跑在 daemon 上**，一次编写，桌面、Web、手机三端用同一套 UI；能扩展界面、agent 生命周期（改配置、环境、MCP、代答权限）和 Provider。
+
+### 7.4 优点 / 缺点 [判断]
+
+- **优点**：
+  - 和 T3 同样走结构化路线，但更轻、更好读，是「不用 Effect 也能做对」的参照；
+  - 权限模型最清醒：principal / grant 分离，并且诚实写明 daemon 守不住哪条边界；
+  - 全栈开源（relay、Hub、插件注册表都公开），没有遥测，信任叙事干净，正好和 T3 的遥测风波形成对比；
+  - 时间线只追加、由 daemon 统一打时间戳，适合当证据；
+  - 插件三端通用，手机和语音体验投入大。
+- **缺点**：
+  - Expo 客户端约 40 万行，客户端缓存和同步逻辑（replica cache、directory sync）很复杂；
+  - 状态分在两处：agent 元数据是 JSON 文件，时间线在 SQLite；目录同步只保留最新投影、不保留事件日志，历史审计不完整；
+  - 重启恢复不保证 exactly-once；
+  - 终端里用户自己跑的 CLI 不算 agent，看不到状态（和 T3 同样的盲区）。
+- **C3Code 可借鉴**：
+  - 权限模型：principal / grant / credential 三分，配对邀请一次性、会过期；**不要声称守不住的边界**，这条和「可验证」的诚实要求一致；
+  - 「实时流求快、权威拉取求对、分页补齐到完整」的时间线同步规则；daemon 统一打时间戳；
+  - ACP 基类 + 能力声明的 Provider 接入方式，作为 C3Code 通用 ACP lane 的实现参考；
+  - Hub「连上不等于有执行权」的授权方式，可用于以后从 GitHub、Slack 接活。
+
+---
+
+## 8. 横向对比
+
+### 8.1 Agent 接入方式
 
 | 方式 | 谁在用 | 拿到什么 | 门控强度（Viden 口径） |
 | --- | --- | --- | --- |
-| 结构化 SDK / app-server / ACP，长连接会话 | T3、Paradev chat、Orca native chat、Happy 远程模式 | 流式消息、工具卡片、审批请求、可中断和 steer | full / cooperative |
+| 结构化 SDK / app-server / ACP，长连接会话 | T3、Paseo、Paradev chat、Orca native chat、Happy 远程模式 | 流式消息、工具卡片、审批请求、可中断和 steer | full / cooperative |
 | 每轮新起 CLI 进程 + 规范化日志 | Vibe Kanban | 消息和工具日志、session resume | cooperative（审批走控制协议） |
 | 真实 PTY + hook / OSC 状态 | Orca、Paradev 终端 agent、Happy 本地模式 | 原生终端体验，状态和部分元数据 | containment |
+| 真实 PTY + agent 主动上报 / 屏幕 manifest | Herdr | 原生终端体验，working / blocked / idle 状态和续跑命令，没有工具调用内容 | containment |
 | 读 CLI 落盘的 transcript | Orca native chat、Happy 本地模式 | 历史回放、会话发现 | 只读 |
 
-### 6.2 状态与可审计性
+### 8.2 状态与可审计性
 
 | 项目 | 权威状态 | 能否回放 | 是否适合「可验证」 |
 | --- | --- | --- | --- |
 | T3 | SQLite 事件 + 投影（单事务） | 有界回放窗口 | 好：事件是事实，但历史有截断 |
 | Paradev chat | journal → projection | 可以 replay | 好 |
+| Paseo | 只追加时间线（SQLite）+ agent JSON 文件 | 时间线可以分页完整拉取 | 中偏好：时间线可作证据，但目录状态只留最新投影 |
 | Vibe Kanban | 关系表 + 原始日志 | 可以重放原始日志 | 中：原始证据完整，但状态机不严格 |
 | Happy | 加密消息流 | 客户端回放 | 中：服务端无法审计 |
 | Orca | 快照 + 缓存 + 各 CLI 文件 | 弱 | 差 |
+| Herdr | 内存状态 + 布局快照；终端 scrollback | 不能（只有屏幕历史） | 差：只知道状态，不记录 agent 做了什么 |
 
-### 6.3 远程与多端
+### 8.3 远程与多端
 
 | 项目 | 方式 | 数据是否经过厂商服务器 |
 | --- | --- | --- |
 | T3 | 直连 / Tailscale / SSH / 隧道（relay 只发凭据） | 否（隧道只转发流量） |
+| Herdr | SSH（远端 server 持有 pane，本地绘制） | 否 |
+| Paseo | 直连 / Tailscale，或开源的零知识 relay（可自建） | 用官方 relay 时经过，但端到端加密 |
 | Orca | 云 relay 拼接出站 WebSocket | 经过 relay（拼接转发） |
 | Vibe Kanban | 云端配对 + relay / WebRTC | 部分经过（已下线） |
 | Happy | 加密中继服务器 | 经过，但端到端加密 |
@@ -245,15 +383,16 @@
 
 ---
 
-## 7. 对 C3Code 的落地建议（TS + Effect，可验证定位）[判断]
+## 9. 对 C3Code 的落地建议（TS + Effect，可验证定位）[判断]
 
-1. **采用双模 lane**：结构化 lane（Claude Agent SDK、Codex app-server、ACP）是主力，提供逐调用审批和完整证据；终端 lane（PTY + hook + OSC 7501）覆盖其余 CLI，标为 containment，强制 worktree 加退出时的 diff 门。UI 上常显门控强度徽标。这是五家都没有做完整的组合。
+1. **采用双模 lane**：结构化 lane（Claude Agent SDK、Codex app-server、ACP）是主力，提供逐调用审批和完整证据；终端 lane（PTY + hook + OSC 7501）覆盖其余 CLI，标为 containment，强制 worktree 加退出时的 diff 门。终端 lane 的状态优先让 agent 主动上报（Herdr 的环境变量 + `report-agent` 协议），hook 次之，声明式屏幕 manifest 兜底。UI 上常显门控强度徽标。这是七家都没有做完整的组合。
 2. **进程拆分**：`c3d` 宿主（每台机器一个，负责编排、Git、存储）和 `pty-daemon`（托管终端）分开，Web 和桌面只是客户端。
 3. **状态**：SQLite 事件表 + 投影 + outbox（T3 和 Paradev chat-runtime 的做法），**原始日志和证据永久保存、不可变**（Vibe 的做法），这样「可验证」才有底层支撑。
-4. **契约**：Effect Schema 单独成包；规则是只增不改、新字段 optional，加上宿主最低版本和能力协商（Paradev + T3）。命令要严格解码，证据先保存原文再解码，详见 [c3code-approach.md](c3code-approach.md) 第 3.2 节。
+4. **契约**：Effect Schema 单独成包；规则是只增不改、新字段 optional、新枚举值有 `Unknown` 兜底，加上宿主最低版本和能力协商（Paradev + T3 + Herdr）。命令要严格解码，证据先保存原文再解码，详见 [c3code-approach.md](c3code-approach.md) 第 3.2 节。
 5. **远程路线**：先做局域网和 Tailscale 配对（T3 的做法）。云 relay 留到后期；如果做，采用「relay 只拼接 + 端到端加密」（Orca + Happy），和可验证、可信任的定位一致。
-6. **范围纪律**：不做看板和团队云功能（Vibe 的教训），不做 bot、云 VM、Temporal（Orca 和 Paradev 的重资产），早期只把「做完的活能被证明」这一条做到最好。
-7. **可持续性**：早想清楚。可能的方向是团队版的审计、合规报告、verifier 策略，不卖 token。这条需要你判断。
+6. **权限**：daemon 的授权用 principal / grant / credential 三分（Paseo 的做法），连上外部服务（以后的 GitHub、Slack 接活）不等于有执行权，执行权单独授予。文档里只声明 daemon 真正守得住的边界。
+7. **范围纪律**：不做看板和团队云功能（Vibe 的教训），不做 bot、云 VM、Temporal（Orca 和 Paradev 的重资产），早期只把「做完的活能被证明」这一条做到最好。
+8. **可持续性**：早想清楚。可能的方向是团队版的审计、合规报告、verifier 策略，不卖 token。这条需要你判断。
 
 ---
 
@@ -261,5 +400,8 @@
 
 - 仓库（2026-11-27 快照）：[stablyai/orca](https://github.com/stablyai/orca)、[pingdotgg/t3code](https://github.com/pingdotgg/t3code)、[BloopAI/vibe-kanban](https://github.com/BloopAI/vibe-kanban)、[slopus/happy](https://github.com/slopus/happy)、[ParadevAI/Paradev](https://github.com/ParadevAI/Paradev)
 - 仓库内文档：Orca `AGENTS.md`、`src/main/daemon/AGENTS.md`、`src/main/agent-hooks/README.md`、`cloud/README.md`；Vibe Kanban `AGENTS.md`、`docs/remote-access.mdx`；Happy `docs/cli-architecture.md`、`docs/backend-architecture.md`、`docs/encryption.md`、`docs/session-protocol-claude.md`、`docs/competition/comparison-matrix.md`、`docs/roadmap.md`；Paradev `AGENTS.md`、`packages/host-service/README.md`、`packages/sandbox/README.md`
+- 仓库（2026-12-03 快照）：[herdrdev/herdr](https://github.com/herdrdev/herdr)（e8d7d97）、[herdrdev/herdr-app](https://github.com/herdrdev/herdr-app)（a020822）、[getpaseo/paseo](https://github.com/getpaseo/paseo)（37c5f74）；★ 和创建时间来自 GitHub API
+- 仓库内文档：Herdr `AGENTS.md`、`src/detect/manifests/claude.toml`、`docs/next/website/src/content/docs/` 下的 `concepts`、`add-herdr-support`、`integrations`、`session-state`、`persistence-remote`、`connecting-machines`、`agent-skill`；herdr-app `README.md`；Paseo `README.md`、`docs/architecture.md`、`docs/providers.md`、`docs/agent-lifecycle.md`、`docs/data-model.md`、`docs/permissions.md`、`docs/hub.md`、`docs/terminal-worker.md`
+- [OSC 7577 Program Resume Protocol](https://www.superlogical.com/rex/docs/build/program-resume)（herdr-app README 引用）
 - [Vibe Kanban 停运公告「Goodbye bloop」](https://www.vibekanban.com/blog/shutdown)（2026-04-10）
 - [OSC 7501 Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status)（Orca 文档引用）

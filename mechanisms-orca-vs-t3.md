@@ -1,6 +1,6 @@
 # 竞品工作机制清单：Orca 与 T3 Code 的实现对比
 
-> 日期：2026-11-27。配套文档：[competitor-architecture.md](competitor-architecture.md)（五家架构）、[t3code-research.md](t3code-research.md)（T3 深度调研）。
+> 日期：2026-11-27。配套文档：[competitor-architecture.md](competitor-architecture.md)（七家架构）、[t3code-research.md](t3code-research.md)（T3 深度调研）。
 > 资料来源：Orca 的用户文档（`docs/site/content/docs/`，63 篇）和源码（`src/main/*`、`skill-guides/orchestration.md`）；T3 的 `docs/internals/`、`docs/user/` 和源码。只读阅读，没有运行。
 > 标注：**[事实]** 来自文档或代码；**[判断]** 是我的分析。每节最后一行是 C3Code 的取舍。
 
