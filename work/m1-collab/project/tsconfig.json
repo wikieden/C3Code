@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "types": ["node"], "lib": ["ES2024", "esnext.disposable"] },
+  "include": ["src", "sim", "agents", "r0", "test", "scripts", "tsdown.config.ts"]
+}

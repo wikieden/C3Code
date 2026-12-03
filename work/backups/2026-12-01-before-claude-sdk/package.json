@@ -1,0 +1,40 @@
+{
+  "name": "m1-collab",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "versions": "node scripts/versions.ts",
+    "typecheck": "effect-tsgo tsc -p tsconfig.json",
+    "typecheck:plain": "tsc -p tsconfig.json",
+    "lint": "oxlint --deny-warnings",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
+    "test": "vitest run",
+    "build": "tsdown",
+    "check": "pnpm versions && pnpm typecheck && pnpm typecheck:plain && pnpm lint && pnpm fmt:check && pnpm test && pnpm build"
+  },
+  "dependencies": {
+    "@effect/platform-node": "4.1.7",
+    "effect": "4.1.7",
+    "redis": "6.2.1"
+  },
+  "devDependencies": {
+    "@effect/tsgo": "0.74.1",
+    "@effect/vitest": "4.1.7",
+    "@types/node": "24.12.4",
+    "oxfmt": "0.79.0",
+    "oxlint": "1.95.0",
+    "tsdown": "0.23.7",
+    "typescript": "7.0.2",
+    "vite": "8.3.6",
+    "vitest": "5.1.1"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "26.13.1",
+      "onFail": "download"
+    }
+  },
+  "packageManager": "pnpm@12.16.1+sha512.091d1dee7927575661b25dab3c2ae31cafc1c54d6b71ed6a6600cf0c1cb10434a447eae14015f1b23e2e6bedeed79df94a932e2164d2832280dce3fb32f656d1"
+}

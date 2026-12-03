@@ -1,0 +1,235 @@
+/**
+ * Wire and storage contracts. Every input is decoded strictly, so an unknown
+ * field (such as a made-up `agentId` or `approved`) is rejected, never ignored.
+ */
+import * as Schema from "effect/Schema"
+
+export const StrictParse = { onExcessProperty: "error", errors: "all" } as const
+
+export const Id = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,39}$/))
+/** Shorter than `Id`, because agent ids add a prefix to it (`w-<taskId>`). */
+export const TaskId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,29}$/))
+export const RequestId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/))
+export const Text = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4000))
+
+/** `sim-a` and `sim-b` are simulated. `claude` and `codex` run the real CLIs through a bridge. */
+export const Provider = Schema.Literals(["sim-a", "sim-b", "claude", "codex"])
+export type Provider = typeof Provider.Type
+
+export const Role = Schema.Literals(["lead", "worker", "reviewer"])
+export type Role = typeof Role.Type
+
+export const TaskContract = Schema.Struct({
+  taskId: TaskId,
+  goal: Text,
+  scope: Schema.Array(Text),
+  doneWhen: Text,
+  provider: Provider,
+})
+export type TaskContract = typeof TaskContract.Type
+
+export const Plan = Schema.Struct({
+  tasks: Schema.Array(TaskContract).check(Schema.isMinLength(1)),
+  reviewer: Schema.NullOr(Provider),
+})
+export type Plan = typeof Plan.Type
+
+/** Commands an agent may send through its MCP tools. Identity is never a parameter. */
+export const AgentCommand = Schema.Union([
+  Schema.TaggedStruct("ProposePlan", { plan: Plan }),
+  Schema.TaggedStruct("AssignTask", { taskId: TaskId }),
+  Schema.TaggedStruct("AnswerQuestion", { questionId: Id, text: Text }),
+  Schema.TaggedStruct("AskUser", { questionId: Id, text: Text }),
+  Schema.TaggedStruct("StartReview", {}),
+  Schema.TaggedStruct("AskLead", { text: Text }),
+  Schema.TaggedStruct("SubmitResult", { summary: Text }),
+  Schema.TaggedStruct("SubmitReview", { verdict: Schema.Literals(["no-issues", "issues"]), summary: Text }),
+])
+export type AgentCommand = typeof AgentCommand.Type
+
+/** Commands only the user may send. They have no MCP tools. */
+export const UserCommand = Schema.Union([
+  Schema.TaggedStruct("CreateTeam", { goal: Text, lead: Provider }),
+  Schema.TaggedStruct("DecidePlan", { version: Schema.Int, approve: Schema.Boolean, note: Schema.NullOr(Text) }),
+  Schema.TaggedStruct("AnswerUserQuestion", { questionId: Id, text: Text }),
+  Schema.TaggedStruct("SendToLead", { text: Text }),
+  Schema.TaggedStruct("ResendMessage", { messageId: Id }),
+  /** Continues one agent after a failed or interrupted turn. */
+  Schema.TaggedStruct("ContinueAgent", { agentId: Id }),
+  Schema.TaggedStruct("StopTeam", {}),
+  Schema.TaggedStruct("ResumeTeam", {}),
+])
+export type UserCommand = typeof UserCommand.Type
+
+/** Asks the server to check an agent's processes again. The server decides the result. */
+export const RecheckAgent = Schema.TaggedStruct("RecheckAgent", { agentId: Id })
+
+export const UserRequest = Schema.Struct({
+  teamId: Id,
+  requestId: RequestId,
+  command: Schema.Union([UserCommand, RecheckAgent]),
+})
+
+export const TurnOutcome = Schema.Literals(["completed", "failed", "interrupted"])
+export type TurnOutcome = typeof TurnOutcome.Type
+
+/** Why C3Code stopped a team for safety. Fixed values, so agent text is never saved here. */
+export const FaultReason = Schema.Literals([
+  "unknown-message",
+  "unexpected-turn",
+  "mcp-not-connected",
+  "wrong-tools",
+  "wrong-session",
+  "not-ready-in-time",
+  /** A request C3Code cannot answer safely, such as one asking the user to type something. */
+  "unsupported-request",
+  /** The agent ran a command, changed a file, searched the web or started another agent. */
+  "forbidden-action",
+])
+export type FaultReason = typeof FaultReason.Type
+
+/** Commands that only C3Code itself creates. They are never decoded from outside. */
+export type SystemCommand =
+  | { readonly _tag: "BeginLaunch"; readonly agentId: string; readonly launchId: string; readonly tokenHash: string }
+  | {
+      readonly _tag: "RecordProcess"
+      readonly agentId: string
+      readonly launchId: string
+      readonly pid: number
+      readonly startTime: string
+    }
+  | { readonly _tag: "BeginTurn"; readonly agentId: string; readonly launchId: string; readonly turnId: string }
+  | {
+      readonly _tag: "RecordReady"
+      readonly agentId: string
+      readonly launchId: string
+      readonly sessionId: string
+      readonly tools: ReadonlyArray<string>
+      /** The MCP version this launch used, as seen by the server. Null means it never connected. */
+      readonly mcpVersion: string | null
+    }
+  | {
+      readonly _tag: "TurnStarted"
+      readonly agentId: string
+      readonly launchId: string
+      readonly turnId: string
+      readonly providerTurnId: string
+    }
+  | {
+      readonly _tag: "TurnEnded"
+      readonly agentId: string
+      readonly launchId: string
+      readonly turnId: string
+      /** Null only if the provider refused to start the turn. */
+      readonly providerTurnId: string | null
+      readonly outcome: TurnOutcome
+    }
+  | { readonly _tag: "RecordDenial"; readonly agentId: string; readonly launchId: string }
+  | {
+      readonly _tag: "RecordFault"
+      readonly agentId: string
+      readonly launchId: string
+      readonly reason: FaultReason
+    }
+  | {
+      readonly _tag: "RecordEnd"
+      readonly agentId: string
+      readonly launchId: string
+      /** True only when the check found no running processes. This cannot prove that all exited. */
+      readonly confirmed: boolean
+      readonly detail: string
+    }
+  | { readonly _tag: "Recover" }
+
+export type Command = AgentCommand | UserCommand | SystemCommand
+
+export type Actor =
+  | { readonly _tag: "User" }
+  | { readonly _tag: "System" }
+  | { readonly _tag: "Agent"; readonly agentId: string; readonly launchId: string }
+
+export const MessageKind = Schema.Literals([
+  "goal",
+  "user",
+  "plan-approved",
+  "plan-rejected",
+  "question",
+  "answer",
+  "result",
+  "review",
+  "task",
+  "review-request",
+  "continue",
+])
+
+const launch = { agentId: Id, launchId: Schema.String }
+
+/** Stored events. An unknown event or field stops replay (decoding rule 5). */
+export const Event = Schema.Union([
+  Schema.TaggedStruct("TeamCreated", { goal: Text, lead: Provider }),
+  Schema.TaggedStruct("AgentRequested", {
+    agentId: Id,
+    role: Role,
+    provider: Provider,
+    taskId: Schema.NullOr(TaskId),
+  }),
+  Schema.TaggedStruct("AgentRelaunchRequested", { agentId: Id }),
+  Schema.TaggedStruct("LaunchStarting", { ...launch, tokenHash: Schema.String }),
+  Schema.TaggedStruct("LaunchRunning", { ...launch, pid: Schema.Int, startTime: Schema.String }),
+  Schema.TaggedStruct("AgentEnded", {
+    agentId: Id,
+    launchId: Schema.NullOr(Schema.String),
+    outcome: Schema.Literals(["stopped", "interrupted", "unknown"]),
+    detail: Schema.String,
+  }),
+  Schema.TaggedStruct("PlanProposed", { version: Schema.Int, plan: Plan }),
+  Schema.TaggedStruct("PlanDecided", {
+    version: Schema.Int,
+    approved: Schema.Boolean,
+    note: Schema.NullOr(Text),
+  }),
+  Schema.TaggedStruct("QuestionAsked", { questionId: Id, agentId: Id, text: Text }),
+  Schema.TaggedStruct("QuestionEscalated", { questionId: Id, text: Text }),
+  Schema.TaggedStruct("QuestionAnswered", {
+    questionId: Id,
+    by: Schema.Literals(["lead", "user"]),
+    text: Text,
+  }),
+  Schema.TaggedStruct("ResultSubmitted", { taskId: TaskId, summary: Text }),
+  Schema.TaggedStruct("ReviewSubmitted", {
+    verdict: Schema.Literals(["no-issues", "issues"]),
+    summary: Text,
+  }),
+  Schema.TaggedStruct("MessageQueued", {
+    messageId: Id,
+    to: Id,
+    kind: MessageKind,
+    body: Schema.Unknown,
+    /** "unsent" when the recipient has ended: it must not be sent automatically later. */
+    delivery: Schema.Literals(["queued", "unsent"]),
+  }),
+  Schema.TaggedStruct("MessageRequeued", { messageId: Id }),
+  Schema.TaggedStruct("MessagesHeld", {
+    messageIds: Schema.Array(Id),
+    delivery: Schema.Literals(["unsent", "unknown"]),
+  }),
+  Schema.TaggedStruct("TurnSending", { ...launch, turnId: Schema.String, messageIds: Schema.Array(Id) }),
+  Schema.TaggedStruct("LaunchReady", {
+    ...launch,
+    sessionId: Schema.String,
+    mcpVersion: Schema.String,
+  }),
+  Schema.TaggedStruct("TurnStarted", { ...launch, turnId: Schema.String, providerTurnId: Schema.String }),
+  Schema.TaggedStruct("TurnEnded", { ...launch, turnId: Schema.String, outcome: TurnOutcome }),
+  Schema.TaggedStruct("AgentContinued", { agentId: Id }),
+  Schema.TaggedStruct("ApprovalDenied", { ...launch }),
+  Schema.TaggedStruct("TeamFaulted", { ...launch, reason: FaultReason }),
+  Schema.TaggedStruct("TeamStatusChanged", {
+    status: Schema.Literals(["active", "stopping", "stopped", "interrupted"]),
+  }),
+])
+export type Event = typeof Event.Type
+
+export class Rejected extends Schema.TaggedError<Rejected, { readonly brand: unique symbol }>()("Rejected", {
+  reason: Schema.String,
+}) {}

@@ -206,6 +206,7 @@ dialog .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
 const $ = id => document.getElementById(id);
 const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const AGENT = {claude:'Claude', codex:'Codex'};
+const STOP_LIMIT = '<p class="small">少数离开 agent 的系统程序可能找不到。合并或保存前，会再次检查进程和文件。</p>';
 const STATUS = {needs:['!','等你处理'],conflict:['!','有冲突'],unknown:['?','无法确认'],interrupted:['■','已中断'],stopped:['■','已停止'],working:['●','工作中'],queued:['○','排队中'],delivered:['✓','已交付']};
 const ORDER = Object.keys(STATUS);
 const PROMPT = '给登录接口加上速率限制：按账号和 IP 计算，每分钟最多 5 次。补上测试。';
@@ -325,7 +326,7 @@ function stream(){
       <div class="body"><dl class="facts"><dt>改动</dt><dd>${combined().length} 个文件，都在约定范围内</dd><dt>测试</dt><dd>测试 agent 表示已通过。C3Code 没有独立运行测试</dd><dt>审阅</dt><dd>发现 1 个问题；修复后已重新检查最新版本</dd></dl></div>
       <footer><button class="btn primary" data-act="result">查看合并后的改动</button><button class="btn" data-act="save">保存到新分支…</button><button class="btn plain" data-act="edit">继续修改</button></footer></section>`);
     if (s.scene === 'saved') out.push(`<section class="card"><header><h2 class="grow" tabindex="-1" data-focus>已保存到新分支</h2><span class="small">未验证</span></header><div class="body"><code class="cmd">c3/login-rate-limit</code><p>当前分支和未提交的改动都没有变化。</p></div><footer><button class="btn" data-act="result">查看改动</button></footer></section>`);
-    if (s.scene === 'stopped') out.push(`<section class="card"><header><h2 class="grow" tabindex="-1" data-focus>团队已停止</h2></header><div class="body"><p>已确认所有进程都已退出。改动和记录都会保留，没有合并到任何分支。</p></div><footer><button class="btn" data-act="resume">继续协作…</button><button class="btn plain" data-act="edit">告诉主 agent 怎么调整</button></footer></section>`);
+    if (s.scene === 'stopped') out.push(`<section class="card"><header><h2 class="grow" tabindex="-1" data-focus>团队已停止</h2></header><div class="body"><p>没有找到仍在运行的进程。改动和记录都会保留，没有合并到任何分支。</p>${STOP_LIMIT}</div><footer><button class="btn" data-act="resume">继续协作…</button><button class="btn plain" data-act="edit">告诉主 agent 怎么调整</button></footer></section>`);
   }
   s.extra.forEach(m => out.push(`<div class="user">${esc(m.text)}</div>`, lead(`<span class="small">${m.now ? '已请求立即处理。' : ''}这是原型，没有连接真实的 agent。</span>`)));
   return `<div class="stream">${out.join('')}</div>`;
@@ -354,9 +355,9 @@ function tray(){
     '<code class="cmd">package.json<br>package-lock.json</code><p>两个 agent 修改了相同的位置。已经停止合并，两份改动都还在。</p>',
     '<button class="btn primary" data-act="compare">对比两份改动</button><button class="btn" data-act="resolve">让主 agent 提出方案…</button>');
   if (p.t === 'interrupted') return s.checked
-    ? box('上次的工作被中断，要继续吗？','<p>已确认没有遗留的进程。消息和改动都已保留，没有自动重试任何操作。</p><p class="small">继续会再次消耗额度。无法确认是否执行过的命令，要重新请求批准。</p>','<button class="btn primary" data-act="resume">继续协作…</button><button class="btn" data-act="settleStop">保持停止</button>')
-    : box('先确认“后端实现”已经停止','<p>C3Code 重启后，无法确认它的进程是否还在运行。确认之前，不能继续、合并或保存。</p>','<button class="btn primary" data-act="check">检查进程</button><button class="btn plain" data-act="open" data-id="impl">查看任务</button>');
-  if (p.t === 'one') return box(`“${w.name}”已停止，接下来怎么办？`,'<p>已确认进程已经退出，改动也已保留。需要它的后续步骤会先等待。</p>',
+    ? box('上次的工作被中断，要继续吗？','<p>没有找到仍在运行的进程。消息和改动都已保留，没有自动重试任何操作。</p>' + STOP_LIMIT + '<p class="small">继续会再次消耗额度。无法确认是否执行过的命令，要重新请求批准。</p>','<button class="btn primary" data-act="resume">继续协作…</button><button class="btn" data-act="settleStop">保持停止</button>')
+    : box('先检查“后端实现”的进程','<p>C3Code 重启后，无法确认它的进程是否还在运行。检查后没有找到进程，才能继续、合并或保存。</p>','<button class="btn primary" data-act="check">检查进程</button><button class="btn plain" data-act="open" data-id="impl">查看任务</button>');
+  if (p.t === 'one') return box(`“${w.name}”已停止，接下来怎么办？`,'<p>没有找到仍在运行的进程，改动也已保留。需要它的后续步骤会先等待。</p>' + STOP_LIMIT,
     `<button class="btn primary" data-act="continueOne" data-id="${p.id}">继续这个任务</button><button class="btn" data-act="edit">让主 agent 调整计划</button><button class="btn plain danger" data-act="stopAll">停止整个团队</button>`);
   return '';
 }
@@ -403,7 +404,7 @@ function panel(){
     progress:`<p>${note(id)}</p>${st === 'queued' ? '' : `<details class="log"><summary>${w.activity.length} 项操作</summary>${w.activity.map(a => `<p class="small">${esc(a)}</p>`).join('')}</details>`}<h3>消息</h3>${mine.length ? `<div class="list">${mine.map(msg).join('')}</div>` : '<p class="small">还没有消息。</p>'}`,
     changes:['delivered','conflict','stopped','interrupted'].includes(st) && diffFor(id).length
       ? `${['stopped','interrupted'].includes(st) ? '<p class="note">这些改动还没有完成，也没有交付。</p>' : ''}${diffFor(id).map(([p, l]) => `<details class="diff" open><summary>${esc(p)}</summary>${lines(l)}</details>`).join('')}<p class="small">原型只显示部分改动。</p>`
-      : `<p class="small">${id === 'review' ? '审阅 agent 不修改文件。' : st === 'unknown' ? '确认进程已经停止后，才能显示可靠的改动。' : '交付后会在这里显示改动。'}</p>`
+      : `<p class="small">${id === 'review' ? '审阅 agent 不修改文件。' : st === 'unknown' ? '检查后没有找到仍在运行的进程，才会显示改动。' : '交付后会在这里显示改动。'}</p>`
   }[s.tab];
   $('panel').innerHTML = `<header><h2 class="grow clip" tabindex="-1" id="pTitle">${w.name}</h2>${pill(st)}${closeBtn}</header>
     <div class="tabs" role="tablist" aria-label="${w.name}">${Object.entries(tabs).map(([k,v]) => `<button role="tab" id="tab-${k}" aria-controls="tabBody" aria-selected="${s.tab === k}" tabindex="${s.tab === k ? 0 : -1}" data-act="tab" data-tab="${k}">${v}</button>`).join('')}</div>
@@ -485,7 +486,7 @@ const ACT = {
   undeny(){ s.denying = false; render({focus:true}); },
   deny(){ const r = $('reason').value.trim(); s.denied = true; resolve({ok:false, text:`你拒绝了“后端实现”运行：${CMD}${r ? `。说明：${r}` : ''}`}); },
   resolve(){ confirmBox('采用主 agent 的方案？','保留两个依赖，然后重新生成 lockfile。运行命令前仍会单独请求批准。合并后的结果会交给新会话审阅。','采用方案','primary',() => { const r = {ok:true, text:'你采用了主 agent 的冲突解决方案：保留两个依赖'}; go('review', {focus:false}); s.records.push(r); render({focus:true}); }); },
-  check(){ s.checked = true; render({focus:true}); say('没有遗留的进程'); },
+  check(){ s.checked = true; render({focus:true}); say('没有找到仍在运行的进程'); },
   resume(){ confirmBox('继续协作？','agent 会从已保留的改动继续。这会再次消耗额度，原来的权限和限制不变。','继续','primary',() => go('working')); },
   settleStop(){ go('stopped'); },
   continueOne(b){ delete s.override[b.dataset.id]; s.pending = s.pending.filter(p => !(p.t === 'one' && p.id === b.dataset.id)); render({focus:true}); say('已继续'); },
@@ -503,7 +504,7 @@ const ACT = {
   stopOne(){ const id = s.worker; confirmBox(`停止“${WORKERS[id].name}”？`,'其他 agent 会继续工作。停止后，由你决定是继续这个任务，还是调整计划。','停止','danger',() => {
     const own = {impl:'approval', test:'question'}[id];
     s.pending = s.pending.filter(p => p.t !== own); s.pending.unshift({t:'one', id}); s.override[id] = 'stopped'; s.denying = false; s.view = null; s.worker = null; render({focus:true}); say(WORKERS[id].name + '已停止'); }); },
-  save(){ confirmBox('保存到新分支？','会创建 c3/login-rate-limit。不会修改当前分支，不会影响未提交的改动，也不会推送。结果仍会标为“未验证”。','创建分支','primary',() => go('saved')); }
+  save(){ confirmBox('保存到新分支？','保存前会再次检查进程和文件，如果有变化就先停下来，请你处理。会创建 c3/login-rate-limit。不会修改当前分支，不会影响未提交的改动，也不会推送。结果仍会标为“未验证”。','创建分支','primary',() => go('saved')); }
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && ACT[b.dataset.act]) ACT[b.dataset.act](b); });
 document.addEventListener('change', e => {

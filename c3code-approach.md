@@ -1,6 +1,6 @@
 # C3Code 方案：参考 T3 Code、Viden 经验与同类开源项目
 
-> 日期：2026-11-27，2026-12-01 更新。**M0 已通过本机检查，还没有在 CI 上运行**，见 [M0 报告](work/m0-spike/results/M0-REPORT.md)。配套文档：[release-plan.md](release-plan.md)（**已采用的版本计划**，包括各版本的发布条件和依赖版本）、[ui-design.md](ui-design.md)（**已采用的 v0.1 界面和协作设计**）、[t3code-research.md](t3code-research.md)（T3 Code 深度调研）。
+> 日期：2026-11-27，2026-12-01 更新。**M0 已完成（2026-12-01）；v0.1 不支持 Windows；M1 两个阶段的模拟 agent 测试都已在 macOS 上通过（[报告](work/m1-collab/results/M1-SIM-REPORT.md)），真实 agent 还没有测试**，见 [M0 报告](work/m0-spike/results/M0-REPORT.md)。配套文档：[release-plan.md](release-plan.md)（**已采用的版本计划**，包括各版本的发布条件和依赖版本）、[ui-design.md](ui-design.md)（**已采用的 v0.1 界面和协作设计**）、[t3code-research.md](t3code-research.md)（T3 Code 深度调研）。
 > 输入：① T3 Code 源码与文档；② 你自己的 Viden 仓库（`~/Documents/GitHub/viden`，读了 README、CLAUDE.md、PLAN.md、架构评审、harness 方向、GUI 选型、Codex adapter 记录）；③ 20 个同类开源项目的 GitHub 实时数据和 README（原始数据：`work/landscape/repos-2026-11-27.jsonl`）。
 > 标注约定：**[事实]** 来自仓库或 API；**[判断]** 是我的推断或建议，需要你拍板。
 
@@ -105,7 +105,7 @@ opcode、claudecodeui、claude-squad、coder/xum 是 AGPL-3.0，**不能把它�
 
 > 依据：五个头部项目的文档和代码所强调的方向，加上 Viden 的 HN 需求调研（`viden/docs/code-agent-hn-demand-radar-2026-05-28.zh-CN.md`）。这些项目都没有公开使用占比数据，所以下表是**推断**，不是实测数据。
 
-**目标用户** [判断]：同时跑 3–10 个 agent 的个人开发者和小团队。他们花在「审阅 agent 产出」上的时间已经多于自己写代码，并且同时用着两个以上的订阅（Claude、Codex 等）。
+**目标用户** [判断]：同时跑 3–10 个 agent 的个人开发者和小团队。他们花在「审阅 agent 产出」上的时间已经多于自己写代码，并且同时用着两个以上的订阅（Claude、Codex 等）。**这些用户有订阅，不代表 C3Code 可以使用它们**，见 [接入检查](work/m1-collab/results/CLI-FINDINGS.md) 第 2 节。
 
 | 场景 | 用户在做什么 | 依据 | C3Code 优先级 |
 | --- | --- | --- | --- |
@@ -113,7 +113,7 @@ opcode、claudecodeui、claude-squad、coder/xum 是 AGPL-3.0，**不能把它�
 | 审阅与交付 | 看 diff、行内评论反馈给 agent、commit、开 PR、盯 CI | Vibe Kanban：「工程师大部分时间花在规划和审阅上」 | **核心**（「可验证」的主战场） |
 | 拆分委派与交叉评审 | 一个 agent 拆任务，其他 agent 实现，再换一个 agent 来评审 | Orca 编排指南把「让 Codex review 并汇报」列为标准用法；T3 `delegate_task` | **核心**（见 3.6） |
 | 离开电脑时远程审批 | agent 停在审批或提问上，用户在手机上处理 | T3 首页图就是手机审批 Codex 命令；Happy 整个产品围绕这件事 | 高（M3） |
-| 多订阅统一入口 | 在一个界面切换 Claude、Codex 等，额度用完换另一个 | T3 FAQ（自带订阅、Claude 5 小时限额） | 高（M1 起即具备） |
+| 多订阅统一入口 | 在一个界面切换 Claude、Codex 等，额度用完换另一个 | T3 FAQ（自带订阅、Claude 5 小时限额） | **没有确认**：订阅登录受官方规则限制，不能承诺从 M1 起支持，见 [接入检查](work/m1-collab/results/CLI-FINDINGS.md) |
 | agent 跑在远程机器上 | agent 跑在高配主机或 VPS，用户从笔记本连上去 | T3 后台服务、Orca SSH 主机、Paradev 云 workspace | 中（M3 以后） |
 | 自动化 | issue 自动变 PR、定时任务、webhook | Orca bots、T3 workflows | 低（暂不做） |
 
@@ -179,7 +179,7 @@ A 和 B 可以叠加。
 | Codex / ACP | 自己的 Effect 客户端（`effect-codex-app-server`、`effect-acp`），含生成的 schema | Codex 在 M1，ACP 在 M4；届时评估复用 T3 的 MIT 代码（保留版权声明） |
 | Claude | Claude Agent SDK 封装在适配器里 | 相同；Promise 和异步流只留在适配器边界 |
 
-- **Zod 只作为 SDK 的依赖**：Claude Agent SDK 的 peer dependency 要求 `zod ^4`。T3 的 `apps/server` 也声明了 Zod，但源码里没有导入它。C3Code 同样安装它来满足依赖，自己的代码不导入 Zod，契约只用 Effect Schema。
+- **Zod 只作为 SDK 的依赖**：Claude Agent SDK 的 peer dependency 要求 `zod ^4`，还要求 `@anthropic-ai/sdk >=0.93.0` 和 `@modelcontextprotocol/sdk ^1.29.0`（2026-12-01 核对）。C3Code 自己的代码也不导入后两个包。T3 的 `apps/server` 也声明了 Zod，但源码里没有导入它。C3Code 同样安装它来满足依赖，自己的代码不导入 Zod，契约只用 Effect Schema。
 - **决策函数仍是普通的 TypeScript 纯函数**：输入当前状态和命令，输出事件和 outbox 意图。它不做 I/O，也不依赖 Effect 服务，可以单独测试。时间和 ID 由外部传入。
 - **统一版本**：`effect` 和所有 `@effect/*` 包固定为同一个确切版本，一起升级。T3 快照用 4.1.5，npm 最新版是 4.1.7（2026-11-30 查询）。M0 测试了 4.1.5 和 4.1.7，两个版本都通过了本机检查，**选用 4.1.7**。
 - **从未打补丁的 Effect 开始**：T3 的 4.1.5 带有补丁 [事实]。`effect` 的补丁有 4,140 行（大部分是编译产物），加入了 MCP Events 扩展（SEP-3415），改动包括 webhook 和部分客户端的兼容处理；`@effect/platform-node-shared` 的补丁让 T3 能在 worker 线程里启动 Windows 进程；`@effect/vitest` 的补丁用于适配 Vite+：把 `vitest` 的导入改成 `vite-plus/test`，并去掉对 Vitest 的 peer dependency。官方版本本来就支持 Vitest 5，M0 已确认分别安装工具时不需要这个补丁。C3Code 只有在 M0 证明确实需要时才加补丁，并记录原因和移除条件。
@@ -244,7 +244,7 @@ Effect Schema 默认会**删除未知字段**。在 T3 使用的 4.1.5 里，`on
 
 | 里程碑 | 范围 | 完成标准 |
 | --- | --- | --- |
-| **M0 技术验证** | 用未打补丁的 Effect 做一条最小流程：Web 请求 → Effect RPC → 写入 SQLite → 实时更新界面；再加一个基础 MCP 工具。使用 [release-plan.md](release-plan.md) 4.2 的版本，测试从 Effect 4.1.5 升级到 4.1.7，并选定打包工具。用 Node 26.13.1 开发，CI 还要测试 Node 24.22.3 | ① 流程和 MCP 工具都能运行；如果要支持 Windows，也要在 Windows 上通过。② `effect-tsgo tsc` 和普通 `tsc` 都能通过正确的代码，并且 `effect-tsgo` 能查出故意加入的 Effect 错误。③ 全新安装后，Vitest、代码检查和生产构建都能通过。④ 确认项目进程使用 Node 26.13.1，`node:sqlite` 通过事务、崩溃恢复和备份测试。⑤ 记录选定的版本和结果。**全部通过后才开始 M1**。如果是工具链的问题，就试 Vite+；如果是未打补丁的 Effect 的问题，就重新评估如何使用 Effect |
+| **M0 技术验证（已完成，2026-12-01）** | 用未打补丁的 Effect 做一条最小流程：Web 请求 → Effect RPC → 写入 SQLite → 实时更新界面；再加一个基础 MCP 工具。使用 [release-plan.md](release-plan.md) 4.2 的版本，测试从 Effect 4.1.5 升级到 4.1.7，并选定打包工具。用 Node 26.13.1 开发，CI 还要测试 Node 24.22.3 | ① 流程和 MCP 工具都能运行；v0.1 不支持 Windows，所以不要求在 Windows 上通过。② `effect-tsgo tsc` 和普通 `tsc` 都能通过正确的代码，并且 `effect-tsgo` 能查出故意加入的 Effect 错误。③ 全新安装后，Vitest、代码检查和生产构建都能通过。④ 确认项目进程使用 Node 26.13.1，`node:sqlite` 通过事务、崩溃恢复和备份测试。⑤ 记录选定的版本和结果。**全部通过后才开始 M1**。如果是工具链的问题，就试 Vite+；如果是未打补丁的 Effect 的问题，就重新评估如何使用 Effect |
 | **M1 核心多 agent 协作**（v0.1） | **第一步是协作接口验证**，通过后再开发完整界面。server + Web；Claude 和 Codex 两个适配器；Provider 实例和凭据隔离；主 agent、执行 agent 和审阅 agent；计划确认、并行工作、提问、审批、返工、停止和恢复；基础任务合同、团队消息和消息队列；独立 worktree、查看改动、检查范围、合并、处理冲突和审阅；保存到本地新分支；事件存储和 outbox；**本机安全** | 协作接口和 [ui-design.md](ui-design.md) 6.2 的全部条件都通过；未认证或来源不对的 HTTP 和 WebSocket 请求都会被拒绝；不显示「已验证」 |
 | **M2 Git 工作流**（v0.2） | turn diff、**行内评论**、隐藏 ref checkpoint 和回滚、GitHub PR；项目命令由人批准原文；ignored 文件可共享或复制；**基础证据记录** | 两个并行任务可以分别回滚；证据能对应到具体的代码版本，代码变化后会标为过期；不显示「已验证」 |
 | **M3 远程**（v0.3） | 配对 token（局域网、Tailscale）、scope 授权、手机适配的 Web（先做 PWA，不做原生 App） | 手机浏览器能审批正在桌面机上运行的 agent；撤销设备后，已有连接立即失效；没有对应 scope 的请求会被拒绝 |
@@ -339,7 +339,7 @@ Effect Schema 默认会**删除未知字段**。在 T3 使用的 4.1.5 里，`on
 
 1. ~~C3Code 和 Viden 是什么关系？~~ **已定（2026-11-27）：C3Code 是一个新产品，不复用 Viden 的 Rust Core。** 因此技术栈倾向 S2（全栈 TS）；Viden 只作为设计经验参考（第 2 节）。
 2. ~~定位~~ **已定（2026-11-27）：定位 A「可验证的控制平面」，面向全球用户。** 国产 CLI 和国内可达的远程方案（定位 B）不进早期范围；Provider 接入顺序仍按 3.3 的 1–4 项。**例外（2026-11-30）**：DeepSeek Harness 通过通用 ACP 适配器接入，不需要专门开发，所以不受这条限制；这不代表启动定位 B。
-3. ~~技术栈~~ **已更新（2026-11-30）：S2 全栈 TypeScript，参考 T3 使用 Effect 和 Effect Schema。** 这取代了 2026-11-27 的决定（普通 TS + Zod，不用 Effect）。命令决策仍是普通的纯函数；Zod 只用来满足 SDK 依赖。设计见 3.2。**工具链也已确定（2026-11-30）**：分别安装 pnpm、Vite、Vitest、Oxlint 和 Oxfmt，用 `effect-tsgo` 配合稳定版 TypeScript 做类型检查，不用 Vite+。这套方案已在 M0 中通过本机检查，还没有在 CI 上运行。
+3. ~~技术栈~~ **已更新（2026-11-30）：S2 全栈 TypeScript，参考 T3 使用 Effect 和 Effect Schema。** 这取代了 2026-11-27 的决定（普通 TS + Zod，不用 Effect）。命令决策仍是普通的纯函数；Zod 只用来满足 SDK 依赖。设计见 3.2。**工具链也已确定（2026-11-30）**：分别安装 pnpm、Vite、Vitest、Oxlint 和 Oxfmt，用 `effect-tsgo` 配合稳定版 TypeScript 做类型检查，不用 Vite+。这套方案已在 M0 中通过本机和 GitHub CI 的检查。
 4. **品牌**：**已定改名**（2026-11-27），新名字待选。候选 Vouchline、Arbiterd 在 npm 和 GitHub 上都可用；域名和商标还没查。标语也要换掉（原标语和 T3 Code 一字不差）。
 5. ~~AI 行归因~~ **已定（2026-11-27）：纳入差异化，M4 交付**，设计见 3.2。
 6. ~~是否接入 DeepSeek Harness~~ **已定（2026-11-30）：作为通用 ACP agent 接入**，要求见 3.3。
@@ -347,6 +347,8 @@ Effect Schema 默认会**删除未知字段**。在 T3 使用的 4.1.5 里，`on
 7. ~~通用 ACP 适配器放在哪个里程碑？~~ **已定（2026-11-30）：M4**。`cooperative` lane 需要 v0.1 的 worktree，并和 M4 的门控强度、证据、退出时的 diff 门一起交付；这些保护没有就绪之前，不开放 ACP agent。具体是 v0.4 完成这些保护，v0.5 开放 ACP agent。
 8. **版本计划已采用（2026-11-30）**：见 [release-plan.md](release-plan.md)。M4 拆成 v0.4–v0.7；v0.1 加入本机安全；v0.2 加入行内评论和基础证据；v0.4 加入只读的 GitHub CI 状态；M0 使用 Node 26.13.1。M0 的下载已经同意，以后新增依赖仍要单独确认。
 9. **v0.1 范围已采用（2026-11-30）**：以核心多 agent 协作为重点，界面参考 Claude Desktop 的简洁风格，并借鉴 Orca 和 T3 Code，见 [ui-design.md](ui-design.md)。这取代了「先完成预算，再开放委派」的安排。v0.1 有固定限制，但不能保证费用上限。M1 的第一步是协作接口验证，真实测试要单独征得同意。
+10. **v0.1 不支持 Windows（2026-12-01 决定）**：v0.1 要检查 agent 是否还有进程在运行，才能显示「已停止」，而 Windows 管理进程的方式不同，需要单独设计和测试。以后的版本是否支持还没有决定。M0 的其他条件都已通过，所以 **M0 已完成**。
+11. **如实说明「已停止」的限制（2026-12-01 决定）**：「已停止」和「已中断」只表示没有找到仍在运行的进程，不保证所有进程都已退出。合并和保存前要再次检查进程和文件，但不能防止检查之后的改动。v0.1 不加入更严格的隔离。完整规则见 [ui-design.md](ui-design.md) 4.3.1。
 
 ---
 

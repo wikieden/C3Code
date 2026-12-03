@@ -1,0 +1,18 @@
+packages:
+  - .
+
+# Safeguards agreed for M0 and kept for M1. Ask the user before making an exception.
+ignoreScripts: true
+strictDepBuilds: true
+allowBuilds: {}
+minimumReleaseAge: 1440
+minimumReleaseAgeStrict: true
+blockExoticSubdeps: true
+
+# Peer dependencies must be listed explicitly. Problems fail the install.
+autoInstallPeers: false
+strictPeerDependencies: true
+
+# Do not install automatically before scripts run.
+verifyDepsBeforeRun: error
+saveExact: true

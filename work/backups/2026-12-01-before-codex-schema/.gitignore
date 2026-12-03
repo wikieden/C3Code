@@ -1,0 +1,20 @@
+# Read-only third-party clones: separate repositories, never part of this one.
+work/reference/
+
+node_modules/
+dist/
+.data/
+*.tsbuildinfo
+*.sqlite
+*.db
+*.db-shm
+*.db-wal
+
+# Check logs contain local paths. The results are summarized in M0-REPORT.md.
+*.log
+
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+.DS_Store
