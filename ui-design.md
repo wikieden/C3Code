@@ -222,6 +222,7 @@ agent 说「测试通过」时，界面要写成「测试 agent 表示已通过�
 **包括**：
 
 - Claude 和 Codex，都可以担任主 agent、执行 agent 或审阅 agent
+- **DeepSeek Harness 和 Antigravity**（2026-12-03 加入）：通过 ACP 接入，能担任哪些角色、需要哪些保护，等 [v0.1-plan.md](v0.1-plan.md) 的 M4 验证后再定
 - 计划确认、并行工作、提问、审批、返工、停止和重启恢复
 - 团队条、待处理事项、决定记录、团队消息，以及排队或立即发送
 - 独立的 worktree、单个 agent 和合并后的改动、范围检查、冲突对比和处理、审阅
@@ -230,7 +231,7 @@ agent 说「测试通过」时，界面要写成「测试 agent 表示已通过�
 
 **不包括**：
 
-- 其他 agent、Grok Bot、终端 agent、远程和手机访问、桌面 App
+- 上面列出以外的 agent（Grok Build、Cursor、OpenCode 等）、Grok Bot、终端 agent、远程和手机访问、桌面 App
 - checkpoint 回滚、行内评论、GitHub PR 和 CI
 - C3Code 执行的检查、verifier、MergeGate、AI 行归因、按 token 或费用计算的预算
 - 任务依赖图、多层委派、agent 私聊、自定义角色、工作流和定时任务
