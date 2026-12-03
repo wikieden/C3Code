@@ -237,7 +237,7 @@ Effect Schema 默认会**删除未知字段**。在 T3 使用的 4.1.5 里，`on
    - **Antigravity（`agy`）**（2026-12-03 决定在 v0.1 的 M4 接入）：Google 的官方 ACP agent。
      - T3 Code 给它写了专用的 ACP 适配器（[t3code-research.md](t3code-research.md)），说明它需要 ACP 规范以外的处理。这和上面「不针对任何 agent 写特例」有冲突，M4 先查清需要哪些处理，再决定写成能力声明还是少量专用代码。
      - 自带子 agent，T3 只能只读查看；开始时会在工作区建 `.gemini/skills` 和 `.agents/skills`，还会加载全局技能。M4 要查清这些能否关闭。
-     - 登录方式有 Google 账号、Gemini Enterprise、Gemini API key 和 Vertex AI，使用规则发布前要确认。
+     - 登录方式有 Google 账号、Gemini Enterprise、Gemini API key 和 Vertex AI。**使用规则（2026-12-03 查）**：官方条款明确允许通过 ACP 调用未修改的 agy，禁止复用它的 OAuth 凭据、修改或绕过运行时、把它当模型代理、多人共用。详见 [v0.1-plan.md](v0.1-plan.md) 5.1，发布前再核对一次。
 4. **终端 lane 兜底**：PTY 加 worktree 围栏，`gate_strength = containment`。
    - **Grok Bot 不属于以上任何一种 lane**（已定，2026-11-30，M11）。它运行在 xAI 的云端电脑上，官方文档里没有找到让外部程序启动或控制它的方法，但它可以作为 **MCP 客户端**连接 C3Code。所以是 **Grok Bot 调用 C3Code**，C3Code 不启动 Grok Bot。要求见 [release-plan.md](release-plan.md) 2.6。
 5. 如果走定位 B，再加国产 CLI 和模型（经 ACP 或 opencode 接入优先）。
