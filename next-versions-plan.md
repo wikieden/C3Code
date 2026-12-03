@@ -62,14 +62,16 @@
 
 按需要的时间排序。
 
+> **v0.1 的决定以 [v0.1-plan.md](v0.1-plan.md) 的编号为准**，和这里不同：本表第 1 项是那边的决定 1，第 3 项是决定 2，第 5 项是决定 6，第 6 项是决定 7。第 2 项在 M3 的报告里回答，第 4 项在 M8 完成。
+
 | # | 决定 | 什么时候需要 | 建议 |
 | --- | --- | --- | --- |
 | 1 | **shell 环境里的其他密钥要不要传给 CLI**。M1 里 `DEEPSEEK_API_KEY` 等会传给 Claude Code 和 Codex；M3 起 agent 能运行命令，就读得到它们 | M2 | 默认去掉名字里含 `KEY`、`SECRET`、`TOKEN`、`PASSWORD` 的变量（DeepSeek superagent 的做法），C3Code 自己需要的除外；界面列出去掉了哪些名字，用户可以逐个放行 |
 | 2 | **Codex 不能限制读文件**，接受并在界面说明，还是要求别的隔离 | M3 结束时 | 先看 M3 的结果。[ui-design.md](ui-design.md) 4.4 已经说明 worktree 不是沙箱，倾向于如实说明 |
-| 3 | **M3 和 M8 跑几次真实测试**，用来补 R4 没做的稳定性检查 | M2 | M3 每个组合 2 次，M8 每个组合 3 次；每次运行仍然单独批准 |
+| 3 | **M3 和 M8 跑几次真实测试**，用来补 R4 没做的稳定性检查 | M2 | M3 每个组合 2 次；M8 里 Claude 和 Codex 的组合各 3 次，dsh 和 Antigravity 的组合各 2 次；每次运行仍然单独批准 |
 | 4 | **v0.1 支持哪些登录方式，产品是否免费、开源** | M8 之前（不影响开发） | 尽早向 Anthropic 书面确认 [接入检查](work/m1-collab/results/CLI-FINDINGS.md) 2.1 的两个问题，这需要你来发。开发时 API key 和现有登录都支持 |
 | 5 | **v0.1 是否支持 Linux** | M5 之前 | v0.1 不支持，放到 v0.2 或以后；进程检查要单独实现和测试 |
-| 6 | **v0.1 最低支持的 Node 版本** | M5 之前 | 沿用 M0 的做法：用 Node 26 开发，CI 同时测 Node 24 |
+| 6 | **v0.1 最低支持的 Node 版本** | v0.1 发布前（和 [release-plan.md](release-plan.md) 4.2.1 一致） | 在那之前沿用 M0 的做法：用 Node 26 开发，CI 同时测 Node 24，不承诺支持 Node 24 |
 | 7 | 产品的新名字和标语 | v1.0 之前 | 不影响开发 |
 
 ---
@@ -77,5 +79,5 @@
 ## 5. 下一步
 
 1. 你看这份草案，决定第 4 节的第 1、3 项。
-2. 写 M3 的测试计划（像 [真实测试计划](work/m1-collab/REAL-TEST-PLAN.md) 一样，先定通过标准再写代码）。
+2. 写 M3 和 M4 的测试计划（像 [真实测试计划](work/m1-collab/REAL-TEST-PLAN.md) 一样，先定通过标准再写代码）。
 3. 采用后，把第 3 节合并进 [release-plan.md](release-plan.md)。M2–M8 的编号已经写进 [release-plan.md](release-plan.md) 和 [c3code-approach.md](c3code-approach.md) 的里程碑。
