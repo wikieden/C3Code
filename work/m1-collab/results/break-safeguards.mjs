@@ -63,6 +63,7 @@ const cases = [
   ["T1: the user decides each request", "t1", "codex: passes when the user approves", ["r0/t1.ts", "const decision = await options.decideApproval(next)", "const decision = { approve: true, note: null }"]],
   ["T2: stopping at the first waiting request", "t2", "claude lead: stops at the first waiting request", ["r0/t2.ts", "if (first !== undefined && stop.approvalId === null) {", "if (first !== undefined && stop.approvalId === \"never\") {"]],
   ["T2: the user decides each request", "t2", "codex lead: stops at the first waiting request", ["r0/t2.ts", "const decision = await options.decideApproval(next)", "const decision = { approve: true, note: null }"]],
+  ["T0-T2: a failure record never holds a typed credential", "record-end", "never a value it was told to hide", ["r0/shared.ts", ".reduce((out, h) => out.split(h).join(\"[REDACTED]\"), reason)", ".reduce((out) => out, reason)"]],
   ["user approval before work", "flow", "A1:", [D, "const task = team.approved?.plan.tasks.find((t) => t.taskId === command.taskId)", "const task = (team.pending ?? team.approved)?.plan.tasks.find((t) => t.taskId === command.taskId)"]],
   ["plan version check", "domain", "only approves the version", [D, "team.pending === null || team.pending.version !== command.version", "team.pending === null"]],
   ["agent limit in plans", "domain", "counts the reviewer", [D, "taskAgents.size + (reviewer ? 1 : 0) > MAX_AGENTS", "taskAgents.size > MAX_AGENTS"]],

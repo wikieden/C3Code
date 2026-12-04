@@ -37,7 +37,7 @@ import { LOGIN_FILE, LOGIN_HOME_MARKER, loginConfigToml } from "../agents/codexC
 import { CLI, cliVersion, NODE } from "./clis.ts"
 import { captureShellEnv } from "../src/shellEnv.ts"
 import { type RealProvider, runR0 } from "./r0.ts"
-import { blankedNames } from "./shared.ts"
+import { blankedNames, recordEnd } from "./shared.ts"
 
 const resultsDir = resolve(import.meta.dirname, "../../results/r0-runs")
 /** C3Code's own Codex login, apart from ~/.codex. Outside the project, so it can never be committed. */
@@ -45,17 +45,22 @@ const CODEX_LOGIN_HOME = join(homedir(), ".c3code-test", "codex-home")
 /** The user's own Codex folder, for `--codex-login existing`. */
 const USER_CODEX_HOME = join(homedir(), ".codex")
 
-const fail = (message: string): never => {
-  process.stderr.write(`R0 did not start: ${message}\n`)
-  process.exit(2)
-}
-
 const argv = process.argv.slice(2)
 const option = (name: string) => {
   const at = argv.indexOf(`--${name}`)
   return at === -1 ? undefined : argv[at + 1]
 }
 const stage = option("stage") ?? "r0"
+/** Checks everything that needs no terminal and starts nothing, then exits. */
+const checkOnly = argv.includes("--check-only")
+const runName = () => `${stage}-${option("provider") ?? "unknown"}`
+
+const fail = (message: string): never => {
+  process.stderr.write(`${stage.toUpperCase()} did not start: ${message}\n`)
+  const saved = checkOnly ? null : recordEnd(runName(), "did-not-start", message)
+  if (saved !== null) process.stderr.write(`Saved: ${saved}\n`)
+  process.exit(2)
+}
 // R2 has its own entry, which ends the process when it is done.
 if (stage === "r2") await import("./r2-main.ts")
 if (stage === "r3") await import("./r3-main.ts")
@@ -77,8 +82,8 @@ const cli = CLI[provider as RealProvider]
 if (model === undefined || !/^[A-Za-z0-9._:-]{2,80}$/.test(model)) fail("give the model id with --model")
 if (process.platform !== "darwin") fail("R0 checks processes on macOS only")
 if (process.version !== NODE) fail(`run it with Node ${NODE}, not ${process.version}`)
-if (!process.stdin.isTTY || !process.stdout.isTTY)
-  fail("run it in a terminal, so a credential can be typed without showing")
+if (!checkOnly && (!process.stdin.isTTY || !process.stdout.isTTY))
+  fail("run it in a terminal (not with Claude Code's ! prefix), so you can type yes and any credential")
 
 const checked = cliVersion(provider as RealProvider)
 if ("problem" in checked) fail(checked.problem)
@@ -130,6 +135,23 @@ const codexSubscription = provider === "codex" && auth === "subscription"
 const sharedHome = codexSubscription && codexLogin === "existing"
 const claudeShared = provider === "claude" && auth === "subscription" && claudeLogin === "existing"
 if (sharedHome && !existsSync(USER_CODEX_HOME)) fail(`${USER_CODEX_HOME} does not exist. Sign in to Codex first.`)
+if (checkOnly) {
+  // Reads the login shell's environment (as a run does), names only, and starts no CLI.
+  const shellEnv = await captureShellEnv()
+  process.stdout.write(
+    [
+      `Check only (${stage}, ${provider}): nothing was started.`,
+      `  Node: ${process.version} (ok)`,
+      `  CLI: ${version} (ok)`,
+      ...(sharedHome ? [`  Codex login folder: ${USER_CODEX_HOME} (exists)`] : []),
+      `  Shell environment: ${shellEnv.source}, ${Object.keys(shellEnv.env).length} variables`,
+      ...(t0 ? [`  Would blank (names only): ${blankedNames(shellEnv.env).join(", ")}`] : []),
+      "  Still needed: a terminal of its own, where you type yes.",
+      "",
+    ].join("\n"),
+  )
+  process.exit(0)
+}
 const loggedIn = codexSubscription && !sharedHome ? prepareCodexLogin() : true
 
 const lines = createInterface({ input: process.stdin, output: process.stdout })
@@ -248,7 +270,10 @@ try {
   )
   code = result.passed ? 0 : 1
 } catch (error) {
-  process.stderr.write(`R0 stopped with an error: ${error instanceof Error ? error.message : String(error)}\n`)
+  const message = error instanceof Error ? error.message : String(error)
+  process.stderr.write(`${stage.toUpperCase()} stopped with an error: ${message}\n`)
+  const saved = recordEnd(runName(), "error", message, [credential])
+  if (saved !== null) process.stderr.write(`Saved: ${saved}\n`)
 } finally {
   credential = null
   rmSync(workDir, { recursive: true, force: true })

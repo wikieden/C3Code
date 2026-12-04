@@ -15,7 +15,7 @@ import { captureShellEnv } from "../src/shellEnv.ts"
 import { CLI, cliVersion, NODE } from "./clis.ts"
 import type { RealProvider } from "./r0.ts"
 import { pairing } from "./r2.ts"
-import { blankedNames } from "./shared.ts"
+import { blankedNames, recordEnd } from "./shared.ts"
 import { COUNT_COMMAND, PUBLISH_COMMAND } from "./t1.ts"
 import { runT2, T2_TURN_LIMIT } from "./t2.ts"
 
@@ -23,15 +23,19 @@ const resultsDir = resolve(import.meta.dirname, "../../results/r0-runs")
 const USER_CODEX_HOME = join(homedir(), ".codex")
 const PROVIDERS: ReadonlyArray<RealProvider> = ["claude", "codex"]
 
-const fail = (message: string): never => {
-  process.stderr.write(`T2 did not start: ${message}\n`)
-  process.exit(2)
-}
-
 const argv = process.argv.slice(2)
 const option = (name: string) => {
   const at = argv.indexOf(`--${name}`)
   return at === -1 ? undefined : argv[at + 1]
+}
+/** Checks everything that needs no terminal and starts nothing, then exits. */
+const checkOnly = argv.includes("--check-only")
+
+const fail = (message: string): never => {
+  process.stderr.write(`T2 did not start: ${message}\n`)
+  const saved = checkOnly ? null : recordEnd(`t2-${option("lead") ?? "unknown"}`, "did-not-start", message)
+  if (saved !== null) process.stderr.write(`Saved: ${saved}\n`)
+  process.exit(2)
 }
 const lead = option("lead")
 if (lead !== "claude" && lead !== "codex") fail("use --lead claude or --lead codex")
@@ -43,7 +47,8 @@ const ignore = argv.flatMap((arg, i) =>
 )
 if (process.platform !== "darwin") fail("T2 checks processes on macOS only")
 if (process.version !== NODE) fail(`run it with Node ${NODE}, not ${process.version}`)
-if (!process.stdin.isTTY || !process.stdout.isTTY) fail("run it in a terminal, so you can answer each request")
+if (!checkOnly && (!process.stdin.isTTY || !process.stdout.isTTY))
+  fail("run it in a terminal (not with Claude Code's ! prefix), so you can answer each request")
 if (!existsSync(USER_CODEX_HOME)) fail(`${USER_CODEX_HOME} does not exist. Sign in to Codex first.`)
 const versions = Object.fromEntries(
   PROVIDERS.map((p) => {
@@ -70,6 +75,25 @@ const yesOrNo = async (prompt: string) => {
 }
 
 const sharedFolders = [...new Set(["/tmp", process.env.TMPDIR ?? tmpdir()].map((f) => realpathSync(f)))]
+
+if (checkOnly) {
+  // Reads the login shell's environment (as a run does), names only, and starts no CLI.
+  const shellEnv = await captureShellEnv()
+  process.stdout.write(
+    [
+      `Check only (t2, ${`lead ${lead}`}): nothing was started.`,
+      `  Node: ${process.version} (ok)`,
+      `  CLI: ${`claude ${versions.claude}, codex ${versions.codex}`} (ok)`,
+      ...(existsSync(USER_CODEX_HOME) ? [`  Codex login folder: ${USER_CODEX_HOME} (exists)`] : []),
+      `  Shell environment: ${shellEnv.source}, ${Object.keys(shellEnv.env).length} variables`,
+      `  Would blank (names only): ${blankedNames(shellEnv.env).join(", ")}`,
+      `  Folders compared before and after: ${sharedFolders.join(", ")}`,
+      "  Still needed: a terminal of its own, where you type yes and answer each request.",
+      "",
+    ].join("\n"),
+  )
+  process.exit(0)
+}
 
 process.stdout.write(
   [
@@ -161,7 +185,10 @@ try {
   process.stdout.write(`\nT2 ${result.passed ? "passed" : "did not pass"}. Report: ${reportPath}\n`)
   code = result.passed ? 0 : 1
 } catch (error) {
-  process.stderr.write(`T2 stopped with an error: ${error instanceof Error ? error.message : String(error)}\n`)
+  const message = error instanceof Error ? error.message : String(error)
+  process.stderr.write(`T2 stopped with an error: ${message}\n`)
+  const saved = recordEnd(`t2-${option("lead") ?? "unknown"}`, "error", message)
+  if (saved !== null) process.stderr.write(`Saved: ${saved}\n`)
 } finally {
   rmSync(workDir, { recursive: true, force: true })
 }
