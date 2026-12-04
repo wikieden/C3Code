@@ -1,0 +1,71 @@
+# Runs the M1–M3 prototype's checks on both tested Node versions.
+# macOS only: the prototype lists processes with macOS's `ps` (v0.1 is macOS only).
+# macOS minutes cost more, so this runs only when the prototype changes.
+name: M1 prototype
+
+on:
+  push:
+    branches: [main]
+    paths: ["work/m1-collab/**", ".github/workflows/m1-collab.yml"]
+  pull_request:
+    paths: ["work/m1-collab/**", ".github/workflows/m1-collab.yml"]
+  workflow_dispatch:
+
+# Read-only. No secrets or API keys are used, no model runs, and nothing is published.
+permissions:
+  contents: read
+
+concurrency:
+  group: m1-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  m1:
+    name: M1 prototype (macOS, Node ${{ matrix.node }})
+    runs-on: macos-15
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["26.13.1", "24.22.3"]
+    defaults:
+      run:
+        shell: bash
+        working-directory: work/m1-collab/project
+    env:
+      # scripts/versions.ts compares the Node version it runs on with this one.
+      M1_EXPECT_NODE: v${{ matrix.node }}
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # Only starts Corepack and the selector script. pnpm downloads the Node version under test.
+      - name: Set up Node to start pnpm
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24.22.3"
+          package-manager-cache: false
+
+      # package.json pins pnpm's exact version and checksum.
+      - name: Turn on the pinned pnpm
+        run: corepack enable pnpm
+
+      - name: Select the Node version to test
+        run: node ci/select-node.mjs ${{ matrix.node }}
+
+      # pnpm-workspace.yaml blocks install scripts and packages less than 24 hours old.
+      - name: Install from the lockfile
+        run: pnpm install --frozen-lockfile
+
+      # GitHub's macOS runners turn System Integrity Protection off. Users' Macs have it on,
+      # which hides system programs' environments from C3Code (test/processes.test.ts).
+      - name: Show System Integrity Protection status
+        run: csrutil status
+
+      # Tests use simulated agents and fake CLIs only. The Codex schema test is
+      # skipped: the schema folder is not in the repository.
+      - name: Run all checks
+        run: pnpm check
