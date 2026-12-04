@@ -129,7 +129,8 @@ export const layer = (options: SupervisorOptions) =>
         const branch = `c3code/${teamId}/${agentId}`
         const base = await git(repo, ["rev-parse", "HEAD"])
         if (base === null) return null
-        if (existsSync(path)) return (await git(path, ["rev-parse", "--is-inside-work-tree"])) === "true" ? { path, branch, base } : null
+        if (existsSync(path))
+          return (await git(path, ["rev-parse", "--is-inside-work-tree"])) === "true" ? { path, branch, base } : null
         mkdirSync(join(path, ".."), { recursive: true, mode: 0o700 })
         const added = await git(repo, ["worktree", "add", "-b", branch, path, base])
         return added === null ? null : { path, branch, base }
@@ -301,6 +302,7 @@ export const layer = (options: SupervisorOptions) =>
           answered.add(a.id)
           yield* crash("before-answer", own(team.agents, a.agentId)!)
           target.child.stdin?.write(target.adapter.answer(a.key, a.state === "approved", a.note))
+          yield* crash("after-answer", own(team.agents, a.agentId)!)
         }
       })
 
@@ -401,7 +403,9 @@ export const layer = (options: SupervisorOptions) =>
             const request = redact(signal.request, target.token)
             const saved = yield* system(teamId, { _tag: "RequestApproval", ...launch, key: signal.key, request })
             // Not allowed now (for example, outside a turn): it is declined at once and nothing runs.
-            if (saved === undefined) target.child.stdin?.write(target.adapter.answer(signal.key, false, null))
+            if (saved === undefined) return target.child.stdin?.write(target.adapter.answer(signal.key, false, null))
+            const agent = own((yield* Effect.orDie(store.load(teamId))).agents, agentId)
+            if (agent !== undefined) yield* crash("after-ask", agent)
             return
           }
           case "done":

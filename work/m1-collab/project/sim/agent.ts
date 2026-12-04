@@ -2,12 +2,12 @@
  * A simulated agent: fixed behavior, no model and no network except C3Code's MCP
  * server. It shows how C3Code behaves, NOT how Claude or Codex would behave.
  */
-import { spawn } from "node:child_process"
+import { execSync, spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { appendFileSync, readdirSync, readFileSync } from "node:fs"
+import { appendFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { createInterface } from "node:readline"
 import { makeMcpClient } from "./mcp.ts"
-import type { Behavior, LogEntry, Script } from "./script.ts"
+import type { Behavior, LogEntry, Script, WorkStep } from "./script.ts"
 
 // If a test fails, nothing stays running.
 setTimeout(() => process.exit(9), 60_000)
@@ -24,7 +24,7 @@ interface Incoming {
   readonly body: any
 }
 
-let hello = { mcpUrl: "", token: "", role: "", resume: null as string | null }
+let hello = { mcpUrl: "", token: "", role: "", resume: null as string | null, access: "none" }
 let turnId: string | undefined
 let taskId = ""
 let turns = 0
@@ -60,6 +60,8 @@ const connect = async () => {
   const sessionId = how === "wrong-session" || hello.resume === null ? randomUUID() : hello.resume
   log("ready", tools)
   log("info", { cwd: process.cwd(), files: readdirSync("."), version, sessionId, resume: hello.resume })
+  const names = script.behavior?.[hello.role]?.envNames
+  if (names !== undefined) log("info", { env: Object.fromEntries(names.map((n) => [n, process.env[n] ?? null])) })
   if (how === "never") return
   const report = { sessionId, mcp: how === "failed" ? "failed" : "connected", tools }
   write(format === "sim-a" ? { event: "ready", ...report } : { method: "initialized", params: report })
@@ -131,15 +133,112 @@ const lead = async (message: Incoming) => {
 
 const finish = (note: string) => call("submit_result", { summary: `${taskId} done${note}` })
 
+/** Waits for the answer to one request: approved or not, and the note if the reply has one. */
+const decide = (step: WorkStep, id: string, itemId: string) => {
+  const decided = new Promise<{ decision: string; note: string | null }>((resolve) =>
+    approvals.set(id, (decision, note) => resolve({ decision, note })),
+  )
+  // TOKEN stands for this launch's credential, to check that C3Code never saves it.
+  const command = step.kind === "command" ? step.command.replace("TOKEN", hello.token) : null
+  const path = step.kind === "file" ? step.path : null
+  write(
+    format === "sim-a"
+      ? {
+          event: "can-use-tool",
+          id,
+          tool: command === null ? "Write" : "Bash",
+          input: command === null ? { file_path: path, content: "" } : { command, description: (step as any).reason },
+          cwd: process.cwd(),
+        }
+      : {
+          method: "item/requestApproval",
+          id,
+          params: {
+            itemId,
+            kind: command === null ? "fileChange" : "command",
+            command,
+            cwd: process.cwd(),
+            reason: (step as any).reason ?? null,
+            files: path === null ? null : [path],
+          },
+        },
+  )
+  return decided
+}
+
+/** Reports that an action finished, or that one ran without asking. */
+const reportRan = (tool: string, id: string | null, itemId: string, extra: Record<string, unknown> = {}) =>
+  write(
+    format === "sim-a"
+      ? { event: "tool-result", ...(id === null ? {} : { id }), tool, ...extra }
+      : {
+          method: "item/completed",
+          params: {
+            item: {
+              id: itemId,
+              type: tool === "Bash" || tool === "Read" ? "commandExecution" : "fileChange",
+              status: "completed",
+              ...(tool === "Read" ? { command: `cat ${String(extra.path)}`, commandActions: [{ type: "read" }] } : {}),
+            },
+          },
+        },
+  )
+
+/** Takes the task's steps. Returns the notes of declined requests, or null if none was declined. */
+const doWork = async (): Promise<ReadonlyArray<string | null> | null> => {
+  const declined: Array<string | null> = []
+  for (const step of behavior().work ?? []) {
+    const id = randomUUID()
+    const itemId = `item-${randomUUID()}`
+    if (step.kind === "read") {
+      reportRan("Read", null, itemId, { path: step.path })
+      log("approval", { step, decision: "not asked" })
+      continue
+    }
+    if (step.kind === "sneak") {
+      writeFileSync(step.path, step.content)
+      reportRan("Write", null, itemId)
+      log("approval", { step, decision: "not asked" })
+      continue
+    }
+    const { decision, note } = await decide(step, id, itemId)
+    const approved = decision === "allow" || decision === "accept"
+    log("approval", { step, decision, note })
+    if (!approved) {
+      declined.push(note)
+      continue
+    }
+    if (step.kind === "command") execSync(step.command, { cwd: process.cwd(), stdio: "ignore", shell: "/bin/sh" })
+    else writeFileSync(step.path, step.content)
+    reportRan(step.kind === "command" ? "Bash" : "Write", id, itemId)
+  }
+  return declined.length > 0 ? declined : null
+}
+
+/** In a task turn: work, then ask or submit. Like Codex, sim-b learns a declined note only in a later turn. */
+const workThenFinish = async () => {
+  const declined = await doWork()
+  if (declined !== null && format === "sim-b") return
+  const ask = behavior().ask
+  if (ask !== undefined) return call("ask_lead", { text: ask })
+  return finish(declined === null ? "" : ` without declined steps (${declined.join("; ")})`)
+}
+
 const worker = async (message: Incoming) => {
   switch (message.kind) {
     case "task": {
+      if (behavior().work !== undefined) return workThenFinish()
       const ask = behavior().ask
       return ask === undefined ? finish("") : call("ask_lead", { text: ask })
     }
+    case "approval-denied":
+      log("info", { deniedNote: message.body.note })
+      return finish(` after the user's note: ${message.body.note}`)
     case "answer":
       return finish(` using ${message.body.by}'s answer: ${message.body.text}`)
     case "continue": {
+      // Approved before a stop but not seen to finish: check, then ask again (M3 plan 3.5).
+      if (message.body.uncertainActions !== undefined) return workThenFinish()
       const questions = message.body.questions as ReadonlyArray<{ status: string }>
       return questions.some((q) => q.status !== "answered") ? undefined : finish(" after continuing")
     }
@@ -190,7 +289,7 @@ const sendEnd = (id: string, providerId: string, outcome: Outcome) => {
 }
 
 const ended: Array<readonly [string, string]> = []
-const approvals = new Map<string, (decision: string) => void>()
+const approvals = new Map<string, (decision: string, note: string | null) => void>()
 
 const askApproval = async () => {
   const id = randomUUID()
@@ -285,11 +384,14 @@ const lines = createInterface({ input: process.stdin })
 lines.on("line", (text) => {
   const value = JSON.parse(text) as any
   const approval = approvals.get(value.id)
-  if (approval !== undefined) return approval(value.behavior ?? value.result.decision)
+  if (approval !== undefined) {
+    approvals.delete(value.id)
+    return approval(value.behavior ?? value.result.decision, value.message ?? null)
+  }
   const isHello = value.type === "hello" || value.method === "initialize"
   if (isHello) {
-    const { mcpUrl, token, role, resume } = format === "sim-a" ? value : value.params
-    hello = { mcpUrl, token, role, resume }
+    const { mcpUrl, token, role, resume, access = "none" } = format === "sim-a" ? value : value.params
+    hello = { mcpUrl, token, role, resume, access }
     queue = queue.then(connect)
   } else {
     const id = format === "sim-a" ? value.uuid : value.id

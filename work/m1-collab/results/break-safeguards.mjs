@@ -10,14 +10,42 @@ import { join, resolve } from "node:path"
 
 const project = resolve(process.argv[2])
 const copy = mkdtempSync(join(tmpdir(), "m1-break-"))
-for (const name of ["src", "sim", "test", "package.json", "tsconfig.json", "tsconfig.base.json", "vitest.config.ts"]) {
+for (const name of ["src", "sim", "test", "agents", "package.json", "tsconfig.json", "tsconfig.base.json", "vitest.config.ts"]) {
   cpSync(join(project, name), join(copy, name), { recursive: true })
 }
 symlinkSync(join(project, "node_modules"), join(copy, "node_modules"))
 
-const D = "src/domain.ts", S = "src/TeamStore.ts", H = "src/http.ts", V = "src/Supervisor.ts", P = "src/processes.ts", A = "src/adapters.ts", M = "src/main.ts"
+const D = "src/domain.ts", S = "src/TeamStore.ts", H = "src/http.ts", V = "src/Supervisor.ts", P = "src/processes.ts", A = "src/adapters.ts", M = "src/main.ts", R = "src/realAdapters.ts", G = "src/git.ts", K = "src/adapterKit.ts"
 // [what is removed, test file, part of the test name that must fail, [file, find, replace]...]
 const cases = [
+  // M3 (M3-TEST-PLAN.md section 4)
+  ["M3 F1: nothing runs before the user answers", "m3", "F1, F2", [V, "if (saved === undefined) return target.child.stdin?.write(target.adapter.answer(signal.key, false, null))", "target.child.stdin?.write(target.adapter.answer(signal.key, true, null))\n            if (saved === undefined) return"]],
+  ["M3 F1: only the user decides", "m3-domain", "lets only the user decide", [D, "  if (isAgentCommand(command)) return reject(\"only an agent can send this command\")\n  return actor._tag === \"User\" ? decideUser(team, command) : decideSystem(team, command)", "  if (isAgentCommand(command)) return reject(\"only an agent can send this command\")\n  return command._tag === \"DecideApproval\" ? decideUser(team, command) : actor._tag === \"User\" ? decideUser(team, command) : decideSystem(team, command)"]],
+  ["M3 F2: each request is answered once", "m3", "F1, F2", [D, "if (approval.state !== \"pending\") return reject(\"this request is not waiting for an answer\")", ""]],
+  ["M3 F2: the same request is saved once", "m3-domain", "saves a repeated request once", [D, "if (repeat !== undefined) return accept([], { approvalId: repeat.id })", ""]],
+  ["M3 F2: an action counts only if approved", "m3-domain", "counts an action as done", [D, "if (approval?.state !== \"approved\") return reject(\"this action was not approved\")", "if (approval === undefined) return reject(\"this action was not approved\")"]],
+  ["M3 F2: asking only inside a turn", "m3-domain", "outside a turn", [D, "      // Outside a turn C3Code started, nothing may be asked for.\n      if (agent.turn === null) return reject(\"C3Code has not started a turn for this agent\")\n", ""]],
+  ["M3 F3: the note in a Claude-style reply", "m3", "F3: a declined", [A, "message: note ?? DECLINED", "message: DECLINED"]],
+  ["M3 F3: the note as a later message for Codex-style agents", "m3", "F3: a declined", [D, "if (!command.approve && command.note !== null && !DENY_NOTE_IN_REPLY[agent.provider]) {", "if (command.approve && !DENY_NOTE_IN_REPLY[agent.provider]) {"]],
+  ["M3 F4: answers go to the launch that asked", "m3", "keeps each request and answer", [V, "          const target = running.get(a.launchId)\n          if (target === undefined) continue\n          answered.add(a.id)", "          const target = [...running.values()][0]\n          if (target === undefined) continue\n          answered.add(a.id)"]],
+  ["M3 F4: the note goes to the agent that asked", "m3", "keeps each request and answer", [D, "draft.message(agent.id, \"approval-denied\"", "draft.message(\"lead\", \"approval-denied\""]],
+  ["M3 F5: voiding waiting requests when a launch ends", "m3", "voids waiting requests on stop", [D, "if (a.state === \"pending\") this.add({ _tag: \"ApprovalSettled\", approvalId: a.id, state: \"voided\" })", ""]],
+  ["M3 F5: refusing answers after a stop", "m3", "voids waiting requests on stop", [D, "if (team.status !== \"active\") return reject(\"the team is not active\")\n      const approval", "const approval"], [D, "      if (!isCurrentAgent(team, approval.agentId, approval.launchId)) {\n        return reject(\"the agent that asked is no longer running\")\n      }\n", ""], [D, "if (approval.state !== \"pending\") return reject(\"this request is not waiting for an answer\")", "if (approval.state === \"approved\") return reject(\"this request is not waiting for an answer\")"]],
+  ["M3 F5: marking unfinished approved actions uncertain", "m3", "uncertain", [D, "if (a.state === \"approved\") this.add({ _tag: \"ApprovalSettled\", approvalId: a.id, state: \"uncertain\" })", ""]],
+  ["M3 F5: telling the agent about uncertain actions", "m3", "uncertain", [D, "uncertainActions: uncertain.map((a) => a.request),", "uncertainActions: [],"]],
+  ["M3 F6: a write without asking stops the team (sim-a)", "m3", "F6: writing without asking", [A, "return WORKER_WRITE_TOOLS.includes(tool) ? forbidden : unknown", "return []"]],
+  ["M3 F6: a write without asking stops the team (sim-b)", "m3", "F6: writing without asking", [A, "              { type: \"unapproved\", tool: \"command\", detail: typeof item.command === \"string\" ? item.command : null },\n            ]\n          }\n          return forbidden", "              { type: \"unapproved\", tool: \"command\", detail: typeof item.command === \"string\" ? item.command : null },\n            ]\n          }\n          return []"]],
+  ["M3 F6: a declined change that ran stops the team (Codex)", "m3-adapters", "declined or never-asked", [R, "if (key !== undefined) return allowed.has(key) ? [{ type: \"done\", key }] : forbidden", "if (key !== undefined) return [{ type: \"done\", key }]"]],
+  ["M3 F6: a write Claude did not ask about stops the team", "m3-adapters", "records reads that were not asked", [R, "        // Claude Code ran a command or changed a file without asking.\n        return forbidden", "        continue"]],
+  ["M3 F6: removing the credential from requests", "m3", "removes the agent's credential", [V, "const request = redact(signal.request, target.token)", "const request = signal.request"]],
+  ["M3 F6: no automatic reviewer (Codex)", "m3-adapters", "refuses a write grant", [R, "    if (isAutoReview(method)) return forbidden\n    // Hooks", "    // Hooks"], [R, "    if (isAutoReview(method)) return forbidden\n    // Remote control", "    // Remote control"]],
+  ["M3 F6: no folder-wide write grant (Codex)", "m3-adapters", "refuses a write grant", [R, "if (params.grantRoot !== undefined && params.grantRoot !== null) {", "if (params.grantRoot === \"never\") {"]],
+  ["M3 F7: listing files outside the scope", "m3", "F7", [G, "return changed.filter((file) => !entries.some(", "return changed.filter((file) => file === \"\" && !entries.some("]],
+  ["M3 F7: counting new files", "m3", "F1, F2", [G, "[...lines(tracked), ...lines(untracked)]", "[...lines(tracked)]"]],
+  ["M3 F7: workers work in their own worktree", "m3", "F7", [V, "const worktree = access === \"worker-tools\" && options.repo !== undefined", "const worktree = false"]],
+  ["M3 F8: removing variables per provider", "m3", "F8", [V, "if (value === null) delete env[name]", "if (value === null) continue"]],
+  ["M3 F9: Claude's tool list with file tools on", "m3-adapters", "F9", [R, "        if (!ok) return fault(\"wrong-tools\")\n", ""]],
+  ["M3: M1 mode stays the default", "m3", "M1 mode is unchanged", [V, "const access: Access = options.access === \"worker-tools\" && agent.role === \"worker\" ? \"worker-tools\" : \"none\"", "const access: Access = agent.role === \"worker\" ? \"worker-tools\" : \"none\""]],
   ["user approval before work", "flow", "A1:", [D, "const task = team.approved?.plan.tasks.find((t) => t.taskId === command.taskId)", "const task = (team.pending ?? team.approved)?.plan.tasks.find((t) => t.taskId === command.taskId)"]],
   ["plan version check", "domain", "only approves the version", [D, "team.pending === null || team.pending.version !== command.version", "team.pending === null"]],
   ["agent limit in plans", "domain", "counts the reviewer", [D, "taskAgents.size + (reviewer ? 1 : 0) > MAX_AGENTS", "taskAgents.size > MAX_AGENTS"]],
@@ -51,8 +79,8 @@ const cases = [
   ["E1: sending nothing while waiting for the user", "additions", "stay queued until the user continues it", [D, "if (agent.paused !== null) return reject(\"this agent is waiting for the user\")", ""], [V, "if (agent.ready && agent.paused === null) {", "if (agent.ready) {"]],
   ["E1: a refused turn's messages were not delivered", "additions", "are marked unsent if the provider refused", [D, "draft.add({ _tag: \"MessagesHeld\", messageIds: ids, delivery: \"unsent\" })", "draft.add({ _tag: \"MessagesHeld\", messageIds: ids.slice(0, 0), delivery: \"unsent\" })"]],
   ["E1: telling failed turns from successful ones", "adapters", "waits for the reply when the start and end", [A, "    failed: \"failed\",\n    interrupted: \"interrupted\",\n  }\n\n  const turnEvent", "    failed: \"completed\",\n    interrupted: \"interrupted\",\n  }\n\n  const turnEvent"]],
-  ["E2: acting only in a turn C3Code started (HTTP)", "access", "outside a turn, an agent can list its tools", [D, "if (agent.turn === null) return reject(\"C3Code has not started a turn for this agent\")", ""]],
-  ["E2: acting only in a turn C3Code started (real agent)", "additions", "its actions never change anything", [D, "if (agent.turn === null) return reject(\"C3Code has not started a turn for this agent\")", ""]],
+  ["E2: acting only in a turn C3Code started (HTTP)", "access", "outside a turn, an agent can list its tools", [D, "if (agent.turn === null) return reject(\"C3Code has not started a turn for this agent\")\n    return decideAgent(", "return decideAgent("]],
+  ["E2: acting only in a turn C3Code started (real agent)", "additions", "its actions never change anything", [D, "if (agent.turn === null) return reject(\"C3Code has not started a turn for this agent\")\n    return decideAgent(", "return decideAgent("]],
   ["E2: noticing unexpected turns (sim-a)", "additions", "a turn C3Code did not start (sim-a)", [A, "if (current === null || answers.length !== 1 || answers[0] !== current) return fault(\"unexpected-turn\")", "if (current === null || answers.length !== 1 || answers[0] !== current) return []"]],
   ["E2: noticing unexpected turns (sim-b)", "additions", "a turn C3Code did not start (sim-b)", [A, "if (current === null || current.providerTurnId !== turn.id) return fault(\"unexpected-turn\")", "if (current === null || current.providerTurnId !== turn.id) return []"]],
   ["E3: matching results to the current turn", "adapters", "treats a result for", [A, " || answers[0] !== current) return fault", ") return fault"]],
@@ -69,8 +97,8 @@ const cases = [
   ["E4: not stopping an agent that became ready", "additions", "ready in time is not stopped later", [V, "if (agent?.process !== \"running\" || agent.ready) return", "if (agent?.process !== \"running\") return"], [D, "if (command.reason === \"not-ready-in-time\" && agent.ready) return reject(\"this agent became ready in time\")", ""]],
   ["E5: supporting the newer MCP version", "additions", "complete the workflow", [H, "protocols: [McpProtocol.v2025_06_18, McpProtocol.v2026_07_28],", "protocols: [McpProtocol.v2025_06_18],"]],
   ["E5: refusing other MCP versions", "access", "insists on an unsupported version", [H, "protocols: [McpProtocol.v2025_06_18, McpProtocol.v2026_07_28],", "protocols: [McpProtocol.v2025_06_18, McpProtocol.v2026_07_28, McpProtocol.v2025_11_25, McpProtocol.v2025_03_26],"]],
-  ["E6: stopping on unknown messages", "additions", "stops the team after an unknown message", [A, "const unknown = fault(\"unknown-message\")", "const unknown: ReadonlyArray<AgentSignal> = []"]],
-  ["E6: denying approvals", "additions", "denies every approval", [A, "behavior: \"deny\"", "behavior: \"allow\""], [A, "decision: \"decline\"", "decision: \"accept\""]],
+  ["E6: stopping on unknown messages", "additions", "stops the team after an unknown message", [K, "export const unknown = fault(\"unknown-message\")", "export const unknown: ReadonlyArray<AgentSignal> = []"]],
+  ["E6: denying approvals", "additions", "denies every approval", [A, "reply: line({ type: \"permission\", id: value.id, behavior: \"deny\" })", "reply: line({ type: \"permission\", id: value.id, behavior: \"allow\" })"], [A, "decision: \"decline\"", "decision: \"accept\""]],
   ["E6: saving each denial", "additions", "denies every approval", [V, "yield* system(teamId, { _tag: \"RecordDenial\", ...launch })", ""]],
   ["E6: not logging agent messages", "additions", "without saving any of it", [V, "const signals = adapter.decode(text)", "console.log(text)\n          const signals = adapter.decode(text)"]],
   ["E7: closing input when stopping", "additions", "closes input first", [V, "running.get(launch.launchId)?.child.stdin?.end()", ""]],
@@ -78,12 +106,12 @@ const cases = [
   ["E7: refusing actions during a stop", "additions", "queued messages are never sent", [D, "return team.status === \"active\" && agent?.process === \"running\"", "return agent?.process === \"running\""]],
   ["E7: finding the agent after its launcher exits", "additions", "after its launcher has exited", [V, "const check = yield* Effect.promise(() => checkLaunch(item.launch))", "const check = (yield* Effect.promise(() => checkLaunch(item.launch))) && \"exited\""]],
   ["E7: a separate folder for each agent", "additions", "its own empty folder", [V, "          cwd,\n", ""]],
-  ["E7: folders only this user can open", "additions", "its own empty folder", [V, "mode: 0o700", "mode: 0o755"], [M, "process.umask(0o077)", "process.umask(0o022)"]],
+  ["E7: folders only this user can open", "additions", "its own empty folder", [V, "} else mkdirSync(cwd, { recursive: true, mode: 0o700 })", "} else mkdirSync(cwd, { recursive: true, mode: 0o755 })"], [M, "process.umask(0o077)", "process.umask(0o022)"]],
   ["E8: refusing messages that contain the token", "access", "no message can contain the agent's own token", [H, "if (JSON.stringify([requestId, command]).includes(agent.token)) {", "if (agent.token === \"\") {"]],
   ["E8: keeping tokens out of environments", "additions", "are not in command lines", [V, "[MARKER]: launchId }", "[MARKER]: launchId, C3_TOKEN: token }"]],
   ["E8: keeping tokens out of command lines", "additions", "are not in command lines", [V, "[...provider.args]", "[...provider.args, token]"]],
   ["E8: keeping the user token out of the output", "additions", "are not in command lines", [M, "m1 server starting on", "m1 server ${userToken} starting on"]],
-  ["E8: keeping tokens out of work folders", "additions", "are not in command lines", [V, "import { mkdirSync } from \"node:fs\"", "import { mkdirSync, writeFileSync } from \"node:fs\""], [V, "mkdirSync(cwd, { recursive: true, mode: 0o700 })", "mkdirSync(cwd, { recursive: true, mode: 0o700 })\n        writeFileSync(join(cwd, \"saved\"), token)"]],
+  ["E8: keeping tokens out of work folders", "additions", "are not in command lines", [V, "import { existsSync, mkdirSync } from \"node:fs\"", "import { existsSync, mkdirSync, writeFileSync } from \"node:fs\""], [V, "mkdirSync(cwd, { recursive: true, mode: 0o700 })", "mkdirSync(cwd, { recursive: true, mode: 0o700 })\n        writeFileSync(join(cwd, \"saved\"), token)"]],
 ]
 
 const run = (file, name) => {

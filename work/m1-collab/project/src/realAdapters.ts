@@ -122,6 +122,8 @@ const usesOtherTools = (message: Json, own: ReadonlyArray<string>) =>
         !(typeof block.name === "string" && (block.name.startsWith(MCP_PREFIX) || own.includes(block.name)))),
   )
 
+const deny = (id: string) => line({ kind: "permission", id, behavior: "deny" })
+
 export const claude = ({ access }: AdapterOptions = { access: "none" }): Adapter => {
   const own = access === "worker-tools" ? WORKER_TOOLS : []
   let current: string | null = null
@@ -245,8 +247,6 @@ export const claude = ({ access }: AdapterOptions = { access: "none" }): Adapter
     return unknown
   }
 
-  const deny = (id: string) => line({ kind: "permission", id, behavior: "deny" })
-
   /** Claude asks whether it may use a tool. */
   const canUseTool = (value: Json): ReadonlyArray<AgentSignal> => {
     const { id, toolName, input, toolUseID } = value
@@ -259,13 +259,14 @@ export const claude = ({ access }: AdapterOptions = { access: "none" }): Adapter
     if (!WORKER_TOOLS.includes(toolName)) return [{ type: "approval", reply: deny(id) }, ...forbidden]
     if (current === null) return [{ type: "approval", reply: deny(id) }, ...unexpectedTurn]
     asked.set(id, toolUseID)
+    const files = [input.file_path, input.path, value.blockedPath].filter((f) => typeof f === "string")
     const request = approvalRequest({
       kind: kindOfTool(toolName),
       tool: toolName,
       command: input.command,
       cwd: value.cwd,
       reason: input.description ?? value.decisionReason,
-      files: [input.file_path, input.path, value.blockedPath].filter((f) => typeof f === "string"),
+      files: files.length > 0 ? files : null,
     })
     return [{ type: "ask", key: id, request }]
   }
@@ -282,7 +283,8 @@ export const claude = ({ access }: AdapterOptions = { access: "none" }): Adapter
         ? line({ kind: "permission", id: key, behavior: "allow" })
         : line({ kind: "permission", id: key, behavior: "deny", message: note ?? DECLINED })
     },
-    cancel: (key) => line({ kind: "permission", id: key, behavior: "deny", message: "The team was stopped.", interrupt: true }),
+    cancel: (key) =>
+      line({ kind: "permission", id: key, behavior: "deny", message: "The team was stopped.", interrupt: true }),
     decode: (text) => {
       const value = parse(text)
       switch (value?.kind) {
@@ -303,7 +305,7 @@ export const claude = ({ access }: AdapterOptions = { access: "none" }): Adapter
 
 const DENIED = "C3Code does not allow this."
 
-/** How to refuse each request Codex 0.173.0 can send (`ServerRequest.json`, same as 0.172.0). */
+/** How to refuse each request Codex 0.174.0 can send (`ServerRequest.json`, same as 0.172.0 and 0.173.0). */
 export const CODEX_DENIALS: Readonly<Record<string, Json>> = {
   "item/commandExecution/requestApproval": { decision: "decline" },
   "item/fileChange/requestApproval": { decision: "decline" },
@@ -408,6 +410,10 @@ const isAutoReview = (method: string) => method.includes("autoApprovalReview")
 /** One turn has a start, its items and an end. More than this before the reply is not one turn. */
 const EARLY_LIMIT = 500
 
+/** A Codex request id as C3Code's key, and back. Codex uses numbers or strings. */
+const keyOf = (id: unknown) => (typeof id === "number" ? `n:${id}` : `s:${String(id)}`)
+const idOf = (key: string): string | number => (key.startsWith("n:") ? Number(key.slice(2)) : key.slice(2))
+
 export const codex = ({ access }: AdapterOptions = { access: "none" }): Adapter => {
   const tools = access === "worker-tools"
   /** Requests by JSON-RPC id (as text): the item each is about, and those the user approved. */
@@ -415,9 +421,6 @@ export const codex = ({ access }: AdapterOptions = { access: "none" }): Adapter 
   const allowed = new Set<string>()
   /** Files each file-change item touches, from its `item/started`. */
   const changes = new Map<string, ReadonlyArray<string>>()
-
-  const keyOf = (id: unknown) => (typeof id === "number" ? `n:${id}` : `s:${String(id)}`)
-  const idOf = (key: string): string | number => (key.startsWith("n:") ? Number(key.slice(2)) : key.slice(2))
 
   /** Checks one item of a turn. */
   const item = (method: string, params: Json): ReadonlyArray<AgentSignal> => {
@@ -427,7 +430,10 @@ export const codex = ({ access }: AdapterOptions = { access: "none" }): Adapter 
       if (typeof it.id !== "string") return unknown
       if (method === "item/started") {
         if (it.type === "fileChange" && Array.isArray(it.changes)) {
-          changes.set(it.id, it.changes.flatMap((c) => (isObject(c) && typeof c.path === "string" ? [c.path] : [])))
+          changes.set(
+            it.id,
+            it.changes.flatMap((c) => (isObject(c) && typeof c.path === "string" ? [c.path] : [])),
+          )
         }
         return []
       }
@@ -462,14 +468,14 @@ export const codex = ({ access }: AdapterOptions = { access: "none" }): Adapter 
     if (current === null) return [...refuse(id, method), ...unexpectedTurn]
     asked.set(key, params.itemId)
     const command = method === "item/commandExecution/requestApproval"
-    const request = approvalRequest({
+    const shown = approvalRequest({
       kind: command ? "command" : "file-change",
       command: params.command,
       cwd: params.cwd,
       reason: params.reason,
       files: command ? null : (changes.get(params.itemId) ?? null),
     })
-    return [{ type: "ask", key, request }]
+    return [{ type: "ask", key, request: shown }]
   }
 
   let current: { readonly turnId: string; providerTurnId: string | null } | null = null

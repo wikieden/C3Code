@@ -723,7 +723,11 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>): Decisi
       const agent = own(team.agents, approval.agentId)!
       draft.add({ _tag: "ApprovalDecided", approvalId: approval.id, approve: command.approve, note: command.note })
       if (!command.approve && command.note !== null && !DENY_NOTE_IN_REPLY[agent.provider]) {
-        draft.message(agent.id, "approval-denied", { approvalId: approval.id, request: approval.request, note: command.note })
+        draft.message(agent.id, "approval-denied", {
+          approvalId: approval.id,
+          request: approval.request,
+          note: command.note,
+        })
       }
       return accept(draft.events, { approvalId: approval.id, approve: command.approve })
     }
@@ -778,7 +782,8 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
   if (command._tag === "RecordWorktree") {
     const existing = own(team.worktrees, agent.id)
     const { path, branch, base } = command
-    if (existing !== undefined) return same(existing, { path, branch, base }) ? accept([]) : reject("a different worktree")
+    if (existing !== undefined)
+      return same(existing, { path, branch, base }) ? accept([]) : reject("a different worktree")
     return accept(draft.add({ _tag: "WorktreeCreated", agentId: agent.id, path, branch, base }).events)
   }
   if (command._tag === "BeginLaunch") {
@@ -846,7 +851,9 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
     case "RecordUnapproved": {
       if (!isCurrentAgent(team, agent.id, command.launchId)) return reject("this agent is not active")
       const { tool, detail } = command
-      return accept(draft.add({ _tag: "ActionUnapproved", agentId: agent.id, launchId: command.launchId, tool, detail }).events)
+      return accept(
+        draft.add({ _tag: "ActionUnapproved", agentId: agent.id, launchId: command.launchId, tool, detail }).events,
+      )
     }
     case "RecordFault":
       if (team.status !== "active") return reject("the team is already stopping")

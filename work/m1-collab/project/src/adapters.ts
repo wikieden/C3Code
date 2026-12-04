@@ -49,7 +49,7 @@ const simA = ({ access }: AdapterOptions): Adapter => {
   }
   return {
     // Only these fields: a simulated agent never gets an API key.
-    hello: ({ mcpUrl, token, role, resume, access }) => line({ type: "hello", mcpUrl, token, role, resume, access }),
+    hello: ({ mcpUrl, token, role, resume }) => line({ type: "hello", mcpUrl, token, role, resume, access }),
     turn: (turnId, input) => {
       current = turnId
       return line({ type: "turn", uuid: turnId, input })
@@ -181,7 +181,7 @@ const simB = ({ access }: AdapterOptions): Adapter => {
   }
 
   return {
-    hello: ({ mcpUrl, token, role, resume, access }) =>
+    hello: ({ mcpUrl, token, role, resume }) =>
       line({ method: "initialize", params: { mcpUrl, token, role, resume, access } }),
     answer: (key, approve) => {
       if (approve) allowed.add(key)
@@ -235,7 +235,9 @@ const simB = ({ access }: AdapterOptions): Adapter => {
           if (key !== undefined) return allowed.has(key) ? [{ type: "done", key }] : forbidden
           // A command its sandbox allows without asking, which only reads.
           if (item.type === "commandExecution" && onlyReads(item.commandActions)) {
-            return [{ type: "unapproved", tool: "command", detail: typeof item.command === "string" ? item.command : null }]
+            return [
+              { type: "unapproved", tool: "command", detail: typeof item.command === "string" ? item.command : null },
+            ]
           }
           return forbidden
         }
