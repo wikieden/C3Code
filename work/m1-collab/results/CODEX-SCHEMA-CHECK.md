@@ -80,3 +80,16 @@ env -i HOME="$T/home" CODEX_HOME="$T/home/codex-home" PATH=/usr/bin:/bin TMPDIR=
 - 其他改动在 C3Code 不发的请求里：`account/login` 的网关参数、`fs/getMetadata` 的文件大小、hook 的 `onFailure`。实验接口另外改了 `turn/start`、`turn/steer` 和 guardian 审批的参数，R1 实现对话前要再核对。
 
 结论：R0 的版本检查改为 0.173.0。**Codex 会自己更新**，每次真实运行前都要先看版本，变了就按这一节的方法重新核对。
+
+## 8. Codex 0.174.0（2026-12-04 补充，M3 开始前）
+
+本机的 Codex 已经自己更新到 0.174.0（程序 SHA-256 记录在 `codex-schema-0.174.0/codex-binary.sha256`）。用第 6 节的方法重新生成了普通接口和实验接口两份文件，放在 [codex-schema-0.174.0](codex-schema-0.174.0)（不进 git）。临时 `CODEX_HOME` 里没有写入文件；Codex 提示不能在临时文件夹里创建辅助程序，不影响生成。**没有启动 app-server 或 agent，没有登录，也没有使用模型。**
+
+0.173.0 的程序已经不在本机。第 7 节记录了 0.173.0 的 `ServerRequest.json` 和 `ServerNotification.json` 和 0.172.0 完全相同，所以这次和本机仍有的 0.172.0 比较（同样的方法重新生成）：
+
+- **请求的种类没有变**：仍是第 3 节的 10 种，审批请求的参数和回答都没有变。拒绝方式和 M3 计划第 2.2 节的审批做法都不用改。
+- **通知的种类没有变**（87 种），只多了可选字段：`agentMessage` 的审核结果多了 `promptWellbeingResults`（新类型 `PromptWellbeingResult`）；`mcpServer/startupStatus/updated` 多了 `durationMs`；`imageGeneration` 项多了 `imageMetadata`。C3Code 不读这些字段；**解码时多出的字段要允许**，M3 写代码时用模拟消息确认。
+- 动态工具调用（`item/tool/call`）多了 `supportedResultFormat`。C3Code 不设置动态工具，出现时仍停止团队。
+- 其他改动在 C3Code 不发的请求和返回里（`config/read`、`thread/*` 的返回、`fs/getMetadata`、hooks 等），和第 7 节一样包括 `StartupGatewayOAuthChangedNotification`。
+
+结论：**M3 使用 Codex 0.174.0**（你在 2026-12-04 同意）。R0 的版本检查和测试里的接口文件路径（`r0/clis.ts`、`test/r0.test.ts`、`src/realAdapters.ts` 的注释）在 M3 写代码时改为 0.174.0。
