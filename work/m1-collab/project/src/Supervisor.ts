@@ -63,6 +63,11 @@ export interface SupervisorOptions {
    * with each request sent to the user. Defaults to "none", which is M1: no tools.
    */
   readonly access?: Access | undefined
+  /**
+   * T0 only: the roles that get `access`. Defaults to workers. T0 gives a lead tools so
+   * the CLIs' tool settings can be checked without a turn (a worker needs a lead's turn).
+   */
+  readonly accessRoles?: ReadonlyArray<Agent["role"]> | undefined
   /** M3: the git repository each worker gets a worktree of. Without it, workers get empty folders. */
   readonly repo?: string | undefined
   /**
@@ -177,7 +182,10 @@ export const layer = (options: SupervisorOptions) =>
           return
         }
         options.onLaunch?.({ teamId, agentId: agent.id, launchId, token })
-        const access: Access = options.access === "worker-tools" && agent.role === "worker" ? "worker-tools" : "none"
+        const access: Access =
+          options.access === "worker-tools" && (options.accessRoles ?? ["worker"]).includes(agent.role)
+            ? "worker-tools"
+            : "none"
         // Its own folder: a worktree for an M3 worker, otherwise an empty folder.
         const cwd = join(options.workRoot, teamId, agent.id)
         const worktree = access === "worker-tools" && options.repo !== undefined

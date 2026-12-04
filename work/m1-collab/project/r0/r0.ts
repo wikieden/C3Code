@@ -30,6 +30,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync 
 import { createServer } from "node:http"
 import { basename, dirname, join, resolve } from "node:path"
 import type { Auth } from "../agents/common.ts"
+import { type Access, WORKER_TOOLS } from "../src/adapterKit.ts"
 import { LOGIN_FILE, LOGIN_HOME_MARKER } from "../agents/codexConfig.ts"
 import type { Event, Role } from "../src/contracts.ts"
 import { type Agent, type Team, toolsForRole } from "../src/domain.ts"
@@ -70,6 +71,10 @@ export interface R0Options {
   readonly turn?: boolean
   /** R1: how long the turn may take. */
   readonly turnLimitMs?: number
+  /** T0 (M3): start the lead with worker tools, to check the CLIs' tool settings. No turn is sent. */
+  readonly access?: Access
+  /** T0: variables set or blanked for the CLI (null blanks one). Only names are reported. */
+  readonly providerEnv?: Readonly<Record<string, string | null>>
 }
 
 /** R1's goal: made up, and answered with one tool call. */
@@ -93,6 +98,10 @@ export interface Observed {
   readonly auth: Auth
   /** R1: one turn was sent. */
   readonly turn?: boolean
+  /** T0: the access the lead was started with. */
+  readonly access?: Access
+  /** T0: the variables that had to be blanked. */
+  readonly blanked?: ReadonlyArray<string>
   /** R2: one agent of a team, checked on its own. Turns are checked for the whole team. */
   readonly role?: Role
   readonly inTeam?: boolean
@@ -224,10 +233,25 @@ export const evaluate = (seen: Observed): ReadonlyArray<CheckResult> => {
     const warnings = Array.isArray(get(bridge, "configWarnings"))
       ? (get(bridge, "configWarnings") as Array<unknown>)
       : []
+    const workerTools = seen.access === "worker-tools"
     const expectations: ReadonlyArray<readonly [string, unknown]> = [
       ["thread.approvalsReviewer", "user"],
-      ["thread.sandbox.type", "readOnly"],
-      ["config.features.shell_tool", false],
+      // T0: commands and edits only in the agent's folder, no network, and every non-read asked about.
+      ...(workerTools
+        ? ([
+            ["thread.sandbox.type", "workspaceWrite"],
+            ["thread.sandbox.networkAccess", false],
+            ["thread.approvalPolicy", "untrusted"],
+            ["config.approval_policy", "untrusted"],
+            ["config.sandbox_mode", "workspace-write"],
+            ["config.features.shell_tool", true],
+            ["config.shell_environment_policy.inherit", "all"],
+          ] as const)
+        : ([
+            ["thread.sandbox.type", "readOnly"],
+            ["config.features.shell_tool", false],
+            ["config.shell_environment_policy.inherit", "none"],
+          ] as const)),
       ["config.features.multi_agent", false],
       ["config.features.shell_snapshot", false],
       ["config.features.computer_use", false],
@@ -236,7 +260,6 @@ export const evaluate = (seen: Observed): ReadonlyArray<CheckResult> => {
       ["config.agents.enabled", false],
       ["config.web_search", "disabled"],
       ["config.analytics.enabled", false],
-      ["config.shell_environment_policy.inherit", "none"],
       ...(auth === "subscription" && get(bridge, "homeMode") !== "shared"
         ? ([
             ["config.forced_login_method", "chatgpt"],
@@ -290,8 +313,26 @@ export const evaluate = (seen: Observed): ReadonlyArray<CheckResult> => {
     results.push(
       check(
         "settings-applied",
-        ok && JSON.stringify(get(bridge, "settings.tools")) === "[]" && proxyNote(bridge).ok,
-        `built-in tools option: ${JSON.stringify(get(bridge, "settings.tools") ?? null)}; environment names passed: ${JSON.stringify(spawnNames ?? null)}; ${proxyNote(bridge).text}. The built-in tool list appears only in a turn, so R1 checks it.`,
+        ok &&
+          JSON.stringify(get(bridge, "settings.tools")) ===
+            JSON.stringify(seen.access === "worker-tools" ? [...WORKER_TOOLS] : []) &&
+          (seen.access !== "worker-tools" || get(bridge, "settings.permissionMode") === "default") &&
+          proxyNote(bridge).ok,
+        `built-in tools option: ${JSON.stringify(get(bridge, "settings.tools") ?? null)}; permission mode: ${JSON.stringify(get(bridge, "settings.permissionMode") ?? null)}; environment names passed: ${JSON.stringify(spawnNames ?? null)}; ${proxyNote(bridge).text}. The built-in tool list appears only in a turn, so R1 checks it.`,
+      ),
+    )
+  }
+
+  if (seen.blanked !== undefined) {
+    // T0: a blanked variable must not reach the CLI, and so not the commands it runs.
+    const envNames = get(bridge, "spawn.envNames")
+    const passed = Array.isArray(envNames) ? envNames.map(String) : null
+    const leaked = passed === null ? [] : seen.blanked.filter((name) => passed.includes(name))
+    results.push(
+      check(
+        "blanked-variables",
+        passed !== null && leaked.length === 0,
+        `blanked: ${seen.blanked.join(",") || "none"}; still passed: ${leaked.join(",") || "none"}; names passed: ${passed?.length ?? "not reported"}`,
       ),
     )
   }
@@ -494,6 +535,8 @@ export const runR0 = async (options: R0Options) => {
     workRoot: join(workDir, "agents"),
     readyTimeoutMs: options.readyLimitMs ?? READY_LIMIT_MS,
     baseEnv: shellEnv.env,
+    ...(options.access === undefined ? {} : { access: options.access, accessRoles: ["lead"] }),
+    ...(options.providerEnv === undefined ? {} : { providerEnv: { [provider]: options.providerEnv } }),
   })
   const server = HttpRouter.serve(routes({ port, userToken }), { disableLogger: true }).pipe(
     Layer.provide(supervisor),
@@ -638,6 +681,10 @@ export const runR0 = async (options: R0Options) => {
     provider,
     auth,
     ...(options.turn === true ? { turn: true } : {}),
+    ...(options.access === undefined ? {} : { access: options.access }),
+    ...(options.providerEnv === undefined
+      ? {}
+      : { blanked: Object.keys(options.providerEnv).filter((name) => options.providerEnv![name] === null) }),
     ...(shared ? { allowedInstructions: [join(codexHome, "AGENTS.md")] } : {}),
     cliProgram,
     allowedPrograms: [
@@ -657,7 +704,7 @@ export const runR0 = async (options: R0Options) => {
   }
   const checks = evaluate(seen)
   const report = {
-    stage: options.turn === true ? "R1" : "R0",
+    stage: options.turn === true ? "R1" : options.access === "worker-tools" ? "T0" : "R0",
     provider,
     model: options.model,
     auth,
