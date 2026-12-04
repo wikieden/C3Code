@@ -120,13 +120,13 @@
   - turn diff、整条线程的 diff、分支对比、commit 视图；行内评论发给 agent。
   - **每个 turn 用隐藏 Git ref 存一个 checkpoint**，可以回滚；如果 Provider 不能回滚对话，在动文件之前就拒绝。
   - 没有发现 AI 行归因功能。
-- **C3Code** [判断]：两者都要，并且都是「可验证」的核心。T3 的 checkpoint 用于回滚和对比；Orca 的归因用于审阅时聚焦。归因数据进证据，合并时可以选择写进 commit trailer 或 git notes。**已确认（2026-11-27）纳入差异化，M4 交付**，设计见 [c3code-approach.md](c3code-approach.md) 第 3.2 节。
+- **C3Code** [判断]：两者都要，并且都是「可验证」的核心。T3 的 checkpoint 用于回滚和对比；Orca 的归因用于审阅时聚焦。归因数据进证据，合并时可以选择写进 commit trailer 或 git notes。**已确认（2026-11-27）纳入差异化，M11 交付**，设计见 [c3code-approach.md](c3code-approach.md) 第 3.2 节。
 
 ## 8. Git / PR / Issue 集成
 
 - **Orca** [事实]：GitHub（review、issue、Actions）、GitLab、Linear、Jira；commit、push、开 hosted review；每个仓库可以配置 AI 动作配方；amend；手机上也能 stage 和 commit。
 - **T3** [事实]：GitHub、GitLab、Forgejo、Bitbucket、Azure DevOps 等 8 种平台加 Linear；PR watch 在 CI 变化时唤醒线程；GitHub stacks；多仓库项目；push hook 审批（见第 3 节）。
-- **C3Code** [判断]：M2 只做 GitHub。PR 描述里自动附上证据摘要（测试命令和结果、verifier 结论、AI 行比例）。这是对外展示「可验证」的出口。
+- **C3Code** [判断]：M9 只做 GitHub。PR 描述里自动附上证据摘要（测试命令和结果、verifier 结论、AI 行比例）。这是对外展示「可验证」的出口。
 
 ## 9. 多 agent 编排
 
@@ -157,7 +157,7 @@
   - 会同步用户真实的 `~/.codex/config.toml` 到各账号的 home。
   - 用量：调用各 Provider 的用量接口（例如 Claude OAuth usage，大约每 15 分钟一次，可以关闭），关闭后改用 Claude 状态栏数据；用量超过 80% 时警告；统计页按价格表估算成本。
 - **T3** [事实]：Provider **实例**：同一个 driver 可以配多个实例，凭据、会话、模型目录都按实例隔离，并且会剥离实例没有配置的环境变量凭据。用量页汇总 token、缓存命中、估算成本和多环境的订阅额度（支持 CLIProxyAPI、自定义 HTTP 额度源）；遇到限额归类为 `usage_limit`，可以到点自动续跑。
-- **C3Code** [判断]：M1 采用 T3 的 Provider 实例模型（隔离凭据）；用量在 M4 和预算硬停一起做。终端 lane 的成本盲区要显式标出来（Viden 的教训）。
+- **C3Code** [判断]：M1 采用 T3 的 Provider 实例模型（隔离凭据）；用量在 M11 和预算硬停一起做。终端 lane 的成本盲区要显式标出来（Viden 的教训）。
 
 ## 12. 远程执行与连接
 
@@ -168,7 +168,7 @@
   - 环境（Environment）模型：执行只发生在拥有工作区的那台机器。
   - 连接方式：直连、Tailscale、桌面管理的 SSH、T3 Connect 隧道（relay 不在数据路径上）、peer link（环境之间互联，权限只能收窄）。
   - 每个 RPC 都检查 scope；支持 DPoP 和短期 ticket。
-- **C3Code** [判断]：采用 T3 的环境模型和 scope 授权。M3 只做局域网和 Tailscale 配对。SSH 和云 VM 往后放。
+- **C3Code** [判断]：采用 T3 的环境模型和 scope 授权。M10 只做局域网和 Tailscale 配对。SSH 和云 VM 往后放。
 
 ## 13. 手机与通知
 
@@ -178,7 +178,7 @@
   - relay 只负责拼接两端的出站 WebSocket；push gateway 用桌面的 X25519 密钥认证，手机本身不持有凭据。
   - 移动端 Web UI 资源由桌面经过认证的连接下发，用清单哈希校验。
 - **T3** [事实]：原生 iOS/Android；推送、Live Activities、小组件；托管 Web 的配对密钥放在 URL fragment 里，不会发到托管域名。
-- **C3Code** [判断]：M3 做一个移动适配的 Web（PWA），覆盖「看状态、审批、看证据摘要」三件事；原生 App 和 push 往后放。
+- **C3Code** [判断]：M10 做一个移动适配的 Web（PWA），覆盖「看状态、审批、看证据摘要」三件事；原生 App 和 push 往后放。
 
 ## 14. 自动化
 
@@ -231,22 +231,22 @@
 | 结构化 lane（Claude、Codex）+ 适配器事件 | T3 | M1 |
 | 事务性的事件 + outbox；重启后由用户确认是否继续 | T3 + 自研 | M1（v0.1）。自动续跑到 v1.0 后再考虑 |
 | Provider 实例隔离凭据 | T3 | M1 |
-| PTY daemon 独立进程 | Orca | M4-4（v0.7） |
-| 审批作为一等事件并进入证据 | T3 + 自研 | M1 记录审批，M2 加入证据 |
+| PTY daemon 独立进程 | Orca | M11-4（v0.7） |
+| 审批作为一等事件并进入证据 | T3 + 自研 | M1 记录审批，M9 加入证据 |
 | 本机安全（loopback、登录、Host 和 Origin 检查） | 自研 | M1（v0.1） |
 | 独立 worktree、查看改动、合并和冲突处理 | T3 + Orca | M1（v0.1） |
-| 项目命令需人批准原文 + ignored 文件共享或复制 | T3 + Orca | M2（v0.2） |
-| turn checkpoint（隐藏 ref）+ AI 行归因 | T3 + Orca | checkpoint 在 M2（v0.2）；归因在 M4-2（v0.5），基于 hook 的归因在 M4-4（v0.7） |
-| 行内评论 | T3 + Orca | M2（v0.2） |
-| GitHub PR + 证据摘要 | 自研 | PR 在 M2（v0.2），证据摘要在 M4-1（v0.4） |
-| 只读的 GitHub CI 状态 | T3 + Orca | M4-1（v0.4） |
-| 环境模型 + scope 授权 + 局域网/Tailscale 配对 + PWA | T3 | M3 |
-| 通用 ACP lane（Grok Build、Cursor、OpenCode 和 DeepSeek Harness；cooperative，worktree + 退出时的 diff 门） | T3 + Viden | M4-2（v0.5） |
-| Grok Bot 作为外部 MCP 客户端（OAuth、默认只读、不能批准或合并） | T3 + 自研 | M4-3（v0.6） |
-| 终端 lane（hook + OSC 7501，containment） | Orca | M4-4（v0.7） |
+| 项目命令需人批准原文 + ignored 文件共享或复制 | T3 + Orca | M9（v0.2） |
+| turn checkpoint（隐藏 ref）+ AI 行归因 | T3 + Orca | checkpoint 在 M9（v0.2）；归因在 M11-2（v0.5），基于 hook 的归因在 M11-4（v0.7） |
+| 行内评论 | T3 + Orca | M9（v0.2） |
+| GitHub PR + 证据摘要 | 自研 | PR 在 M9（v0.2），证据摘要在 M11-1（v0.4） |
+| 只读的 GitHub CI 状态 | T3 + Orca | M11-1（v0.4） |
+| 环境模型 + scope 授权 + 局域网/Tailscale 配对 + PWA | T3 | M10 |
+| 通用 ACP lane（Grok Build、Cursor、OpenCode 和 DeepSeek Harness；cooperative，worktree + 退出时的 diff 门） | T3 + Viden | M11-2（v0.5）；DeepSeek Harness 和 Antigravity 提前到 v0.1 的 M4（2026-12-03） |
+| Grok Bot 作为外部 MCP 客户端（OAuth、默认只读、不能批准或合并） | T3 + 自研 | M11-3（v0.6） |
+| 终端 lane（hook + OSC 7501，containment） | Orca | M11-4（v0.7） |
 | 单层委派、基础任务合同、团队消息和新会话审阅 | Orca + T3 | M1（v0.1） |
 | 团队条、待处理事项、决定记录、排队或立即发送 | Orca + T3 | M1（v0.1） |
-| 对外 MCP 和 CLI、完整的 ContextBundle | Orca + T3 + Viden | M4-3（v0.6）；任务依赖图在 v1.0 之后 |
-| 证据、verifier、MergeGate | Viden + 自研 | 基础证据在 M2（v0.2），其余在 M4-1（v0.4） |
-| 按 token 和费用停止 | Viden + 自研 | M4-3（v0.6）；v0.1 只有固定限制，不能保证费用上限 |
+| 对外 MCP 和 CLI、完整的 ContextBundle | Orca + T3 + Viden | M11-3（v0.6）；任务依赖图在 v1.0 之后 |
+| 证据、verifier、MergeGate | Viden + 自研 | 基础证据在 M9（v0.2），其余在 M11-1（v0.4） |
+| 按 token 和费用停止 | Viden + 自研 | M11-3（v0.6）；v0.1 只有固定限制，不能保证费用上限 |
 | 休眠、自动化、云 relay、原生 App | Orca / T3 / Happy | v1.0 之后 |
