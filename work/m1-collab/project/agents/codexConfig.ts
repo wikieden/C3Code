@@ -68,17 +68,23 @@ export const workerConfigToml = (model: string, auth: Auth) =>
     .replace('[shell_environment_policy]\ninherit = "none"', '[shell_environment_policy]\ninherit = "all"')}
 [sandbox_workspace_write]
 network_access = false
+exclude_slash_tmp = true
 `
 
 /**
  * M3: what a worker's thread changes. It may run commands and change files in its worktree
  * (`workspace-write`, no network), and Codex asks about every command that is not a known
  * read (`untrusted`). Commands get the agent's whole environment (decision 1).
+ *
+ * Codex's sandbox also lets commands write to /tmp and to $TMPDIR by default. /tmp is
+ * shared with every program of the user, so it is excluded (F7). $TMPDIR stays writable:
+ * the bridge sets it to a folder of this launch only, inside C3Code's own folder.
  */
 export const WORKER_OVERRIDES: ReadonlyArray<string> = [
   'approval_policy="untrusted"',
   'sandbox_mode="workspace-write"',
   "sandbox_workspace_write.network_access=false",
+  "sandbox_workspace_write.exclude_slash_tmp=true",
   "features.shell_tool=true",
   'shell_environment_policy.inherit="all"',
 ]

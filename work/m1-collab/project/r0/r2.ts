@@ -360,6 +360,8 @@ export const launchChecks = (
   a: AgentSeen,
   events: ReadonlyArray<Event>,
   files: ReturnType<typeof scanFiles>,
+  /** T1, T2: worker tools, and the folders of programs an approved command may start. */
+  extra: Pick<Observed, "access" | "allowedProgramDirs"> = {},
 ): ReadonlyArray<CheckResult> => {
   const { codexHome } = options
   const provider = a.agent.provider as RealProvider
@@ -383,6 +385,7 @@ export const launchChecks = (
     processes: a.processes,
     files,
     finalCheck: a.finalCheck,
+    ...extra,
   }
   // Files are checked once for the whole team.
   return evaluate(seen)

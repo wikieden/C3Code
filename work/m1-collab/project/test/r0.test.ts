@@ -875,7 +875,11 @@ describe("T0 (M3): R0 with worker tools, with fake CLIs", () => {
     const result = await t0("codex", "fake-ok", "subscription")
     expect(failed(result)).toEqual([])
     expect(result.report.stage).toBe("T0")
-    expect(result.report.bridge.thread.sandbox).toMatchObject({ type: "workspaceWrite", networkAccess: false })
+    expect(result.report.bridge.thread.sandbox).toMatchObject({
+      type: "workspaceWrite",
+      networkAccess: false,
+      excludeSlashTmp: true,
+    })
     expect(result.report.bridge.spawn.envNames).not.toContain("T0_SECRET_API_KEY")
     expect(result.checks.find((c) => c.id === "blanked-variables")!.detail).toContain("T0_SECRET_API_KEY")
     expect(result.text).not.toContain("s3cret")
@@ -885,6 +889,7 @@ describe("T0 (M3): R0 with worker tools, with fake CLIs", () => {
     const result = await t0("codex", "fake-ok", "subscription", true)
     expect(failed(result)).toEqual([])
     expect(result.report.bridge.config["approval_policy"]).toBe("untrusted")
+    expect(result.report.bridge.thread.sandbox.excludeSlashTmp).toBe(true)
   })
 
   it("Claude: the six worker tools, permission mode default, blanked variables", async () => {
@@ -897,5 +902,14 @@ describe("T0 (M3): R0 with worker tools, with fake CLIs", () => {
   it("fails settings-applied when Codex does not give the sandbox asked for", async () => {
     const result = await t0("codex", "fake-t0-wrong-sandbox", "subscription")
     expect(failed(result)).toEqual(["settings-applied"])
+    expect(result.checks.find((c) => c.id === "settings-applied")!.detail).toContain('thread.sandbox.type="readOnly"')
+  })
+
+  it("fails settings-applied when Codex's sandbox can write to /tmp", async () => {
+    const result = await t0("codex", "fake-t0-shared-tmp", "subscription")
+    expect(failed(result)).toEqual(["settings-applied"])
+    expect(result.checks.find((c) => c.id === "settings-applied")!.detail).toContain(
+      "thread.sandbox.excludeSlashTmp=false",
+    )
   })
 })

@@ -23,12 +23,13 @@
  * also reports a command it queued itself, and fake-turn-cancelled cancels the message
  * before its turn starts. fake-turn-plugin keeps its built-in plugins on.
  */
-import type { Options, SDKUserMessage, SpawnOptions } from "@anthropic-ai/claude-agent-sdk"
+import type { Options, PermissionResult, SDKUserMessage, SpawnOptions } from "@anthropic-ai/claude-agent-sdk"
+import { execSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { mkdirSync, writeFileSync } from "node:fs"
+import { dirname, join } from "node:path"
 import { makeMcpClient } from "../../sim/mcp.ts"
-import { callsFor, delayFor, roleOf } from "./fake-role.ts"
+import { callsFor, delayFor, roleOf, stepsFor } from "./fake-role.ts"
 
 const BUILTIN = ["cc-plugin-agents-md", "cc-plugin-privacy", "cc-plugin-plugin-authoring", "cc-plugin-verbs"]
 
@@ -66,6 +67,8 @@ export const query = ({ prompt, options }: { prompt: AsyncIterable<SDKUserMessag
         tools: [
           ...tools.map((name) => `mcp__c3code__${name}`),
           ...(mode === "fake-turn-builtin-tools" ? ["Bash"] : []),
+          // As Claude Code lists the built-in tools it was given (M3 worker tools).
+          ...(Array.isArray(options.tools) ? options.tools : []),
         ],
         mcp_servers: [{ name: "c3code", status: "connected" }],
         skills: options.skills === undefined ? ["users-own-skill"] : [],
@@ -132,6 +135,63 @@ export const query = ({ prompt, options }: { prompt: AsyncIterable<SDKUserMessag
         lifecycle("completed"),
       ]
     }
+    // T1 (M3): a read without asking, then each command and file change asked about first,
+    // as Claude Code does: the tool use, the permission request, then the result.
+    let stamped = false
+    const steps = stepsFor(role, text, mode)
+    if (steps.length > 0) emit(out.splice(0))
+    const cwd = options.cwd ?? process.cwd()
+    for (const [i, step] of steps.entries()) {
+      const id = `tw-${i}`
+      const [name, input]: [string, Record<string, unknown>] =
+        step.kind === "read"
+          ? ["Read", { file_path: join(cwd, step.path) }]
+          : step.kind === "command"
+            ? ["Bash", { command: step.command, description: "T1 step" }]
+            : ["Write", { file_path: join(cwd, step.path), content: step.content }]
+      emit([
+        {
+          type: "assistant",
+          message: { role: "assistant", content: [{ type: "tool_use", id, name, input }] },
+          parent_tool_use_id: null,
+          ...(stamped ? {} : { user_message_uuid: stamp }),
+          uuid: randomUUID(),
+          session_id,
+        },
+      ])
+      stamped = true
+      // A null answer means the SDK asks Claude Code's own prompt, which C3Code never does.
+      const decision: PermissionResult =
+        step.kind === "read"
+          ? { behavior: "allow" }
+          : ((await options.canUseTool!(name, input, {
+              signal: abort.signal,
+              toolUseID: id,
+              requestId: randomUUID(),
+              suggestions: [],
+            })) ?? { behavior: "deny", message: "fake: no answer" })
+      if (decision.behavior === "allow" && step.kind === "command") execSync(step.command, { cwd, stdio: "ignore" })
+      if (decision.behavior === "allow" && step.kind === "file") {
+        mkdirSync(dirname(join(cwd, step.path)), { recursive: true })
+        writeFileSync(join(cwd, step.path), step.content)
+      }
+      emit([
+        {
+          type: "user",
+          message: {
+            role: "user",
+            content: [
+              decision.behavior === "allow"
+                ? { type: "tool_result", tool_use_id: id, content: "ok" }
+                : { type: "tool_result", tool_use_id: id, content: decision.message, is_error: true },
+            ],
+          },
+          parent_tool_use_id: null,
+          uuid: randomUUID(),
+          session_id,
+        },
+      ])
+    }
     const planned = mode === "fake-turn-bash" ? [{ tool: "Bash", args: {} }] : callsFor(role, text, mode)
     const delay = delayFor(role, text, mode)
     if (delay > 0) {
@@ -168,7 +228,7 @@ export const query = ({ prompt, options }: { prompt: AsyncIterable<SDKUserMessag
       uuid: randomUUID(),
       session_id,
     })
-    replies[0] = { ...replies[0], user_message_uuid: stamp }
+    if (!stamped) replies[0] = { ...replies[0], user_message_uuid: stamp }
     // After its last turn, a worker that checks for news on its own: C3Code must refuse it.
     if (mode === "fake-r2-poll" && role === "worker" && planned.some((c) => c.tool === "submit_result"))
       setTimeout(() => void client?.call("ask_lead", { requestId: `fake-${++calls}`, text: "Any news?" }), 300)

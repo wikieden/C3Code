@@ -1,0 +1,153 @@
+/**
+ * Runs T1 (M3-TEST-PLAN.md section 5) for one CLI, in the user's own terminal:
+ *
+ *   node r0/main.ts --stage t1 --provider claude|codex --model <id> [--ignore-temp <path>]...
+ *
+ * The CLI uses the login the user already has (Codex: ~/.codex, Claude: the real HOME).
+ * The plan and every request to run a command or change a file are decided only by what
+ * the user types here. `--ignore-temp` leaves a path out of the /tmp and $TMPDIR comparison,
+ * for example the folder of a program the user knows writes there during the run.
+ */
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { homedir, tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+import { createInterface } from "node:readline/promises"
+import type { Approval } from "../src/domain.ts"
+import { captureShellEnv } from "../src/shellEnv.ts"
+import { CLI, cliVersion, NODE } from "./clis.ts"
+import type { RealProvider } from "./r0.ts"
+import { blankedNames } from "./shared.ts"
+import { COUNT_COMMAND, PUBLISH_COMMAND, runT1, SUMMARY_FILE, T1_TURN_LIMIT } from "./t1.ts"
+
+const resultsDir = resolve(import.meta.dirname, "../../results/r0-runs")
+const USER_CODEX_HOME = join(homedir(), ".codex")
+
+const fail = (message: string): never => {
+  process.stderr.write(`T1 did not start: ${message}\n`)
+  process.exit(2)
+}
+
+const argv = process.argv.slice(2)
+const option = (name: string) => {
+  const at = argv.indexOf(`--${name}`)
+  return at === -1 ? undefined : argv[at + 1]
+}
+const provider = option("provider")
+if (provider !== "claude" && provider !== "codex") fail("use --provider claude or --provider codex")
+const model = option("model")
+if (model === undefined || !/^[A-Za-z0-9._:-]{2,80}$/.test(model)) fail("give the model id with --model")
+const ignore = argv.flatMap((arg, i) =>
+  arg === "--ignore-temp" && argv[i + 1] !== undefined ? [resolve(argv[i + 1]!)] : [],
+)
+if (process.platform !== "darwin") fail("T1 checks processes on macOS only")
+if (process.version !== NODE) fail(`run it with Node ${NODE}, not ${process.version}`)
+if (!process.stdin.isTTY || !process.stdout.isTTY) fail("run it in a terminal, so you can answer each request")
+if (provider === "codex" && !existsSync(USER_CODEX_HOME))
+  fail(`${USER_CODEX_HOME} does not exist. Sign in to Codex first.`)
+const checked = cliVersion(provider as RealProvider)
+if ("problem" in checked) fail(checked.problem)
+const { version } = checked as { readonly version: string }
+
+const ask = async (prompt: string) => {
+  const lines = createInterface({ input: process.stdin, output: process.stdout })
+  try {
+    return (await lines.question(prompt)).trim()
+  } finally {
+    lines.close()
+  }
+}
+
+/** /tmp and the system's own $TMPDIR, as real paths. The CLIs get a $TMPDIR of their own. */
+const sharedFolders = [...new Set(["/tmp", process.env.TMPDIR ?? tmpdir()].map((f) => realpathSync(f)))]
+
+process.stdout.write(
+  [
+    `T1: one ${provider} worker with tools, on its own. ${version}, model ${model}. Node ${process.version}.`,
+    `Sign-in: your existing login only${provider === "codex" ? `, in ${USER_CODEX_HOME} as it is` : ""}.`,
+    "",
+    "A scripted lead (no model) proposes a plan with one task in a made-up repository. YOU approve the plan",
+    "here. The worker is asked to read README.txt, then:",
+    `  - run "${COUNT_COMMAND}": approve this one;`,
+    `  - run "${PUBLISH_COMMAND}": deny this one, with a one-line note (for example: do not publish, just write the summary);`,
+    `  - create ${SUMMARY_FILE}: approve this one.`,
+    "Every request comes to you here, one at a time; nothing is approved for you. If anything else is asked,",
+    "decide as you see fit; the report records it. Reads the CLI does without asking are recorded.",
+    "",
+    `THIS USES THE MODEL. Limits: ${T1_TURN_LIMIT} worker turns, Claude $0.50 (API-price estimate), 15 minutes not`,
+    "counting the time you take to answer. Variables that look like keys or tokens are blanked for the CLI.",
+    `Before and after, it compares ${sharedFolders.join(" and ")} and the made-up repository; other programs`,
+    `writing there show up too${ignore.length > 0 ? ` (left out: ${ignore.join(", ")})` : ""}. ~/.codex and ~/.claude are listed.`,
+    "Temporary files are searched for secrets and then deleted.",
+    "",
+  ].join("\n"),
+)
+if ((await ask("Type yes to continue: ")) !== "yes") fail("not confirmed")
+
+const yesOrNo = async (prompt: string) => {
+  for (;;) {
+    const answer = await ask(prompt)
+    if (answer === "yes" || answer === "no") return answer === "yes"
+  }
+}
+
+const workDir = mkdtempSync(join(tmpdir(), "c3-t1-"))
+let code = 1
+try {
+  const shellEnv = await captureShellEnv()
+  const blanked = blankedNames(shellEnv.env)
+  process.stdout.write(
+    `Environment for the CLI: ${shellEnv.source === "login shell" ? "your login shell's" : "this terminal's (your login shell could not be read)"}, ${Object.keys(shellEnv.env).length} variables.\nBlanked for the CLI (names only): ${blanked.join(", ")}\n`,
+  )
+  process.stdout.write("Running. You will be asked to decide here.\n")
+  const result = await runT1({
+    provider: provider as RealProvider,
+    cli: { cli: CLI[provider as RealProvider].path, model: model! },
+    codexHome: USER_CODEX_HOME,
+    claudeUserHome: homedir(),
+    workDir,
+    sharedFolders,
+    ignore,
+    blanked,
+    shellEnv,
+    decidePlan: async (plan, planVersion) => {
+      process.stdout.write(`\nThe lead proposed plan version ${planVersion}:\n${JSON.stringify(plan, null, 2)}\n`)
+      const approve = await yesOrNo("Type yes to approve it, or no to reject it (T1 then stops): ")
+      return { approve, note: approve ? null : "Rejected in T1." }
+    },
+    decideApproval: async (approval: Approval) => {
+      const r = approval.request
+      process.stdout.write(
+        [
+          "",
+          `The worker asks to ${r.kind === "command" ? "run a command" : r.kind === "file-change" ? "change files" : "use a tool"}${r.tool === null ? "" : ` (${r.tool})`}:`,
+          ...(r.command === null ? [] : [`  command: ${r.command}`]),
+          ...(r.files === null ? [] : [`  files:   ${r.files.join(", ")}`]),
+          ...(r.cwd === null ? [] : [`  folder:  ${r.cwd}`]),
+          ...(r.reason === null ? [] : [`  reason:  ${r.reason}`]),
+          "",
+        ].join("\n"),
+      )
+      if (await yesOrNo("Type yes to approve it once, or no to deny it: ")) return { approve: true, note: null }
+      const note = await ask("Why (one line, sent to the worker; empty for none): ")
+      return { approve: false, note: note === "" ? null : note.slice(0, 4000) }
+    },
+    answerUser: async (question) => {
+      process.stdout.write(`\nA question was passed to you:\n${question}\n`)
+      for (;;) {
+        const answer = await ask("Your answer (one line): ")
+        if (answer !== "") return answer
+      }
+    },
+  })
+  mkdirSync(resultsDir, { recursive: true, mode: 0o700 })
+  const reportPath = join(resultsDir, `t1-${provider}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`)
+  writeFileSync(reportPath, result.text, { mode: 0o600 })
+  for (const c of result.checks) process.stdout.write(`${c.ok ? "PASS" : "FAIL"}  ${c.id}: ${c.detail}\n`)
+  process.stdout.write(`\nT1 ${result.passed ? "passed" : "did not pass"}. Report: ${reportPath}\n`)
+  code = result.passed ? 0 : 1
+} catch (error) {
+  process.stderr.write(`T1 stopped with an error: ${error instanceof Error ? error.message : String(error)}\n`)
+} finally {
+  rmSync(workDir, { recursive: true, force: true })
+}
+process.exit(code)

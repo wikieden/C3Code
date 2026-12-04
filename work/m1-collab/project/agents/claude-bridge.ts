@@ -309,6 +309,9 @@ const start = async (hello: BridgeHello) => {
           const answer = await answered
           permissions.delete(id)
           report.count(`permission:${answer.behavior}`)
+          // T1 checks that a denial reached Claude with its text (the user's note, or C3Code's
+          // own line). Only that there was one is recorded.
+          if (answer.behavior === "deny" && answer.message !== null) report.count("permission:deny-with-message")
           return answer.behavior === "allow"
             ? { behavior: "allow", updatedInput: input, toolUseID: options.toolUseID }
             : {

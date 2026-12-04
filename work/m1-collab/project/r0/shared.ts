@@ -27,3 +27,16 @@ export const get = (value: unknown, path: string): unknown =>
  * was too little.
  */
 export const READY_LIMIT_MS = 3 * 60_000
+
+/**
+ * M3 plan 3.4, decision 3: the variables blanked for a CLI in a real test. Every name that
+ * looks like a key or token in the user's shell, and the ones the plan names. Names only.
+ */
+export const blankedNames = (env: Readonly<Record<string, string>>): ReadonlyArray<string> =>
+  [
+    ...new Set([
+      ...Object.keys(env).filter((name) => /(API_?KEY|TOKEN|SECRET|PASSWORD)/i.test(name)),
+      "DEEPSEEK_API_KEY",
+      "TYPESAFE_API_KEY",
+    ]),
+  ].toSorted()

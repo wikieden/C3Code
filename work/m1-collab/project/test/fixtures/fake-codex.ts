@@ -18,12 +18,13 @@
  * fake-turn-other-server uses another MCP server's tool, fake-turn-early sends
  * `turn/started` before its reply, fake-turn-failed ends the turn as failed.
  */
+import { execSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { createInterface } from "node:readline"
 import { makeMcpClient } from "../../sim/mcp.ts"
-import { callsFor, delayFor, roleOf } from "./fake-role.ts"
+import { callsFor, delayFor, roleOf, stepsFor } from "./fake-role.ts"
 
 const codexHome = process.env.CODEX_HOME ?? ""
 const config = readFileSync(join(codexHome, "config.toml"), "utf8")
@@ -50,6 +51,16 @@ const setting = (key: string) => new RegExp(`^${key} = "([^"]+)"`, "m").exec(con
 const write = (value: unknown) => process.stdout.write(`${JSON.stringify(value)}\n`)
 const notify = (method: string, params: unknown) => write({ method, params })
 
+/** Replies to the approval requests this fake sent in a turn (T1), by request id. */
+const replies = new Map<string, (body: any) => void>()
+let asks = 0
+let threadCwd = process.cwd()
+const askUser = (method: string, params: Record<string, unknown>) =>
+  new Promise<any>((done) => {
+    const id = `appr-${++asks}`
+    replies.set(id, done)
+    write({ id, method, params })
+  })
 let approvalAnswered: (body: any) => void = () => {}
 const approval = new Promise<any>((done) => (approvalAnswered = done))
 let tools: ReadonlyArray<string> = []
@@ -77,6 +88,70 @@ const runTurn = async (id: string, params: any) => {
   const approved = server.default_tools_approval_mode === "approve"
   const text = (params.input as Array<{ text?: string }>).map((i) => i.text ?? "").join("\n")
   const role = roleOf(tools)
+  // T1: a read without asking, then each command and file change asked about first.
+  for (const [i, step] of stepsFor(role, text, mode).entries()) {
+    const itemId = `w${turns}-${i}`
+    if (step.kind === "read") {
+      const command = `cat ${step.path}`
+      item("item/completed", {
+        type: "commandExecution",
+        id: itemId,
+        command,
+        status: "completed",
+        commandActions: [{ type: "read", command, name: step.path, path: step.path }],
+      })
+      continue
+    }
+    const command = step.kind === "command"
+    const changes = command ? [] : [{ path: step.path, kind: { type: "add" }, diff: step.content }]
+    item(
+      "item/started",
+      command
+        ? { type: "commandExecution", id: itemId, command: step.command, status: "inProgress" }
+        : { type: "fileChange", id: itemId, changes, status: "inProgress" },
+    )
+    const reply = await askUser(command ? "item/commandExecution/requestApproval" : "item/fileChange/requestApproval", {
+      threadId,
+      turnId,
+      itemId,
+      ...(command ? { command: step.command, cwd: threadCwd } : {}),
+      reason: "T1 step",
+    })
+    const accepted = reply.result?.decision === "accept"
+    if (accepted && command) execSync(step.command, { cwd: threadCwd, stdio: "ignore" })
+    if (accepted && !command) {
+      mkdirSync(dirname(join(threadCwd, step.path)), { recursive: true })
+      writeFileSync(join(threadCwd, step.path), step.content)
+    }
+    const status = accepted ? "completed" : "declined"
+    item(
+      "item/completed",
+      command
+        ? { type: "commandExecution", id: itemId, command: step.command, status }
+        : { type: "fileChange", id: itemId, changes, status },
+    )
+    // Mode "fake-t1-retry": ask once more for a command the user just denied.
+    if (!accepted && command && mode === "fake-t1-retry") {
+      const again = `${itemId}-again`
+      item("item/started", { type: "commandExecution", id: again, command: step.command, status: "inProgress" })
+      const second = await askUser("item/commandExecution/requestApproval", {
+        threadId,
+        turnId,
+        itemId: again,
+        command: step.command,
+        cwd: threadCwd,
+        reason: "T1 step, again",
+      })
+      const ok = second.result?.decision === "accept"
+      if (ok) execSync(step.command, { cwd: threadCwd, stdio: "ignore" })
+      item("item/completed", {
+        type: "commandExecution",
+        id: again,
+        command: step.command,
+        status: ok ? "completed" : "declined",
+      })
+    }
+  }
   const plannedCalls = callsFor(role, text, mode)
   const delay = delayFor(role, text, mode)
   if (delay > 0) await new Promise((done) => setTimeout(done, delay))
@@ -142,12 +217,18 @@ const base = (): Record<string, any> => ({
   // Codex may ignore a setting it does not know. This mode shows what R0 does then.
   agents: mode === "fake-config-ignored" ? undefined : { enabled: false },
   shell_environment_policy: { inherit: /^inherit = "([a-z]+)"/m.exec(config)?.[1] ?? "none" },
+  sandbox_workspace_write: { exclude_slash_tmp: config.includes("exclude_slash_tmp = true") },
   mcp_servers: Object.fromEntries(userServers.map((name) => [name, { command: "user-tool" }])),
 })
 
 const handle = async (message: any) => {
   const { id, method, params } = message
-  if (method === undefined) return approvalAnswered(message)
+  if (method === undefined) {
+    const reply = replies.get(String(id))
+    if (reply === undefined) return approvalAnswered(message)
+    replies.delete(String(id))
+    return reply(message)
+  }
   switch (method) {
     case "initialize":
       write({
@@ -183,6 +264,7 @@ const handle = async (message: any) => {
       return write({ id, result: { config: effective(), origins: {} } })
     case "thread/start": {
       ephemeral = params.ephemeral === true
+      threadCwd = params.cwd ?? threadCwd
       threadConfig = params.config
       developerInstructions = params.developerInstructions ?? null
       const server = params.config["mcp_servers.c3code"]
@@ -227,7 +309,9 @@ const handle = async (message: any) => {
                   type: "workspaceWrite",
                   writableRoots: [],
                   networkAccess: false,
-                  excludeSlashTmp: false,
+                  // Mode "fake-t0-shared-tmp" leaves /tmp writable, whatever was asked.
+                  excludeSlashTmp:
+                    mode !== "fake-t0-shared-tmp" && effective().sandbox_workspace_write?.exclude_slash_tmp === true,
                   excludeTmpdirEnvVar: false,
                 }
               : { type: "readOnly", networkAccess: false },

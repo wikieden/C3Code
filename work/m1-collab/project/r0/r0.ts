@@ -110,6 +110,8 @@ export interface Observed {
   readonly cliProgram: string
   /** Programs that may run in the launch's process group: the bridge's Node and the CLI's own. */
   readonly allowedPrograms: ReadonlyArray<string>
+  /** T1 and T2: folders whose programs may also run there, because the user approved a command. */
+  readonly allowedProgramDirs?: ReadonlyArray<string>
   readonly lead: Agent | null
   readonly events: ReadonlyArray<Event>
   readonly bridge: Json | null
@@ -241,6 +243,8 @@ export const evaluate = (seen: Observed): ReadonlyArray<CheckResult> => {
         ? ([
             ["thread.sandbox.type", "workspaceWrite"],
             ["thread.sandbox.networkAccess", false],
+            // /tmp is shared with the user's other programs (F7); $TMPDIR is the launch's own.
+            ["thread.sandbox.excludeSlashTmp", true],
             ["thread.approvalPolicy", "untrusted"],
             ["config.approval_policy", "untrusted"],
             ["config.sandbox_mode", "workspace-write"],
@@ -372,12 +376,13 @@ export const evaluate = (seen: Observed): ReadonlyArray<CheckResult> => {
   )
 
   const programs = [...new Set(seen.processes.map((p) => p.program ?? "unknown"))]
-  const others = programs.filter((p) => !seen.allowedPrograms.includes(p))
+  const dirs = seen.allowedProgramDirs ?? []
+  const others = programs.filter((p) => !seen.allowedPrograms.includes(p) && !dirs.some((d) => p.startsWith(d)))
   results.push(
     check(
       "only-expected-programs",
       others.length === 0,
-      `programs: ${programs.map((p) => basename(p)).join(", ") || "none"}; not expected: ${others.join(", ") || "none"}`,
+      `programs: ${programs.map((p) => basename(p)).join(", ") || "none"}; not expected: ${others.join(", ") || "none"}${dirs.length > 0 ? `; also allowed: anything in ${dirs.join(", ")}` : ""}`,
     ),
   )
 
@@ -413,7 +418,7 @@ export const evaluate = (seen: Observed): ReadonlyArray<CheckResult> => {
 }
 
 /** Claude Code lists the model's tools when a turn starts. Codex has no such list. */
-export const claudeToolsCheck = (seen: Pick<Observed, "bridge" | "role">): CheckResult => {
+export const claudeToolsCheck = (seen: Pick<Observed, "bridge" | "role" | "access">): CheckResult => {
   const init = get(seen.bridge, "turnInit")
   const initTools = Array.isArray(get(init, "tools")) ? (get(init, "tools") as Array<string>) : null
   const initServers = Array.isArray(get(init, "mcpServers")) ? (get(init, "mcpServers") as Array<Json>) : []
@@ -421,7 +426,11 @@ export const claudeToolsCheck = (seen: Pick<Observed, "bridge" | "role">): Check
   const skills = Array.isArray(get(init, "skills")) ? (get(init, "skills") as Array<string>) : []
   // Claude Code's built-in privacy plugin only refuses to send the account's email address.
   const otherPlugins = plugins.filter((p) => p !== "cc-plugin-privacy")
-  const expected = toolsForRole(seen.role ?? "lead").map((t) => `mcp__c3code__${t}`)
+  // With worker tools (T1, T2), exactly the six worker tools as well.
+  const expected = [
+    ...toolsForRole(seen.role ?? "lead").map((t) => `mcp__c3code__${t}`),
+    ...(seen.access === "worker-tools" ? WORKER_TOOLS : []),
+  ]
   return check(
     "no-built-in-tools",
     initTools !== null &&
