@@ -126,12 +126,13 @@ const base = (): Record<string, any> => ({
   model_provider: config.includes('model_provider = "c3code-openai"') ? "c3code-openai" : "openai",
   forced_login_method: setting("forced_login_method"),
   cli_auth_credentials_store: setting("cli_auth_credentials_store"),
-  approval_policy: "on-request",
-  sandbox_mode: "read-only",
+  // A worker's settings (M3 T0) come from its config file; overrides are applied after.
+  approval_policy: /^approval_policy = "([a-z-]+)"/m.exec(config)?.[1] ?? "on-request",
+  sandbox_mode: /^sandbox_mode = "([a-z-]+)"/m.exec(config)?.[1] ?? "read-only",
   web_search: "disabled",
   analytics: { enabled: false },
   features: {
-    shell_tool: false,
+    shell_tool: config.includes("shell_tool = true"),
     multi_agent: false,
     shell_snapshot: false,
     computer_use: false,
@@ -140,7 +141,7 @@ const base = (): Record<string, any> => ({
   },
   // Codex may ignore a setting it does not know. This mode shows what R0 does then.
   agents: mode === "fake-config-ignored" ? undefined : { enabled: false },
-  shell_environment_policy: { inherit: "none" },
+  shell_environment_policy: { inherit: /^inherit = "([a-z]+)"/m.exec(config)?.[1] ?? "none" },
   mcp_servers: Object.fromEntries(userServers.map((name) => [name, { command: "user-tool" }])),
 })
 
@@ -219,7 +220,17 @@ const handle = async (message: any) => {
           thread: { id: THREAD, path: ephemeral ? null : sessionFile, ephemeral, cliVersion: "0.172.0" },
           approvalPolicy: params.approvalPolicy,
           approvalsReviewer: params.approvalsReviewer,
-          sandbox: { type: "readOnly", networkAccess: false },
+          // As Codex reports the sandbox it was asked for. Mode "fake-t0-wrong-sandbox" ignores the request.
+          sandbox:
+            params.sandbox === "workspace-write" && mode !== "fake-t0-wrong-sandbox"
+              ? {
+                  type: "workspaceWrite",
+                  writableRoots: [],
+                  networkAccess: false,
+                  excludeSlashTmp: false,
+                  excludeTmpdirEnvVar: false,
+                }
+              : { type: "readOnly", networkAccess: false },
           instructionSources: [
             ...(existsSync(join(codexHome, "AGENTS.md")) ? [join(codexHome, "AGENTS.md")] : []),
             ...(mode === "fake-extra-instructions" ? [join(params.cwd, "AGENTS.md")] : []),

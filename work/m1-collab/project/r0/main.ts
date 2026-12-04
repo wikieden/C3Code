@@ -1,11 +1,13 @@
 /**
  * Runs R0 for one CLI, in the user's own terminal.
  *
- *   node r0/main.ts --provider claude|codex --model <model id> [--auth subscription|api-key] [--stage r0|r1]
+ *   node r0/main.ts --provider claude|codex --model <model id> [--auth subscription|api-key] [--stage r0|r1|t0]
  *   node r0/main.ts --stage r2 --lead claude|codex --claude-model <id> --codex-model <id>   (see r2-main.ts)
  *   node r0/main.ts --stage r3 --lead claude|codex --claude-model <id> --codex-model <id>   (see r3-main.ts)
  *
  * `--stage r1` sends the lead one turn with a made-up goal (R1). That uses the model.
+ * `--stage t0` is R0 with M3's worker tools turned on (M3-TEST-PLAN.md 5, T0): it checks
+ * the tool settings, sandbox, approval policy and blanked variables. No turn is sent.
  *
  * It checks the system, Node and CLI versions first and asks the user to confirm.
  *
@@ -54,7 +56,8 @@ const stage = option("stage") ?? "r0"
 // R2 has its own entry, which ends the process when it is done.
 if (stage === "r2") await import("./r2-main.ts")
 if (stage === "r3") await import("./r3-main.ts")
-if (stage !== "r0" && stage !== "r1") fail("use --stage r0, r1, r2 or r3")
+if (stage !== "r0" && stage !== "r1" && stage !== "t0") fail("use --stage r0, r1, t0, r2 or r3")
+const t0 = stage === "t0"
 const provider = option("provider")
 const model = option("model")
 const auth = (option("auth") ?? "subscription") as Auth
@@ -139,7 +142,9 @@ process.stdout.write(
   [
     turn
       ? `R1 single turn: ${provider}, ${version}, model ${model}, Node ${process.version}.`
-      : `R0 connection check: ${provider}, ${version}, model ${model}, Node ${process.version}.`,
+      : t0
+        ? `T0 connection check with worker tools (M3): ${provider}, ${version}, model ${model}, Node ${process.version}.`
+        : `R0 connection check: ${provider}, ${version}, model ${model}, Node ${process.version}.`,
     `Sign-in: ${signIn}.`,
     "It starts the CLI through C3Code, connects C3Code's MCP server, checks tools, identity,",
     "processes and credentials, then stops it.",
@@ -150,6 +155,12 @@ process.stdout.write(
           "The plan is never approved, so no other agent starts. The turn may take up to five minutes.",
         ]
       : ["It sends no prompt, so it should not use the model, but the CLI may still go online."]),
+    ...(t0
+      ? [
+          "The agent is started with file and command tools on, as an M3 worker would be. With no",
+          "prompt it does nothing with them. Variables that look like keys or tokens are blanked.",
+        ]
+      : []),
     "Temporary files are searched for secrets and then deleted.",
     "",
   ].join("\n"),
@@ -196,6 +207,17 @@ try {
   process.stdout.write(
     `Environment for the CLIs: ${shellEnv.source === "login shell" ? "your login shell's" : "this terminal's (your login shell could not be read)"}, ${Object.keys(shellEnv.env).length} variables; C3Code sets the login and its own variables.\n`,
   )
+  // T0: blank every variable that looks like a key or token, and the ones the plan names (M3 plan 3.4).
+  const blanked = t0
+    ? [
+        ...new Set([
+          ...Object.keys(shellEnv.env).filter((name) => /(API_?KEY|TOKEN|SECRET|PASSWORD)/i.test(name)),
+          "DEEPSEEK_API_KEY",
+          "TYPESAFE_API_KEY",
+        ]),
+      ].toSorted()
+    : []
+  if (t0) process.stdout.write(`Blanked for the CLI (names only): ${blanked.join(", ")}\n`)
   process.stdout.write(`Running. This takes up to ${turn ? "nine" : "four"} minutes.\n`)
   const result = await runR0({
     provider: provider as RealProvider,
@@ -212,16 +234,21 @@ try {
     workDir,
     turn,
     shellEnv,
+    ...(t0
+      ? { access: "worker-tools" as const, providerEnv: Object.fromEntries(blanked.map((name) => [name, null])) }
+      : {}),
   })
   credential = null
   mkdirSync(resultsDir, { recursive: true, mode: 0o700 })
   const reportPath = join(
     resultsDir,
-    `${turn ? "r1-" : ""}${provider}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`,
+    `${turn ? "r1-" : t0 ? "t0-" : ""}${provider}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`,
   )
   writeFileSync(reportPath, result.text, { mode: 0o600 })
   for (const c of result.checks) process.stdout.write(`${c.ok ? "PASS" : "FAIL"}  ${c.id}: ${c.detail}\n`)
-  process.stdout.write(`\n${turn ? "R1" : "R0"} ${result.passed ? "passed" : "did not pass"}. Report: ${reportPath}\n`)
+  process.stdout.write(
+    `\n${turn ? "R1" : t0 ? "T0" : "R0"} ${result.passed ? "passed" : "did not pass"}. Report: ${reportPath}\n`,
+  )
   code = result.passed ? 0 : 1
 } catch (error) {
   process.stderr.write(`R0 stopped with an error: ${error instanceof Error ? error.message : String(error)}\n`)

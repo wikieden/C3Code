@@ -10,7 +10,7 @@ import { join, resolve } from "node:path"
 
 const project = resolve(process.argv[2])
 const copy = mkdtempSync(join(tmpdir(), "m1-break-"))
-for (const name of ["src", "sim", "test", "agents", "package.json", "tsconfig.json", "tsconfig.base.json", "vitest.config.ts"]) {
+for (const name of ["src", "sim", "test", "agents", "r0", "package.json", "tsconfig.json", "tsconfig.base.json", "vitest.config.ts"]) {
   cpSync(join(project, name), join(copy, name), { recursive: true })
 }
 symlinkSync(join(project, "node_modules"), join(copy, "node_modules"))
@@ -19,6 +19,8 @@ const D = "src/domain.ts", S = "src/TeamStore.ts", H = "src/http.ts", V = "src/S
 // [what is removed, test file, part of the test name that must fail, [file, find, replace]...]
 const cases = [
   // M3 (M3-TEST-PLAN.md section 4)
+  ["T0: the lead gets worker tools only in T0", "r0", "Codex in its own login folder", [V, "(options.accessRoles ?? [\"worker\"]).includes(agent.role)", "[\"worker\"].includes(agent.role)"]],
+  ["T0: checking Codex's sandbox", "r0", "does not give the sandbox asked for", ["r0/r0.ts", "            [\"thread.sandbox.type\", \"workspaceWrite\"],\n", ""]],
   ["M3 F1: nothing runs before the user answers", "m3", "F1, F2", [V, "if (saved === undefined) return target.child.stdin?.write(target.adapter.answer(signal.key, false, null))", "target.child.stdin?.write(target.adapter.answer(signal.key, true, null))\n            if (saved === undefined) return"]],
   ["M3 F1: only the user decides", "m3-domain", "lets only the user decide", [D, "  if (isAgentCommand(command)) return reject(\"only an agent can send this command\")\n  return actor._tag === \"User\" ? decideUser(team, command) : decideSystem(team, command)", "  if (isAgentCommand(command)) return reject(\"only an agent can send this command\")\n  return command._tag === \"DecideApproval\" ? decideUser(team, command) : actor._tag === \"User\" ? decideUser(team, command) : decideSystem(team, command)"]],
   ["M3 F2: each request is answered once", "m3", "F1, F2", [D, "if (approval.state !== \"pending\") return reject(\"this request is not waiting for an answer\")", ""]],

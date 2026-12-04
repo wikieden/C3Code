@@ -48,7 +48,14 @@ const LOGIN = "fake-login-file-contents"
 
 const USER_CONFIG = 'model = "users-own-model"\n\n[mcp_servers.user-tool]\ncommand = "user-tool"\n'
 
-const run = async (provider: RealProvider, model: string, auth: Auth = "api-key", shared = false, turn = false) => {
+const run = async (
+  provider: RealProvider,
+  model: string,
+  auth: Auth = "api-key",
+  shared = false,
+  turn = false,
+  t0 = false,
+) => {
   const claudeShared = provider === "claude" && auth === "subscription" && shared
   const dir = mkdtempSync(join(tmpdir(), "r0-test-"))
   dirs.push(dir)
@@ -92,6 +99,17 @@ const run = async (provider: RealProvider, model: string, auth: Auth = "api-key"
     readyLimitMs: model === "fake-slow-plugins" ? 40_000 : 15_000,
     ...(turn ? { turn: true, turnLimitMs: 30_000 } : {}),
     bridgeArgs: provider === "claude" ? ["--sdk", join(fixtures, "fake-claude-sdk.ts")] : [],
+    // T0: worker tools on, and a made-up secret in the shell that must be blanked.
+    ...(t0
+      ? {
+          access: "worker-tools" as const,
+          providerEnv: { T0_SECRET_API_KEY: null, DEEPSEEK_API_KEY: null },
+          shellEnv: {
+            source: "login shell" as const,
+            env: { ...(process.env as Record<string, string>), T0_SECRET_API_KEY: "s3cret" },
+          },
+        }
+      : {}),
   })
   const ok = Object.fromEntries(result.checks.map((c) => [c.id, c.ok]))
   const loginLeft = codexLogin ? readdirSync(codexHome).toSorted() : []
@@ -847,4 +865,37 @@ describe("R1 with a fake Claude Agent SDK: the tools at turn start", () => {
     expect(result.report.bridge.turnInit.skills).toEqual([])
     expect(result.checks.find((c) => c.id === "no-built-in-tools")?.ok).toBe(true)
   }, 60_000)
+})
+
+const t0 = (provider: RealProvider, model: string, auth: Auth, sharedHome = false) =>
+  run(provider, model, auth, sharedHome, false, true)
+
+describe("T0 (M3): R0 with worker tools, with fake CLIs", () => {
+  it("Codex in its own login folder: workspace-write, no network, untrusted, shell on, blanked variables", async () => {
+    const result = await t0("codex", "fake-ok", "subscription")
+    expect(failed(result)).toEqual([])
+    expect(result.report.stage).toBe("T0")
+    expect(result.report.bridge.thread.sandbox).toMatchObject({ type: "workspaceWrite", networkAccess: false })
+    expect(result.report.bridge.spawn.envNames).not.toContain("T0_SECRET_API_KEY")
+    expect(result.checks.find((c) => c.id === "blanked-variables")!.detail).toContain("T0_SECRET_API_KEY")
+    expect(result.text).not.toContain("s3cret")
+  })
+
+  it("Codex sharing ~/.codex: the worker's overrides win", async () => {
+    const result = await t0("codex", "fake-ok", "subscription", true)
+    expect(failed(result)).toEqual([])
+    expect(result.report.bridge.config["approval_policy"]).toBe("untrusted")
+  })
+
+  it("Claude: the six worker tools, permission mode default, blanked variables", async () => {
+    const result = await t0("claude", "fake-ok", "api-key")
+    expect(failed(result)).toEqual([])
+    expect(result.report.bridge.settings.permissionMode).toBe("default")
+    expect(result.report.bridge.settings.tools.toSorted()).toEqual(["Bash", "Edit", "Glob", "Grep", "Read", "Write"])
+  })
+
+  it("fails settings-applied when Codex does not give the sandbox asked for", async () => {
+    const result = await t0("codex", "fake-t0-wrong-sandbox", "subscription")
+    expect(failed(result)).toEqual(["settings-applied"])
+  })
 })
