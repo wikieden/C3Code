@@ -281,6 +281,15 @@ const handle = async (message: any) => {
       mcp = client
       await client.connect()
       tools = await client.tools()
+      // Mode "fake-t2-slow-start": the second worker takes a few seconds to be ready, so T2's
+      // stop at the first worker's request ends it before it is ready (as seen in CI).
+      if (mode === "fake-t2-slow-start" && roleOf(tools) === "worker") {
+        try {
+          mkdirSync(join(codexHome, "first-worker-started"))
+        } catch {
+          await new Promise((done) => setTimeout(done, 4_000))
+        }
+      }
       // Slow to start, then not ready: R0 must have checked the processes meanwhile.
       if (mode === "fake-slow-extra") await new Promise((done) => setTimeout(done, 3_500))
       if (mode === "fake-unknown") notify("remoteControl/somethingNew", {})

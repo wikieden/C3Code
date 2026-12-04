@@ -27,7 +27,10 @@ const userAnswer = (a: Approval) =>
     ? { approve: false, note: "Do not publish; write what happened." }
     : { approve: true, note: null }
 
-const run = async (lead: RealProvider, options: { readonly continueAfterStop?: boolean } = {}) => {
+const run = async (
+  lead: RealProvider,
+  options: { readonly continueAfterStop?: boolean; readonly codexModel?: string } = {},
+) => {
   const dir = mkdtempSync(join(tmpdir(), "t2-test-"))
   dirs.push(dir)
   const wrap = (name: string, fixture: string) => {
@@ -50,7 +53,7 @@ const run = async (lead: RealProvider, options: { readonly continueAfterStop?: b
     lead,
     clis: {
       claude: { cli: wrap("claude", "fake-cli.ts"), model: "fake-t2" },
-      codex: { cli: wrap("codex", "fake-codex.ts"), model: "fake-t2" },
+      codex: { cli: wrap("codex", "fake-codex.ts"), model: options.codexModel ?? "fake-t2" },
     },
     codexHome,
     claudeUserHome: home,
@@ -115,6 +118,14 @@ describe("T2 with fake CLIs", () => {
       expect(result.workLeft).toBe(false)
     }, 180_000)
   }
+
+  it("a worker the stop ends before it is ready is checked only for exiting and secrets", async () => {
+    const result = await run("claude", { codexModel: "fake-t2-slow-start" })
+    expect(result.failed).toEqual([])
+    const early = result.checks.filter((c) => c.id.includes("/stopped-before-ready@"))
+    expect(early).toHaveLength(1)
+    expect(early[0]!.detail).toContain("final check: exited")
+  }, 180_000)
 
   it("stops there if the user does not continue, and says why", async () => {
     const result = await run("codex", { continueAfterStop: false })

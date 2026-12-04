@@ -521,15 +521,35 @@ export const runT2 = async (options: T2Options) => {
       finalCheck: finalChecks.get(launchId) ?? "no check",
     }
   })
-  const agentChecks = agents.flatMap((a) =>
-    launchChecks(
+  // A launch that T2's own stop ended before it was ready never finished starting, so its
+  // bridge may have saved nothing to check (seen in CI). It must still have exited, with no
+  // secret in its processes; the rest is checked on the launches that did start.
+  const ready = new Set(events.flatMap((e) => (e._tag === "LaunchReady" ? [e.launchId] : [])))
+  const stopAt = events.findIndex((e) => e._tag === "TeamStatusChanged" && e.status === "stopping")
+  const startedBeforeStop = (launchId: string | null) =>
+    stopAt !== -1 && events.findIndex((e) => e._tag === "LaunchStarting" && e.launchId === launchId) < stopAt
+  const cutShort = (a: AgentSeen) =>
+    a.agent.launchId !== null && !ready.has(a.agent.launchId) && startedBeforeStop(a.agent.launchId)
+  const agentChecks = agents.flatMap((a) => {
+    const id = a.agent.launchId?.slice(0, 8) ?? "none"
+    if (cutShort(a)) {
+      const leaks = a.processes.filter((p) => p.inArgs.length > 0 || p.inEnv.length > 0)
+      return [
+        check(
+          `${a.agent.id}/stopped-before-ready@${id}`,
+          a.finalCheck === "exited" && leaks.length === 0,
+          `ended by T2's stop before it was ready; final check: ${a.finalCheck}; processes with a secret: ${leaks.length}`,
+        ),
+      ]
+    }
+    return launchChecks(
       options,
       a,
       events,
       files,
       a.agent.role === "worker" ? { access: "worker-tools", allowedProgramDirs: SYSTEM_PROGRAM_DIRS } : {},
-    ).map((c) => ({ ...c, id: `${c.id}@${a.agent.launchId?.slice(0, 8) ?? "none"}` })),
-  )
+    ).map((c) => ({ ...c, id: `${c.id}@${id}` }))
+  })
   const checks = evaluateT2({
     lead: options.lead,
     team,
