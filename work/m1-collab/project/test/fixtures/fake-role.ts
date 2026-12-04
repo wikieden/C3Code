@@ -70,13 +70,20 @@ export const callsFor = (role: Role, text: string, mode: string): ReadonlyArray<
   })
 
 /**
+ * Mode "fake-r2-slow-review": the reviewer waits before its review, so a worker's call
+ * between turns (fake-r2-poll) lands before the run ends, however slow the machine.
+ *
  * Mode "fake-r3-slow": the worker's turn with the lead's answer and the reviewer's first
  * turn take a few seconds before any call, so R3 can stop or kill C3Code inside them.
  */
 export const delayFor = (role: Role, text: string, mode: string): number =>
-  mode === "fake-r3-slow" &&
-  messagesIn(text).some(
-    ({ kind }) => (role === "worker" && kind === "answer") || (role === "reviewer" && kind === "review-request"),
-  )
-    ? 5_000
-    : 0
+  mode === "fake-r2-slow-review" &&
+  role === "reviewer" &&
+  messagesIn(text).some(({ kind }) => kind === "review-request")
+    ? 2_000
+    : mode === "fake-r3-slow" &&
+        messagesIn(text).some(
+          ({ kind }) => (role === "worker" && kind === "answer") || (role === "reviewer" && kind === "review-request"),
+        )
+      ? 5_000
+      : 0

@@ -92,8 +92,9 @@ const runTurn = async (id: string, params: any) => {
     })
   }
   // After its last turn, a worker that checks for news on its own: C3Code must refuse it.
+  // The wait lets C3Code save the turn's end first; the reviewer waits longer (fake-r2-slow-review).
   if (mode === "fake-r2-poll" && role === "worker" && plannedCalls.some((c) => c.tool === "submit_result"))
-    setTimeout(() => void mcp?.call("ask_lead", { requestId: `fake-${++calls}`, text: "Any news?" }), 300)
+    setTimeout(() => void mcp?.call("ask_lead", { requestId: `fake-${++calls}`, text: "Any news?" }), 800)
   notify("item/agentMessage/delta", { threadId, turnId, itemId: "a1", delta: "Proposed." })
   item("item/completed", { type: "agentMessage", id: "a1", text: "Proposed the plan." })
   const usage = {

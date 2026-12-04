@@ -152,7 +152,7 @@ describe("R2 with fake CLIs", () => {
   }
 
   it("fails no-polling when a worker calls a tool between turns, and records the refusal", async () => {
-    const result = await run({ lead: "claude", models: { codex: "fake-r2-poll" } })
+    const result = await run({ lead: "claude", models: { codex: "fake-r2-poll", claude: "fake-r2-slow-review" } })
     expect(result.ok["no-polling"]).toBe(false)
     expect(detail(result, "no-polling")).toContain("between turns: w-tagline AskLead")
     const refused = result.report.calls.filter((c: any) => c.outcome === "rejected")
