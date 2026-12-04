@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { afterEach, describe, expect, it } from "vitest"
 import {
   checkLaunch,
@@ -144,7 +144,11 @@ describe("D2, D3: stopping a real team", () => {
     expect(world.log()).toEqual([])
   })
 
-  it("KNOWN GAP: cannot find a macOS system program that left both the group and its parent", async () => {
+  // With System Integrity Protection on, as on users' Macs, `ps` cannot read a system program's
+  // environment, so C3Code cannot see its launch marker. GitHub's macOS runners turn SIP off.
+  const sip = /enabled/.test(spawnSync("/usr/bin/csrutil", ["status"], { encoding: "utf8" }).stdout ?? "")
+
+  it.runIf(sip)("KNOWN GAP: cannot find a macOS system program that left both the group and its parent", async () => {
     await running({ child: "orphaned-system" })
     const childPid = await child()
     await world.user({ _tag: "StopTeam" })
@@ -152,5 +156,13 @@ describe("D2, D3: stopping a real team", () => {
     // This is why "stopped" only means that no running processes were found (ui-design.md
     // 4.3.1). If this fails, the limit may be gone, so update the docs. cleanup() stops it.
     expect(await isAlive(childPid)).toBe(true)
+  })
+
+  it.runIf(!sip)("with SIP off, finds and stops a system program that left the group and its parent", async () => {
+    await running({ child: "orphaned-system" })
+    const childPid = await child()
+    await world.user({ _tag: "StopTeam" })
+    await world.untilTeam("stopped", (t) => t.status === "stopped")
+    expect(await isAlive(childPid)).toBe(false)
   })
 })

@@ -60,6 +60,11 @@ jobs:
       - name: Install from the lockfile
         run: pnpm install --frozen-lockfile
 
+      # GitHub's macOS runners turn System Integrity Protection off. Users' Macs have it on,
+      # which hides system programs' environments from C3Code (test/processes.test.ts).
+      - name: Show System Integrity Protection status
+        run: csrutil status
+
       # Tests use simulated agents and fake CLIs only. The Codex schema test is
       # skipped: the schema folder is not in the repository.
       - name: Run all checks
