@@ -6,6 +6,7 @@
 import type {
   Actor,
   AgentCommand,
+  ApprovalRequest,
   Command,
   Event,
   FaultReason,
@@ -26,6 +27,18 @@ export const RESUMES_SESSION: Readonly<Record<Provider, boolean>> = {
   "sim-a": true,
   "sim-b": true,
   claude: false,
+  codex: false,
+}
+
+/**
+ * Whether the reply to a declined request can carry the user's note (M3 plan 3.3). Claude's
+ * permission answer has a message; Codex's `decline` has no field for one, so the note is
+ * queued as a message for the agent's next turn. The simulated agents follow the same split.
+ */
+export const DENY_NOTE_IN_REPLY: Readonly<Record<Provider, boolean>> = {
+  "sim-a": true,
+  "sim-b": false,
+  claude: true,
   codex: false,
 }
 
@@ -82,6 +95,24 @@ export interface Message {
   readonly turnId: string | null
 }
 
+export interface Approval {
+  readonly id: string
+  readonly agentId: string
+  readonly launchId: string
+  /** The provider's id for the request. Unique within one launch. */
+  readonly key: string
+  readonly turnId: string
+  readonly request: ApprovalRequest
+  readonly state: "pending" | "approved" | "denied" | "done" | "voided" | "uncertain"
+  readonly note: string | null
+}
+
+export interface Worktree {
+  readonly path: string
+  readonly branch: string
+  readonly base: string
+}
+
 interface VersionedPlan {
   readonly version: number
   readonly plan: Plan
@@ -100,6 +131,19 @@ export interface Team {
   readonly review: { readonly verdict: string; readonly summary: string } | null
   readonly messages: ReadonlyArray<Message>
   readonly faults: ReadonlyArray<{ readonly agentId: string; readonly reason: FaultReason }>
+  readonly approvals: ReadonlyArray<Approval>
+  /** Things an agent did without asking, because its CLI does not ask for them. */
+  readonly unapproved: ReadonlyArray<{
+    readonly agentId: string
+    readonly launchId: string
+    readonly tool: string
+    readonly detail: string | null
+  }>
+  readonly worktrees: Readonly<Record<string, Worktree>>
+  /** Files each task changed, and those outside its scope. Listed, not blocked (M3 plan 3.6). */
+  readonly scopes: Readonly<
+    Record<string, { readonly changed: ReadonlyArray<string>; readonly outside: ReadonlyArray<string> }>
+  >
 }
 
 export const emptyTeam: Team = {
@@ -115,6 +159,10 @@ export const emptyTeam: Team = {
   review: null,
   messages: [],
   faults: [],
+  approvals: [],
+  unapproved: [],
+  worktrees: {},
+  scopes: {},
 }
 
 /** Looks up saved entries only. `record["constructor"]` would find a built-in instead. */
@@ -137,6 +185,11 @@ const patchQuestion = (team: Team, id: string, patch: Partial<Question>): Team =
 const patchMessages = (team: Team, ids: ReadonlyArray<string>, patch: Partial<Message>): Team => ({
   ...team,
   messages: team.messages.map((m) => (ids.includes(m.id) ? { ...m, ...patch } : m)),
+})
+
+const patchApproval = (team: Team, id: string, patch: Partial<Approval>): Team => ({
+  ...team,
+  approvals: team.approvals.map((a) => (a.id === id ? { ...a, ...patch } : a)),
 })
 
 export const evolve = (team: Team, event: Event): Team => {
@@ -263,6 +316,45 @@ export const evolve = (team: Team, event: Event): Team => {
       return patchAgent(team, event.agentId, { paused: null })
     case "ApprovalDenied":
       return team
+    case "ApprovalRequested":
+      return {
+        ...team,
+        approvals: [
+          ...team.approvals,
+          {
+            id: event.approvalId,
+            agentId: event.agentId,
+            launchId: event.launchId,
+            key: event.key,
+            turnId: event.turnId,
+            request: event.request,
+            state: "pending",
+            note: null,
+          },
+        ],
+      }
+    case "ApprovalDecided":
+      return patchApproval(team, event.approvalId, {
+        state: event.approve ? "approved" : "denied",
+        note: event.note,
+      })
+    case "ApprovalSettled":
+      return patchApproval(team, event.approvalId, { state: event.state })
+    case "ActionUnapproved":
+      return {
+        ...team,
+        unapproved: [
+          ...team.unapproved,
+          { agentId: event.agentId, launchId: event.launchId, tool: event.tool, detail: event.detail },
+        ],
+      }
+    case "WorktreeCreated":
+      return {
+        ...team,
+        worktrees: { ...team.worktrees, [event.agentId]: { path: event.path, branch: event.branch, base: event.base } },
+      }
+    case "ScopeChecked":
+      return { ...team, scopes: { ...team.scopes, [event.taskId]: { changed: event.changed, outside: event.outside } } }
     case "TeamFaulted":
       return { ...team, faults: [...team.faults, { agentId: event.agentId, reason: event.reason }] }
     case "TeamStatusChanged":
@@ -352,6 +444,13 @@ class Draft {
     if (queued.length > 0) this.add({ _tag: "MessagesHeld", messageIds: queued, delivery: "unsent" })
     // It may or may not have arrived, so it must not be sent again automatically.
     if (sending.length > 0) this.add({ _tag: "MessagesHeld", messageIds: sending, delivery: "unknown" })
+    // A request nobody answered can no longer be answered. An approved action that was not
+    // seen to finish may or may not have run, so it must be asked for again (M3 plan 3.5).
+    for (const a of this.team.approvals) {
+      if (a.agentId !== agent.id || a.launchId !== agent.launchId) continue
+      if (a.state === "pending") this.add({ _tag: "ApprovalSettled", approvalId: a.id, state: "voided" })
+      if (a.state === "approved") this.add({ _tag: "ApprovalSettled", approvalId: a.id, state: "uncertain" })
+    }
     this.add({ _tag: "AgentEnded", agentId: agent.id, launchId: agent.launchId, outcome, detail })
     return this.settleStop()
   }
@@ -501,6 +600,10 @@ const unfinished = (team: Team, agent: Agent): boolean =>
   (agent.role === "worker" && agent.taskId !== null && own(team.results, agent.taskId) === undefined) ||
   (agent.role === "reviewer" && team.review === null)
 
+/** Told to an agent whose approved actions may or may not have run before a stop. */
+export const UNCERTAIN_NOTE =
+  "These actions were approved before the stop, but C3Code did not see them finish, so they may or may not have run. Check before doing them again. Doing one again needs a new approval."
+
 /** What an agent in a new session is told first (plan 4.4). The state follows it. */
 export const NEW_SESSION_NOTE =
   "C3Code was stopped or restarted, and the user chose to continue. This is a new session, so your earlier conversation is not available. The rest of this message is the team's state so far. Carry on from there, and do not redo what is already done."
@@ -536,7 +639,19 @@ const continueBody = (team: Team, agent: Agent, relaunch: boolean): unknown => {
     return { ...intro, goal: team.goal, results: team.results, ...(fresh ? { plan: team.approved?.plan ?? null } : {}) }
   }
   const contract: TaskContract | undefined = team.approved?.plan.tasks.find((t) => t.taskId === agent.taskId)
-  return { ...intro, contract, questions: team.questions.filter((q) => q.agentId === agent.id) }
+  // Approved before the stop, but not seen to finish: the agent must ask again (M3 plan 3.5).
+  const uncertain = team.approvals.filter((a) => a.agentId === agent.id && a.state === "uncertain")
+  return {
+    ...intro,
+    contract,
+    questions: team.questions.filter((q) => q.agentId === agent.id),
+    ...(uncertain.length > 0
+      ? {
+          uncertainActions: uncertain.map((a) => a.request),
+          uncertainNote: UNCERTAIN_NOTE,
+        }
+      : {}),
+  }
 }
 
 const decideUser = (team: Team, command: Exclude<Command, AgentCommand>): Decision => {
@@ -596,6 +711,26 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>): Decisi
       draft.add({ _tag: "AgentContinued", agentId: agent.id })
       return accept(draft.message(agent.id, "continue", continueBody(team, agent, false)).events)
     }
+    case "DecideApproval": {
+      if (team.status !== "active") return reject("the team is not active")
+      const approval = team.approvals.find((a) => a.id === command.approvalId)
+      if (approval === undefined) return reject("no such request")
+      if (approval.state !== "pending") return reject("this request is not waiting for an answer")
+      // The launch that asked must still be the one running.
+      if (!isCurrentAgent(team, approval.agentId, approval.launchId)) {
+        return reject("the agent that asked is no longer running")
+      }
+      const agent = own(team.agents, approval.agentId)!
+      draft.add({ _tag: "ApprovalDecided", approvalId: approval.id, approve: command.approve, note: command.note })
+      if (!command.approve && command.note !== null && !DENY_NOTE_IN_REPLY[agent.provider]) {
+        draft.message(agent.id, "approval-denied", {
+          approvalId: approval.id,
+          request: approval.request,
+          note: command.note,
+        })
+      }
+      return accept(draft.events, { approvalId: approval.id, approve: command.approve })
+    }
     case "StopTeam": {
       if (team.status === "stopping" || team.status === "stopped") return accept([])
       return accept(draft.stop().events)
@@ -634,10 +769,23 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
     }
     return accept(draft.events)
   }
+  if (command._tag === "RecordScope") {
+    if (own(team.results, command.taskId) === undefined) return reject("this task has no result")
+    if (own(team.scopes, command.taskId) !== undefined) return accept([])
+    const { taskId, changed, outside } = command
+    return accept(draft.add({ _tag: "ScopeChecked", taskId, changed, outside }).events)
+  }
   // Only the user may continue an agent.
   if (!("agentId" in command) || command._tag === "ContinueAgent") return reject("not a system command")
   const agent = own(team.agents, command.agentId)
   if (agent === undefined) return reject("no such agent")
+  if (command._tag === "RecordWorktree") {
+    const existing = own(team.worktrees, agent.id)
+    const { path, branch, base } = command
+    if (existing !== undefined)
+      return same(existing, { path, branch, base }) ? accept([]) : reject("a different worktree")
+    return accept(draft.add({ _tag: "WorktreeCreated", agentId: agent.id, path, branch, base }).events)
+  }
   if (command._tag === "BeginLaunch") {
     if (team.status !== "active" || agent.process !== "requested") return reject("this agent is not waiting to start")
     draft.add({
@@ -676,6 +824,37 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
     }
     case "RecordDenial":
       return accept(draft.add({ _tag: "ApprovalDenied", agentId: agent.id, launchId: command.launchId }).events)
+    case "RequestApproval": {
+      if (!isCurrentAgent(team, agent.id, command.launchId)) return reject("this agent is not active")
+      const launch = { agentId: agent.id, launchId: command.launchId }
+      const repeat = team.approvals.find((a) => a.launchId === command.launchId && a.key === command.key)
+      if (repeat !== undefined) return accept([], { approvalId: repeat.id })
+      // Outside a turn C3Code started, nothing may be asked for.
+      if (agent.turn === null) return reject("C3Code has not started a turn for this agent")
+      const approvalId = `a${team.approvals.length + 1}`
+      draft.add({
+        _tag: "ApprovalRequested",
+        ...launch,
+        approvalId,
+        key: command.key,
+        turnId: agent.turn.id,
+        request: command.request,
+      })
+      return accept(draft.events, { approvalId })
+    }
+    case "RecordActionDone": {
+      const approval = team.approvals.find((a) => a.launchId === command.launchId && a.key === command.key)
+      if (approval?.state === "done") return accept([])
+      if (approval?.state !== "approved") return reject("this action was not approved")
+      return accept(draft.add({ _tag: "ApprovalSettled", approvalId: approval.id, state: "done" }).events)
+    }
+    case "RecordUnapproved": {
+      if (!isCurrentAgent(team, agent.id, command.launchId)) return reject("this agent is not active")
+      const { tool, detail } = command
+      return accept(
+        draft.add({ _tag: "ActionUnapproved", agentId: agent.id, launchId: command.launchId, tool, detail }).events,
+      )
+    }
     case "RecordFault":
       if (team.status !== "active") return reject("the team is already stopping")
       if (command.reason === "not-ready-in-time" && agent.ready) return reject("this agent became ready in time")

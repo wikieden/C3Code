@@ -47,6 +47,24 @@ export const AgentCommand = Schema.Union([
 ])
 export type AgentCommand = typeof AgentCommand.Type
 
+/**
+ * What an agent asks to do, as shown to the user (M3). The text comes from the agent and is
+ * saved, so C3Code removes the agent's credential from it first. Long values are cut.
+ */
+export const ApprovalKind = Schema.Literals(["command", "file-change", "tool"])
+export type ApprovalKind = typeof ApprovalKind.Type
+const Detail = Schema.NullOr(Schema.String.check(Schema.isMaxLength(4000)))
+export const ApprovalRequest = Schema.Struct({
+  kind: ApprovalKind,
+  /** The CLI's tool name, such as `Bash` or `Edit`, when it has one. */
+  tool: Detail,
+  command: Detail,
+  cwd: Detail,
+  reason: Detail,
+  files: Schema.NullOr(Schema.Array(Schema.String.check(Schema.isMaxLength(1000))).check(Schema.isMaxLength(50))),
+})
+export type ApprovalRequest = typeof ApprovalRequest.Type
+
 /** Commands only the user may send. They have no MCP tools. */
 export const UserCommand = Schema.Union([
   Schema.TaggedStruct("CreateTeam", { goal: Text, lead: Provider }),
@@ -56,6 +74,8 @@ export const UserCommand = Schema.Union([
   Schema.TaggedStruct("ResendMessage", { messageId: Id }),
   /** Continues one agent after a failed or interrupted turn. */
   Schema.TaggedStruct("ContinueAgent", { agentId: Id }),
+  /** Approves or declines one waiting request, once. There is no "for the session" (M3 plan 3.2). */
+  Schema.TaggedStruct("DecideApproval", { approvalId: Id, approve: Schema.Boolean, note: Schema.NullOr(Text) }),
   Schema.TaggedStruct("StopTeam", {}),
   Schema.TaggedStruct("ResumeTeam", {}),
 ])
@@ -125,6 +145,37 @@ export type SystemCommand =
       readonly outcome: TurnOutcome
     }
   | { readonly _tag: "RecordDenial"; readonly agentId: string; readonly launchId: string }
+  /** The agent asks to do something. `key` is the provider's id for the request. */
+  | {
+      readonly _tag: "RequestApproval"
+      readonly agentId: string
+      readonly launchId: string
+      readonly key: string
+      readonly request: ApprovalRequest
+    }
+  /** The provider reported that an approved action finished. */
+  | { readonly _tag: "RecordActionDone"; readonly agentId: string; readonly launchId: string; readonly key: string }
+  /** The agent read something without asking, which its CLI allows (M3 plan 0, question 5). */
+  | {
+      readonly _tag: "RecordUnapproved"
+      readonly agentId: string
+      readonly launchId: string
+      readonly tool: string
+      readonly detail: string | null
+    }
+  | {
+      readonly _tag: "RecordWorktree"
+      readonly agentId: string
+      readonly path: string
+      readonly branch: string
+      readonly base: string
+    }
+  | {
+      readonly _tag: "RecordScope"
+      readonly taskId: string
+      readonly changed: ReadonlyArray<string>
+      readonly outside: ReadonlyArray<string>
+    }
   | {
       readonly _tag: "RecordFault"
       readonly agentId: string
@@ -160,6 +211,8 @@ export const MessageKind = Schema.Literals([
   "task",
   "review-request",
   "continue",
+  /** The user's note on a declined request, for a provider whose reply cannot carry it. */
+  "approval-denied",
 ])
 
 const launch = { agentId: Id, launchId: Schema.String }
@@ -223,6 +276,38 @@ export const Event = Schema.Union([
   Schema.TaggedStruct("TurnEnded", { ...launch, turnId: Schema.String, outcome: TurnOutcome }),
   Schema.TaggedStruct("AgentContinued", { agentId: Id }),
   Schema.TaggedStruct("ApprovalDenied", { ...launch }),
+  Schema.TaggedStruct("ApprovalRequested", {
+    ...launch,
+    approvalId: Id,
+    key: Schema.String,
+    turnId: Schema.String,
+    request: ApprovalRequest,
+  }),
+  Schema.TaggedStruct("ApprovalDecided", { approvalId: Id, approve: Schema.Boolean, note: Schema.NullOr(Text) }),
+  /**
+   * done: an approved action finished. voided: its launch ended before the user answered.
+   * uncertain: approved, but its launch ended before it was seen to finish (M3 plan 3.5).
+   */
+  Schema.TaggedStruct("ApprovalSettled", {
+    approvalId: Id,
+    state: Schema.Literals(["done", "voided", "uncertain"]),
+  }),
+  Schema.TaggedStruct("ActionUnapproved", {
+    ...launch,
+    tool: Schema.String,
+    detail: Schema.NullOr(Schema.String),
+  }),
+  Schema.TaggedStruct("WorktreeCreated", {
+    agentId: Id,
+    path: Schema.String,
+    branch: Schema.String,
+    base: Schema.String,
+  }),
+  Schema.TaggedStruct("ScopeChecked", {
+    taskId: TaskId,
+    changed: Schema.Array(Schema.String),
+    outside: Schema.Array(Schema.String),
+  }),
   Schema.TaggedStruct("TeamFaulted", { ...launch, reason: FaultReason }),
   Schema.TaggedStruct("TeamStatusChanged", {
     status: Schema.Literals(["active", "stopping", "stopped", "interrupted"]),

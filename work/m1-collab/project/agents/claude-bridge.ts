@@ -32,6 +32,7 @@ import { proxyEnv, proxySummary } from "../src/proxy.ts"
 import { agentBaseEnv } from "../src/shellEnv.ts"
 import { fileURLToPath } from "node:url"
 import { toolsForRole } from "../src/domain.ts"
+import { WORKER_TOOLS } from "../src/adapterKit.ts"
 import type { Role } from "../src/contracts.ts"
 import {
   type BridgeHello,
@@ -148,10 +149,20 @@ export const retryRecord = (message: Record<string, unknown>) => ({
   error: typeof message.error === "string" ? message.error : null,
   noResponse: message.no_response ?? null,
 })
-/** Pending tool permission requests, answered only after C3Code saved its denial. */
-const permissions = new Map<string, () => void>()
+/** A permission answer from C3Code. */
+interface PermissionAnswer {
+  readonly behavior: "allow" | "deny"
+  readonly message: string | null
+  readonly interrupt: boolean
+}
+/** Pending tool permission requests, answered only after C3Code saved its decision. */
+const permissions = new Map<string, (answer: PermissionAnswer) => void>()
+const DENY: PermissionAnswer = { behavior: "deny", message: null, interrupt: false }
 
 const exit = async (code: number) => {
+  // Nothing waiting may be allowed once C3Code has gone.
+  for (const answer of permissions.values()) answer({ ...DENY, message: "The team was stopped.", interrupt: true })
+  permissions.clear()
   finishInput()
   try {
     query?.close()
@@ -211,10 +222,14 @@ const start = async (hello: BridgeHello) => {
   report.set("envRemoved", [...base.removed, ...dropped].toSorted())
   sessionId = randomUUID()
   report.set("sdkVersion", sdkVersion())
+  // M3: a worker gets its own tools, and Claude Code asks about each use that needs it.
+  const builtinTools = hello.access === "worker-tools" ? [...WORKER_TOOLS] : []
   report.set("settings", {
     auth,
     homeMode: shared ? "shared" : "own",
-    tools: [],
+    access: hello.access,
+    tools: builtinTools,
+    permissionMode: "default",
     settingSources: [],
     strictMcpConfig: true,
     persistSession: false,
@@ -257,7 +272,9 @@ const start = async (hello: BridgeHello) => {
       pathToClaudeCodeExecutable: args.cli,
       cwd: process.cwd(),
       env,
-      tools: [],
+      tools: builtinTools,
+      // Never acceptEdits or bypassPermissions, and no allowedTools: those would skip asking (M3 plan 2.1).
+      permissionMode: "default",
       settingSources: [],
       strictMcpConfig: true,
       persistSession: false,
@@ -271,10 +288,36 @@ const start = async (hello: BridgeHello) => {
       settings: pluginSettings,
       ...(hello.instructions === null ? {} : { systemPrompt: hello.instructions }),
       spawnClaudeCodeProcess: spawnCli,
-      canUseTool: async (toolName, _input, options) => {
+      canUseTool: async (toolName, input, options) => {
         report.count(`can-use-tool:${toolName}`)
         const id = randomUUID()
-        const answered = new Promise<void>((done) => permissions.set(id, done))
+        const answered = new Promise<PermissionAnswer>((done) => permissions.set(id, done))
+        if (hello.access === "worker-tools") {
+          // The whole request goes to C3Code, which saves it and asks the user. The report
+          // keeps only the tool's name: the input may hold anything.
+          send({
+            kind: "can-use-tool",
+            id,
+            toolName,
+            input,
+            toolUseID: options.toolUseID,
+            cwd: process.cwd(),
+            ...(options.blockedPath === undefined ? {} : { blockedPath: options.blockedPath }),
+            ...(options.decisionReason === undefined ? {} : { decisionReason: options.decisionReason }),
+          })
+          // Waits for the user, however long that takes. Closing the bridge denies it.
+          const answer = await answered
+          permissions.delete(id)
+          report.count(`permission:${answer.behavior}`)
+          return answer.behavior === "allow"
+            ? { behavior: "allow", updatedInput: input, toolUseID: options.toolUseID }
+            : {
+                behavior: "deny",
+                message: answer.message ?? "The user declined this request.",
+                interrupt: answer.interrupt,
+                toolUseID: options.toolUseID,
+              }
+        }
         send({ kind: "can-use-tool", id })
         // Deny either way. Waiting first means the denial is saved before Claude learns it.
         await Promise.race([answered, pause(30_000)])
@@ -391,7 +434,14 @@ readStdin(
       })
       return
     }
-    if (value.kind === "permission" && typeof value.id === "string") return permissions.get(value.id)?.()
+    if (value.kind === "permission" && typeof value.id === "string") {
+      const allow = value.behavior === "allow"
+      return permissions.get(value.id)?.({
+        behavior: allow ? "allow" : "deny",
+        message: typeof value.message === "string" ? value.message : null,
+        interrupt: value.interrupt === true,
+      })
+    }
     if (value.kind === "turn") {
       const turn = parseTurn(value)
       // C3Code sends a turn only to a ready agent. Anything else is a fault in C3Code.

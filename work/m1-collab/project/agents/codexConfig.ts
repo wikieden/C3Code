@@ -59,12 +59,46 @@ enabled = false
 inherit = "none"
 `
 
+/** The same for a worker with tools (M3), in a folder C3Code owns. */
+export const workerConfigToml = (model: string, auth: Auth) =>
+  `${configToml(model, auth)
+    .replace('approval_policy = "on-request"', 'approval_policy = "untrusted"')
+    .replace('sandbox_mode = "read-only"', 'sandbox_mode = "workspace-write"')
+    .replace("shell_tool = false", "shell_tool = true")
+    .replace('[shell_environment_policy]\ninherit = "none"', '[shell_environment_policy]\ninherit = "all"')}
+[sandbox_workspace_write]
+network_access = false
+`
+
+/**
+ * M3: what a worker's thread changes. It may run commands and change files in its worktree
+ * (`workspace-write`, no network), and Codex asks about every command that is not a known
+ * read (`untrusted`). Commands get the agent's whole environment (decision 1).
+ */
+export const WORKER_OVERRIDES: ReadonlyArray<string> = [
+  'approval_policy="untrusted"',
+  'sandbox_mode="workspace-write"',
+  "sandbox_workspace_write.network_access=false",
+  "features.shell_tool=true",
+  'shell_environment_policy.inherit="all"',
+]
+
 /**
  * Settings for running in the user's own ~/.codex, given as `-c` overrides so that
  * the user's config.toml is never written. None of them holds a credential. Codex
  * has no setting to skip the global AGENTS.md, so R0 reports it instead.
  */
-export const sharedOverrides = (model: string): ReadonlyArray<string> => [
+const keyOf = (override: string) => override.slice(0, override.indexOf("="))
+
+/** The shared overrides, with a worker's replacing those of the same key (each key once). */
+export const sharedOverrides = (model: string, worker = false): ReadonlyArray<string> => {
+  const base = baseOverrides(model)
+  if (!worker) return base
+  const replaced = new Set(WORKER_OVERRIDES.map(keyOf))
+  return [...base.filter((o) => !replaced.has(keyOf(o))), ...WORKER_OVERRIDES]
+}
+
+const baseOverrides = (model: string): ReadonlyArray<string> => [
   `model=${JSON.stringify(model)}`,
   'approval_policy="on-request"',
   'sandbox_mode="read-only"',

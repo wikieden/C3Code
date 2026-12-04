@@ -35,7 +35,7 @@ import { turnText } from "../src/prompts.ts"
 import { pause, World } from "./harness.ts"
 
 const fixtures = resolve(import.meta.dirname, "fixtures")
-const schemaDir = resolve(import.meta.dirname, "../../results/codex-schema-0.173.0/stable")
+const schemaDir = resolve(import.meta.dirname, "../../results/codex-schema-0.174.0/stable")
 const KEY = `sk-test-${randomBytes(24).toString("hex")}`
 const node = realpathSync(process.execPath)
 
@@ -383,7 +383,7 @@ describe("Codex adapter refusals", () => {
     expect(signals({ id: 9, result: {} })).toEqual([{ type: "fault", reason: "unknown-message" }])
   })
 
-  it.skipIf(!existsSync(schemaDir))("covers every request in Codex 0.173.0's stable schema", () => {
+  it.skipIf(!existsSync(schemaDir))("covers every request in Codex 0.174.0's stable schema", () => {
     const schema = JSON.parse(readFileSync(join(schemaDir, "ServerRequest.json"), "utf8"))
     const methods = (schema.oneOf as Array<any>).map((o) => o.properties.method.enum[0] as string).toSorted()
     expect([...Object.keys(CODEX_DENIALS), ...Object.keys(CODEX_UNSUPPORTED)].toSorted()).toEqual(methods)

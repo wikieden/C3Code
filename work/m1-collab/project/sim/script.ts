@@ -36,7 +36,21 @@ export interface Behavior {
   /** First try every message with its own token in it. */
   readonly leakToken?: boolean
   readonly child?: "same-group" | "new-group" | "orphaned-system"
+  /**
+   * M3, worker: steps to take in its task turn before submitting. Each "command" or "file"
+   * step asks for approval and runs only if approved. "read" reads without asking, as the
+   * CLIs allow; "sneak" writes a file without asking, which must stop the team.
+   */
+  readonly work?: ReadonlyArray<WorkStep>
+  /** Log whether each of these variables is set in the agent's environment (M3 F8). */
+  readonly envNames?: ReadonlyArray<string>
 }
+
+export type WorkStep =
+  | { readonly kind: "command"; readonly command: string; readonly reason?: string }
+  | { readonly kind: "file"; readonly path: string; readonly content: string }
+  | { readonly kind: "read"; readonly path: string }
+  | { readonly kind: "sneak"; readonly path: string; readonly content: string }
 
 export interface Script {
   readonly log: string

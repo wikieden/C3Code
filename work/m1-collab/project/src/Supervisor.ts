@@ -13,10 +13,11 @@ import * as Queue from "effect/Queue"
 import { type ChildProcess, spawn } from "node:child_process"
 import { randomBytes, randomUUID } from "node:crypto"
 import { createInterface } from "node:readline"
-import { mkdirSync } from "node:fs"
+import { existsSync, mkdirSync } from "node:fs"
 import { join } from "node:path"
-import { type Adapter, type AgentSignal, makeAdapter } from "./adapters.ts"
-import { type Command, type Provider, Rejected } from "./contracts.ts"
+import { type Access, type Adapter, type AgentSignal, makeAdapter } from "./adapters.ts"
+import { type ApprovalRequest, type Command, type Provider, Rejected } from "./contracts.ts"
+import { changedFiles, git, outsideScope } from "./git.ts"
 import { type Agent, hasEnded, own, type Team } from "./domain.ts"
 import { McpConnections, Recheck } from "./http.ts"
 import { type Check, checkLaunch, type Launch, MARKER, observeLaunch, startTimeOf, stopLaunch } from "./processes.ts"
@@ -57,6 +58,18 @@ export interface SupervisorOptions {
   readonly baseEnv?: Env | undefined
   /** Test only: forces the server to crash here, for this role. */
   readonly crashAt?: string | undefined
+  /**
+   * M3: "worker-tools" lets workers read, edit and run commands in their own worktree,
+   * with each request sent to the user. Defaults to "none", which is M1: no tools.
+   */
+  readonly access?: Access | undefined
+  /** M3: the git repository each worker gets a worktree of. Without it, workers get empty folders. */
+  readonly repo?: string | undefined
+  /**
+   * Per-provider changes to the environment, as T3 Code allows per provider instance
+   * (decision 1): a string sets a variable, null removes it. Only names are ever reported.
+   */
+  readonly providerEnv?: Readonly<Partial<Record<Provider, Readonly<Record<string, string | null>>>>> | undefined
 }
 
 type Work =
@@ -98,10 +111,30 @@ export const layer = (options: SupervisorOptions) =>
       const work = yield* Queue.unbounded<Work>()
       const scope = yield* Effect.scope
       const connections = yield* McpConnections
-      const running = new Map<string, { readonly child: ChildProcess; readonly adapter: Adapter }>()
+      const running = new Map<
+        string,
+        { readonly child: ChildProcess; readonly adapter: Adapter; readonly token: string }
+      >()
       const stopping = new Set<string>()
+      /** Approvals whose answer was written to the agent. A restart ends every launch, so memory is enough. */
+      const answered = new Set<string>()
+      /** Tasks whose scope is being checked now. */
+      const checking = new Set<string>()
 
       const crash = crashPoint(options.crashAt)
+
+      /** A worktree of the repository, on its own branch. A relaunch reuses it, with the work so far. */
+      const makeWorktree = async (teamId: string, agentId: string, path: string) => {
+        const repo = options.repo!
+        const branch = `c3code/${teamId}/${agentId}`
+        const base = await git(repo, ["rev-parse", "HEAD"])
+        if (base === null) return null
+        if (existsSync(path))
+          return (await git(path, ["rev-parse", "--is-inside-work-tree"])) === "true" ? { path, branch, base } : null
+        mkdirSync(join(path, ".."), { recursive: true, mode: 0o700 })
+        const added = await git(repo, ["worktree", "add", "-b", branch, path, base])
+        return added === null ? null : { path, branch, base }
+      }
       const baseEnv = agentBaseEnv(options.baseEnv ?? process.env).env
 
       /** Returns undefined if the state has changed and the rules no longer allow it. */
@@ -144,17 +177,38 @@ export const layer = (options: SupervisorOptions) =>
           return
         }
         options.onLaunch?.({ teamId, agentId: agent.id, launchId, token })
-        // Its own process group. The user's environment, without the variables C3Code
-        // keeps for itself (src/shellEnv.ts). The token goes through stdin, because other
-        // programs of this user can read the environment.
+        const access: Access = options.access === "worker-tools" && agent.role === "worker" ? "worker-tools" : "none"
+        // Its own folder: a worktree for an M3 worker, otherwise an empty folder.
         const cwd = join(options.workRoot, teamId, agent.id)
-        mkdirSync(cwd, { recursive: true, mode: 0o700 })
+        const worktree = access === "worker-tools" && options.repo !== undefined
+        if (worktree) {
+          const made = yield* Effect.promise(() => makeWorktree(teamId, agent.id, cwd))
+          if (made === null) {
+            yield* system(teamId, {
+              _tag: "RecordEnd",
+              agentId: agent.id,
+              launchId,
+              confirmed: true,
+              detail: "could not create the worktree",
+            })
+            return
+          }
+          yield* system(teamId, { _tag: "RecordWorktree", agentId: agent.id, ...made })
+        } else mkdirSync(cwd, { recursive: true, mode: 0o700 })
+        // Its own process group. The user's environment, without the variables C3Code
+        // keeps for itself (src/shellEnv.ts), with this provider's changes. The token goes
+        // through stdin, because other programs of this user can read the environment.
+        const env: Record<string, string> = { ...baseEnv, ...proxyEnv(baseEnv) }
+        for (const [name, value] of Object.entries(options.providerEnv?.[agent.provider] ?? {})) {
+          if (value === null) delete env[name]
+          else env[name] = value
+        }
         const child = spawn(provider.command, [...provider.args], {
           cwd,
           detached: true,
           stdio: ["pipe", "pipe", "ignore"],
           // Loopback is added to NO_PROXY, so C3Code's server is never proxied (src/proxy.ts).
-          env: { ...baseEnv, [MARKER]: launchId, ...proxyEnv(baseEnv) },
+          env: { ...env, [MARKER]: launchId },
         })
         const unrecorded: Launch = { launchId, pid: child.pid ?? null, startTime: null }
         child.stdin.on("error", () => {})
@@ -173,8 +227,8 @@ export const layer = (options: SupervisorOptions) =>
           return
         }
         const launch: Launch = { launchId, pid, startTime }
-        const adapter = makeAdapter(agent.provider)
-        running.set(launchId, { child, adapter })
+        const adapter = makeAdapter(agent.provider, { access })
+        running.set(launchId, { child, adapter, token })
         createInterface({ input: child.stdout }).on("line", (text) => {
           const signals = adapter.decode(text)
           if (signals.length > 0) {
@@ -194,6 +248,7 @@ export const layer = (options: SupervisorOptions) =>
             role: agent.role,
             resume: saved.sessionId,
             secret: options.secrets?.[agent.provider] ?? null,
+            access,
           }),
         )
         yield* Effect.sleep(options.readyTimeoutMs ?? 30_000).pipe(
@@ -218,6 +273,15 @@ export const layer = (options: SupervisorOptions) =>
       const stop = Effect.fnUntraced(function* (teamId: string, agent: Agent, launch: Launch) {
         if (stopping.has(launch.launchId)) return
         stopping.add(launch.launchId)
+        // Withdraw what nobody answered before closing (M3 plan 3.5). The user can no longer
+        // answer them: the team is not active, and they are voided when the launch ends.
+        const target = running.get(launch.launchId)
+        const team = yield* Effect.orDie(store.load(teamId))
+        for (const a of team.approvals) {
+          if (a.launchId !== launch.launchId || a.state !== "pending" || answered.has(a.id)) continue
+          answered.add(a.id)
+          target?.child.stdin?.write(target.adapter.cancel(a.key))
+        }
         // Close the program, not just its turn. Interrupting alone could let it act on
         // messages it already has. Closing its input means it cannot get any more.
         running.get(launch.launchId)?.child.stdin?.end()
@@ -228,7 +292,46 @@ export const layer = (options: SupervisorOptions) =>
         )
       })
 
+      /** Writes each saved decision to the agent that asked, once. */
+      const deliverDecisions = Effect.fnUntraced(function* (teamId: string) {
+        const team = yield* Effect.orDie(store.load(teamId))
+        for (const a of team.approvals) {
+          if ((a.state !== "approved" && a.state !== "denied") || answered.has(a.id)) continue
+          const target = running.get(a.launchId)
+          if (target === undefined) continue
+          answered.add(a.id)
+          yield* crash("before-answer", own(team.agents, a.agentId)!)
+          target.child.stdin?.write(target.adapter.answer(a.key, a.state === "approved", a.note))
+          yield* crash("after-answer", own(team.agents, a.agentId)!)
+        }
+      })
+
+      /** Lists each task's changes once its worker has submitted and finished the turn (M3 plan 3.6). */
+      const checkScopes = Effect.fnUntraced(function* (teamId: string) {
+        const team = yield* Effect.orDie(store.load(teamId))
+        for (const agent of Object.values(team.agents)) {
+          const worktree = own(team.worktrees, agent.id)
+          const { taskId } = agent
+          if (worktree === undefined || taskId === null || own(team.results, taskId) === undefined) continue
+          if (own(team.scopes, taskId) !== undefined || agent.turn !== null || checking.has(taskId)) continue
+          const contract = team.approved?.plan.tasks.find((t) => t.taskId === taskId)
+          if (contract === undefined) continue
+          checking.add(taskId)
+          const changed = yield* Effect.promise(() => changedFiles(worktree.path, worktree.base))
+          checking.delete(taskId)
+          if (changed === null) continue
+          yield* system(teamId, {
+            _tag: "RecordScope",
+            taskId,
+            changed,
+            outside: outsideScope(changed, contract.scope),
+          })
+        }
+      })
+
       const reconcile = Effect.fnUntraced(function* (teamId: string) {
+        yield* deliverDecisions(teamId)
+        yield* checkScopes(teamId)
         const ids = Object.keys((yield* Effect.orDie(store.load(teamId))).agents)
         for (const id of ids) {
           // Load again each time: an earlier step or the user may have changed the team.
@@ -293,6 +396,25 @@ export const layer = (options: SupervisorOptions) =>
             // Save the denial first. If saving fails, the agent gets no reply, and nothing is approved.
             yield* system(teamId, { _tag: "RecordDenial", ...launch })
             return running.get(launchId)?.child.stdin?.write(signal.reply)
+          case "ask": {
+            const target = running.get(launchId)
+            if (target === undefined) return
+            // The request is saved and shown to the user, so it must never hold the agent's credential.
+            const request = redact(signal.request, target.token)
+            const saved = yield* system(teamId, { _tag: "RequestApproval", ...launch, key: signal.key, request })
+            // Not allowed now (for example, outside a turn): it is declined at once and nothing runs.
+            if (saved === undefined) return target.child.stdin?.write(target.adapter.answer(signal.key, false, null))
+            const agent = own((yield* Effect.orDie(store.load(teamId))).agents, agentId)
+            if (agent !== undefined) yield* crash("after-ask", agent)
+            return
+          }
+          case "done":
+            return yield* system(teamId, { _tag: "RecordActionDone", ...launch, key: signal.key })
+          case "unapproved": {
+            const token = running.get(launchId)?.token ?? ""
+            const detail = signal.detail === null ? null : hide(signal.detail, token).slice(0, 1000)
+            return yield* system(teamId, { _tag: "RecordUnapproved", ...launch, tool: signal.tool, detail })
+          }
           case "fault":
             return yield* system(teamId, { _tag: "RecordFault", ...launch, reason: signal.reason })
         }
@@ -356,3 +478,18 @@ export const layer = (options: SupervisorOptions) =>
       return Context.make(Supervisor, { started: true as const }).pipe(Context.add(Recheck, { agent: recheck }))
     }),
   )
+
+const hide = (text: string, token: string) => (token.length >= 8 ? text.split(token).join("[REDACTED]") : text)
+
+/** Removes the agent's credential from everything it asked, before the request is saved. */
+const redact = (request: ApprovalRequest, token: string): ApprovalRequest => {
+  const clean = (value: string | null) => (value === null ? null : hide(value, token))
+  return {
+    kind: request.kind,
+    tool: clean(request.tool),
+    command: clean(request.command),
+    cwd: clean(request.cwd),
+    reason: clean(request.reason),
+    files: request.files === null ? null : request.files.map((f) => hide(f, token)),
+  }
+}

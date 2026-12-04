@@ -20,6 +20,8 @@ export interface BridgeHello {
   readonly secret: string | null
   /** The agent's standing instructions from C3Code. Absent from older C3Code tests. */
   readonly instructions: string | null
+  /** "worker-tools" (M3): the agent reads, edits and runs commands, each asked for. Default "none". */
+  readonly access: "none" | "worker-tools"
 }
 
 /** One turn from C3Code: its id and its text. */
@@ -71,14 +73,15 @@ export const readStdin = (onLine: (value: Json) => void, onEnd: () => void) => {
 }
 
 export const parseHello = (value: Json): BridgeHello | null => {
-  const { kind, mcpUrl, token, role, resume, secret, instructions = null } = value
+  const { kind, mcpUrl, token, role, resume, secret, instructions = null, access = "none" } = value
   if (kind !== "hello" || typeof mcpUrl !== "string" || typeof token !== "string" || typeof role !== "string") {
     return null
   }
   if (resume !== null && typeof resume !== "string") return null
   if (secret !== null && typeof secret !== "string") return null
   if (instructions !== null && typeof instructions !== "string") return null
-  return { mcpUrl, token, role, resume, secret, instructions }
+  if (access !== "none" && access !== "worker-tools") return null
+  return { mcpUrl, token, role, resume, secret, instructions, access }
 }
 
 export const parseTurn = (value: Json): BridgeTurn | null => {

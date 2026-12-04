@@ -8,7 +8,9 @@
  * (`developerInstructions`), and reports ready. Each turn from C3Code goes in as
  * `turn/start`, with C3Code's turn id as the request id, so the reply can be matched.
  * C3Code's MCP tools run without asking (`default_tools_approval_mode = "approve"`);
- * every other approval is decided, and denied, by C3Code.
+ * every other approval is decided by C3Code. Without worker tools it denies them all;
+ * a worker with tools (M3) gets a workspace-write sandbox with no network, and each
+ * request goes to the user (`approval_policy = "untrusted"`, reviewer `user`).
  *
  * Only the stable app-server API is used (no `experimentalApi`). The C3Code
  * credential goes only in the `thread/start` request over stdio.
@@ -30,7 +32,7 @@ import { join } from "node:path"
 import { createInterface } from "node:readline"
 import { proxyEnv, proxySummary } from "../src/proxy.ts"
 import { agentBaseEnv } from "../src/shellEnv.ts"
-import { configToml, KEY_NAME, sharedOverrides } from "./codexConfig.ts"
+import { configToml, KEY_NAME, sharedOverrides, workerConfigToml } from "./codexConfig.ts"
 import {
   type BridgeHello,
   isAuth,
@@ -297,8 +299,13 @@ const start = async (hello: BridgeHello) => {
   const codexHome = auth === "subscription" ? args["codex-home"]! : join(home, "codex-home")
   if (auth === "api-key") mkdirSync(codexHome, { mode: 0o700 })
   mkdirSync(join(home, "tmp"), { mode: 0o700 })
-  if (!shared) writeFileSync(join(codexHome, "config.toml"), configToml(args.model, auth), { mode: 0o600 })
-  const cliArgs = ["app-server", ...(shared ? sharedOverrides(args.model).flatMap((o) => ["-c", o]) : [])]
+  const worker = hello.access === "worker-tools"
+  if (!shared) {
+    const toml = worker ? workerConfigToml(args.model, auth) : configToml(args.model, auth)
+    writeFileSync(join(codexHome, "config.toml"), toml, { mode: 0o600 })
+  }
+  const cliArgs = ["app-server", ...(shared ? sharedOverrides(args.model, worker).flatMap((o) => ["-c", o]) : [])]
+  report.set("access", hello.access)
   // The user's shell environment, as C3Code gave it to this bridge, without the variables
   // C3Code keeps for itself (src/shellEnv.ts). What follows replaces the rest.
   const base = agentBaseEnv(process.env)
@@ -386,9 +393,10 @@ const start = async (hello: BridgeHello) => {
     cwd: process.cwd(),
     ...(hello.instructions === null ? {} : { developerInstructions: hello.instructions }),
     model: args.model,
-    approvalPolicy: "on-request",
+    approvalPolicy: worker ? "untrusted" : "on-request",
+    // Only the user approves. Any automatic reviewer stops the team (src/realAdapters.ts).
     approvalsReviewer: "user",
-    sandbox: "read-only",
+    sandbox: worker ? "workspace-write" : "read-only",
     serviceName: "c3code-m1",
     ...(shared ? { ephemeral: true } : {}),
     config: {

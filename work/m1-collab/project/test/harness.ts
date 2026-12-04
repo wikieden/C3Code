@@ -46,6 +46,10 @@ export interface ServerOptions {
   readonly readyTimeoutMs?: number
   /** Start agents through a separate launcher program. */
   readonly launcher?: boolean
+  /** M3: worker tools, a repository for worktrees, and per-provider environment changes. */
+  readonly access?: "none" | "worker-tools"
+  readonly repo?: string
+  readonly providerEnv?: Readonly<Record<string, Readonly<Record<string, string | null>>>>
 }
 
 export class World {
@@ -93,6 +97,9 @@ export class World {
       crashAt: options.crashAt,
       workRoot: this.workRoot,
       readyTimeoutMs: options.readyTimeoutMs,
+      access: options.access,
+      repo: options.repo,
+      providerEnv: options.providerEnv,
     }
     writeFileSync(join(this.dir, "config.json"), JSON.stringify(config))
     rmSync(this.tokenPath, { force: true })

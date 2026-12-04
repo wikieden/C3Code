@@ -19,6 +19,10 @@ interface Config {
   readonly workRoot: string
   readonly readyTimeoutMs?: number
   readonly crashAt?: string
+  /** M3 only. See SupervisorOptions. */
+  readonly access?: Supervisor.SupervisorOptions["access"]
+  readonly repo?: string
+  readonly providerEnv?: Supervisor.SupervisorOptions["providerEnv"]
 }
 
 const configPath = process.argv[2]
@@ -36,6 +40,9 @@ const supervisor = Supervisor.layer({
   workRoot: config.workRoot,
   readyTimeoutMs: config.readyTimeoutMs,
   crashAt: config.crashAt,
+  access: config.access,
+  repo: config.repo,
+  providerEnv: config.providerEnv,
 })
 
 const server = HttpRouter.serve(routes({ port: config.port, userToken }), { disableLogger: true }).pipe(
