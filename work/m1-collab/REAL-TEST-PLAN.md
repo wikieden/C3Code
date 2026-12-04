@@ -522,7 +522,7 @@ cd work/m1-collab/project && node_modules/.bin/node r0/main.ts --provider claude
 - **报告**：新增 `environment`，记录来源、变量个数和被去掉的变量名。每个 bridge 记下自己去掉的变量名（`envRemoved`）。只记名字，不记值，因为值里可能有你自己的密钥。
 - **检查**：Codex 的 `uses-expected-login` 新增一条，`OPENAI_API_KEY`、`CODEX_API_KEY`、`OPENAI_BASE_URL` 都不能传给 Codex（Claude 原来就会检查 `ANTHROPIC_API_KEY`）。
 - **测试**：新增 `test/shellEnv.test.ts`，覆盖读取成功、启动文件有输出、失败、超时，以及去掉哪些变量；R2 新增一个模拟运行：shell 环境里有你自己的 OpenAI 和 Anthropic key、上层会话标记和别的配置目录，两个 CLI 都拿不到，报告里也没有它们的值。让 Supervisor 不去掉这些变量时，这个测试会失败。七项检查（`results/46-node26-*.log`）都通过，共 223 个测试。
-- **风险**：你 shell 里的其他密钥（比如 GitHub token）现在也会传给 CLI。现在的 agent 没有 shell 和读文件工具，读不到环境变量；以后给 agent 开放 shell 前，要重新决定是否按名字去掉密钥（DeepSeek superagent 去掉名字里含 KEY、PASSWORD、SECRET、TOKEN 的变量）。
+- **风险**：你 shell 里的其他密钥（比如 GitHub token）现在也会传给 CLI。现在的 agent 没有 shell 和读文件工具，读不到环境变量；以后给 agent 开放 shell 前，要重新决定是否按名字去掉密钥（DeepSeek superagent 去掉名字里含 KEY、PASSWORD、SECRET、TOKEN 的变量）。**已决定（2026-12-03）**：和 Orca、T3 Code 一样全部传入，不按名字过滤，见 [v0.1-plan.md](../../v0.1-plan.md) 决定 1。
 - **还没有用真实 CLI 验证。**
 
 
