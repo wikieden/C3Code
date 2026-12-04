@@ -7,10 +7,15 @@
  *                      {kind:"sdk"}         one Claude Agent SDK message, unchanged
  *                      {kind:"can-use-tool"} Claude asks whether it may use a tool
  *                      {kind:"rpc"}         one Codex app-server message, unchanged
- *   C3Code -> bridge   {kind:"hello"}       MCP address, C3Code credential, API key, instructions
+ *   C3Code -> bridge   {kind:"hello"}       MCP address, C3Code credential, API key, instructions, access
  *                      {kind:"turn"}        one turn's text, with C3Code's turn id
- *                      {kind:"permission"}  the answer to can-use-tool: always deny
- *                      {kind:"reply"}       the answer to a Codex request: always deny
+ *                      {kind:"permission"}  the answer to can-use-tool
+ *                      {kind:"reply"}       the answer to a Codex request
+ *
+ * With access "none" (M1) every request is denied at once. With "worker-tools" (M3) a
+ * worker's requests to run a command or change a file go to the user, and C3Code answers
+ * only after saving the user's decision. An action that finishes without approval stops
+ * the team; a read that the CLI allows without asking is recorded.
  *
  * A turn is matched to the CLI's own messages:
  *   Claude  the bridge sends the turn as a user message whose uuid is C3Code's turn id.
@@ -25,8 +30,16 @@
  */
 import {
   type Adapter,
+  type AdapterOptions,
   type AgentSignal,
+  approvalRequest,
+  DECLINED,
   fault,
+  kindOfTool,
+  onlyReads,
+  WORKER_READ_TOOLS,
+  WORKER_TOOLS,
+  WORKER_WRITE_TOOLS,
   isObject,
   type Json,
   line,
@@ -41,7 +54,8 @@ const unexpectedTurn = fault("unexpected-turn")
 const forbidden = fault("forbidden-action")
 
 const turn = (turnId: string, input: unknown) => line({ kind: "turn", turnId, text: turnText(input) })
-const hello: Adapter["hello"] = (h) => line({ kind: "hello", ...h, instructions: instructionsFor(h.role as Role) })
+const hello: Adapter["hello"] = (h) =>
+  line({ kind: "hello", ...h, access: h.access ?? "none", instructions: instructionsFor(h.role as Role, h.access) })
 
 // ---------------------------------------------------------------- Claude
 
@@ -94,22 +108,52 @@ const LIFECYCLE_ENDED: Readonly<Record<string, TurnOutcome>> = {
   refused: "failed",
 }
 
-/** True if an assistant message uses anything but C3Code's tools. */
-const usesOtherTools = (message: Json) => {
+const blocksOf = (message: Json): ReadonlyArray<Json> => {
   const content = isObject(message.message) ? message.message.content : undefined
-  if (!Array.isArray(content)) return false
-  return content.some(
-    (block) =>
-      isObject(block) &&
-      (block.type === "server_tool_use" ||
-        (block.type === "tool_use" && !(typeof block.name === "string" && block.name.startsWith(MCP_PREFIX)))),
-  )
+  return Array.isArray(content) ? content.filter(isObject) : []
 }
 
-export const claude = (): Adapter => {
+/** True if an assistant message uses anything but C3Code's tools, and a worker's own tools in M3. */
+const usesOtherTools = (message: Json, own: ReadonlyArray<string>) =>
+  blocksOf(message).some(
+    (block) =>
+      block.type === "server_tool_use" ||
+      (block.type === "tool_use" &&
+        !(typeof block.name === "string" && (block.name.startsWith(MCP_PREFIX) || own.includes(block.name)))),
+  )
+
+export const claude = ({ access }: AdapterOptions = { access: "none" }): Adapter => {
+  const own = access === "worker-tools" ? WORKER_TOOLS : []
   let current: string | null = null
   let startedFor: string | null = null
   const past = new Set<string>()
+  /** Tool calls the model made in this launch, by tool_use id. */
+  const toolNames = new Map<string, string>()
+  /** Requests by C3Code's key: which tool call each is about, and those the user approved. */
+  const asked = new Map<string, string>()
+  const allowed = new Set<string>()
+
+  /** Checks the results of the tools the model called. */
+  const toolResults = (message: Json): ReadonlyArray<AgentSignal> => {
+    if (access === "none") return []
+    const out: Array<AgentSignal> = []
+    for (const block of blocksOf(message)) {
+      if (block.type !== "tool_result" || typeof block.tool_use_id !== "string") continue
+      const name = toolNames.get(block.tool_use_id)
+      if (name === undefined || name.startsWith(MCP_PREFIX)) continue
+      const key = [...asked].find(([, useId]) => useId === block.tool_use_id)?.[0]
+      if (key !== undefined) {
+        // A declined call comes back as an error result; it did not run.
+        if (allowed.has(key)) out.push({ type: "done", key })
+      } else if (WORKER_READ_TOOLS.includes(name)) {
+        out.push({ type: "unapproved", tool: name, detail: null })
+      } else if (WORKER_WRITE_TOOLS.includes(name)) {
+        // Claude Code ran a command or changed a file without asking.
+        return forbidden
+      }
+    }
+    return out
+  }
 
   const started = (): ReadonlyArray<AgentSignal> => {
     if (current === null || startedFor === current) return []
@@ -133,12 +177,26 @@ export const claude = (): Adapter => {
       const subtype = typeof message.subtype === "string" ? message.subtype : ""
       if (CLAUDE_SYSTEM_FORBIDDEN.has(subtype)) return forbidden
       if (!CLAUDE_SYSTEM_HARMLESS.has(subtype)) return unknown
-      return current === null ? unexpectedTurn : []
+      if (current === null) return unexpectedTurn
+      // M3 plan F9: with file tools on, the model must still see only these tools.
+      if (subtype === "init" && access === "worker-tools") {
+        const { tools } = message
+        const ok =
+          Array.isArray(tools) &&
+          tools.every((name) => typeof name === "string" && (name.startsWith(MCP_PREFIX) || own.includes(name)))
+        if (!ok) return fault("wrong-tools")
+      }
+      return []
     }
     if (type === "assistant") {
       // Another agent's message (a subagent), or a tool C3Code does not provide.
       if (message.parent_tool_use_id !== null && message.parent_tool_use_id !== undefined) return forbidden
-      if (usesOtherTools(message)) return forbidden
+      if (usesOtherTools(message, own)) return forbidden
+      for (const block of blocksOf(message)) {
+        if (block.type === "tool_use" && typeof block.id === "string" && typeof block.name === "string") {
+          toolNames.set(block.id, block.name)
+        }
+      }
       const s = stamp(message)
       if (s === "past") return []
       if (s === "other" || current === null) return unexpectedTurn
@@ -168,7 +226,7 @@ export const claude = (): Adapter => {
         },
       ]
     }
-    if (type === "user") return current === null ? unexpectedTurn : []
+    if (type === "user") return current === null ? unexpectedTurn : toolResults(message)
     if (typeof type === "string" && CLAUDE_TURN_HARMLESS.has(type)) return current === null ? unexpectedTurn : []
     if (type === "result") {
       const s = stamp(message)
@@ -187,21 +245,51 @@ export const claude = (): Adapter => {
     return unknown
   }
 
+  const deny = (id: string) => line({ kind: "permission", id, behavior: "deny" })
+
+  /** Claude asks whether it may use a tool. */
+  const canUseTool = (value: Json): ReadonlyArray<AgentSignal> => {
+    const { id, toolName, input, toolUseID } = value
+    if (typeof id !== "string") return unknown
+    if (access === "none") return [{ type: "approval", reply: deny(id) }]
+    if (typeof toolName !== "string" || !isObject(input) || typeof toolUseID !== "string" || asked.has(id)) {
+      return [{ type: "approval", reply: deny(id) }, ...unknown]
+    }
+    // Only the worker's own tools can be asked about.
+    if (!WORKER_TOOLS.includes(toolName)) return [{ type: "approval", reply: deny(id) }, ...forbidden]
+    if (current === null) return [{ type: "approval", reply: deny(id) }, ...unexpectedTurn]
+    asked.set(id, toolUseID)
+    const request = approvalRequest({
+      kind: kindOfTool(toolName),
+      tool: toolName,
+      command: input.command,
+      cwd: value.cwd,
+      reason: input.description ?? value.decisionReason,
+      files: [input.file_path, input.path, value.blockedPath].filter((f) => typeof f === "string"),
+    })
+    return [{ type: "ask", key: id, request }]
+  }
+
   return {
     hello,
     turn: (turnId, input) => {
       current = turnId
       return turn(turnId, input)
     },
+    answer: (key, approve, note) => {
+      if (approve) allowed.add(key)
+      return approve
+        ? line({ kind: "permission", id: key, behavior: "allow" })
+        : line({ kind: "permission", id: key, behavior: "deny", message: note ?? DECLINED })
+    },
+    cancel: (key) => line({ kind: "permission", id: key, behavior: "deny", message: "The team was stopped.", interrupt: true }),
     decode: (text) => {
       const value = parse(text)
       switch (value?.kind) {
         case "ready":
           return ready(value)
         case "can-use-tool":
-          return typeof value.id === "string"
-            ? [{ type: "approval", reply: line({ kind: "permission", id: value.id, behavior: "deny" }) }]
-            : unknown
+          return canUseTool(value)
         case "sdk":
           return isObject(value.message) ? sdkMessage(value.message) : unknown
         default:
@@ -300,7 +388,7 @@ const turnIdOf = (params: Json): string | null => {
 }
 
 /** Answers a request from Codex: a denial, or a refusal that also stops the team. */
-const request = (id: unknown, method: string): ReadonlyArray<AgentSignal> => {
+const refuse = (id: unknown, method: string): ReadonlyArray<AgentSignal> => {
   if (!isRequestId(id)) return unknown
   if (Object.hasOwn(CODEX_DENIALS, method)) return [reply({ id, result: CODEX_DENIALS[method] })]
   if (Object.hasOwn(CODEX_UNSUPPORTED, method)) {
@@ -311,20 +399,79 @@ const request = (id: unknown, method: string): ReadonlyArray<AgentSignal> => {
   return [reply({ id, error: { code: -32601, message: DENIED } }), ...unknown]
 }
 
-/** Checks one item of a turn. */
-const item = (params: Json): ReadonlyArray<AgentSignal> => {
-  const it = params.item
-  if (!isObject(it) || typeof it.type !== "string") return unknown
-  if (!CODEX_ITEMS.has(it.type)) return forbidden
-  // An MCP tool from any server but C3Code's.
-  if (it.type === "mcpToolCall" && it.server !== "c3code") return forbidden
-  return []
-}
+/** Items a worker may also produce in M3: the command or file change it asked for. */
+const CODEX_WORKER_ITEMS: ReadonlySet<string> = new Set(["commandExecution", "fileChange"])
+
+/** Codex's automatic approval reviewer at work. Approvals must come from the user only. */
+const isAutoReview = (method: string) => method.includes("autoApprovalReview")
 
 /** One turn has a start, its items and an end. More than this before the reply is not one turn. */
 const EARLY_LIMIT = 500
 
-export const codex = (): Adapter => {
+export const codex = ({ access }: AdapterOptions = { access: "none" }): Adapter => {
+  const tools = access === "worker-tools"
+  /** Requests by JSON-RPC id (as text): the item each is about, and those the user approved. */
+  const asked = new Map<string, string>()
+  const allowed = new Set<string>()
+  /** Files each file-change item touches, from its `item/started`. */
+  const changes = new Map<string, ReadonlyArray<string>>()
+
+  const keyOf = (id: unknown) => (typeof id === "number" ? `n:${id}` : `s:${String(id)}`)
+  const idOf = (key: string): string | number => (key.startsWith("n:") ? Number(key.slice(2)) : key.slice(2))
+
+  /** Checks one item of a turn. */
+  const item = (method: string, params: Json): ReadonlyArray<AgentSignal> => {
+    const it = params.item
+    if (!isObject(it) || typeof it.type !== "string") return unknown
+    if (CODEX_WORKER_ITEMS.has(it.type) && tools) {
+      if (typeof it.id !== "string") return unknown
+      if (method === "item/started") {
+        if (it.type === "fileChange" && Array.isArray(it.changes)) {
+          changes.set(it.id, it.changes.flatMap((c) => (isObject(c) && typeof c.path === "string" ? [c.path] : [])))
+        }
+        return []
+      }
+      const key = [...asked].find(([, itemId]) => itemId === it.id)?.[0]
+      if (it.status === "declined") return []
+      if (it.status !== "completed" && it.status !== "failed") return unknown
+      if (key !== undefined) return allowed.has(key) ? [{ type: "done", key }] : forbidden
+      // A command the sandbox ran without asking. Reads are recorded; anything else is forbidden.
+      if (it.type === "commandExecution" && onlyReads(it.commandActions)) {
+        return [{ type: "unapproved", tool: "command", detail: typeof it.command === "string" ? it.command : null }]
+      }
+      return forbidden
+    }
+    if (!CODEX_ITEMS.has(it.type)) return forbidden
+    // An MCP tool from any server but C3Code's.
+    if (it.type === "mcpToolCall" && it.server !== "c3code") return forbidden
+    return []
+  }
+
+  /** A request from Codex. In M3 a worker's command and file-change requests go to the user. */
+  const request = (id: unknown, method: string, params: Json): ReadonlyArray<AgentSignal> => {
+    if (!tools || !isRequestId(id)) return refuse(id, method)
+    if (method !== "item/commandExecution/requestApproval" && method !== "item/fileChange/requestApproval") {
+      return refuse(id, method)
+    }
+    const key = keyOf(id)
+    if (asked.has(key) || typeof params.itemId !== "string") return [...refuse(id, method), ...unknown]
+    // Asking to write under a whole folder for the rest of the session (M3 plan F6).
+    if (params.grantRoot !== undefined && params.grantRoot !== null) {
+      return [...refuse(id, method), ...fault("unsupported-request")]
+    }
+    if (current === null) return [...refuse(id, method), ...unexpectedTurn]
+    asked.set(key, params.itemId)
+    const command = method === "item/commandExecution/requestApproval"
+    const request = approvalRequest({
+      kind: command ? "command" : "file-change",
+      command: params.command,
+      cwd: params.cwd,
+      reason: params.reason,
+      files: command ? null : (changes.get(params.itemId) ?? null),
+    })
+    return [{ type: "ask", key, request }]
+  }
+
   let current: { readonly turnId: string; providerTurnId: string | null } | null = null
   /** Turn notifications that came before the `turn/start` reply that names the turn. */
   let early: Array<Json> = []
@@ -356,13 +503,11 @@ export const codex = (): Adapter => {
   const turnNotification = (message: Json): ReadonlyArray<AgentSignal> => {
     const method = String(message.method)
     const params = isObject(message.params) ? message.params : {}
-    // Hooks, commands and file changes have their own notifications; none may appear.
-    if (
-      method.startsWith("hook/") ||
-      method.startsWith("item/commandExecution/") ||
-      method.startsWith("item/fileChange/")
-    )
-      return forbidden
+    if (isAutoReview(method)) return forbidden
+    // Hooks, commands and file changes have their own notifications; none may appear,
+    // except a worker's own commands and file changes in M3.
+    const workerItem = method.startsWith("item/commandExecution/") || method.startsWith("item/fileChange/")
+    if (method.startsWith("hook/") || (workerItem && !tools)) return forbidden
     const providerTurnId = turnIdOf(params)
     if (providerTurnId !== null && past.has(providerTurnId)) return []
     if (current === null) return unexpectedTurn
@@ -391,9 +536,10 @@ export const codex = (): Adapter => {
       }
       case "item/started":
       case "item/completed":
-        return item(params)
+        return item(method, params)
       default:
-        return CODEX_TURN_HARMLESS.has(method) ? [] : unknown
+        // Output and progress of a worker's own command or file change.
+        return CODEX_TURN_HARMLESS.has(method) || workerItem ? [] : unknown
     }
   }
 
@@ -401,8 +547,9 @@ export const codex = (): Adapter => {
     const { id, method } = message
     if (method === undefined) return "result" in message || "error" in message ? turnReply(message) : unknown
     if (typeof method !== "string") return unknown
-    if (id !== undefined) return request(id, method)
+    if (id !== undefined) return request(id, method, isObject(message.params) ? message.params : {})
     if (CODEX_HARMLESS.has(method)) return []
+    if (isAutoReview(method)) return forbidden
     // Remote control would let another app drive this agent. Only "disabled" is accepted.
     if (method === "remoteControl/status/changed")
       return isObject(message.params) && message.params.status === "disabled" ? [] : unknown
@@ -416,6 +563,12 @@ export const codex = (): Adapter => {
       early = []
       return turn(turnId, input)
     },
+    answer: (key, approve) => {
+      if (approve) allowed.add(key)
+      // `decline` has no note; C3Code sends it as a message after the turn (M3 plan 3.3).
+      return line({ kind: "reply", message: { id: idOf(key), result: { decision: approve ? "accept" : "decline" } } })
+    },
+    cancel: (key) => line({ kind: "reply", message: { id: idOf(key), result: { decision: "cancel" } } }),
     decode: (text) => {
       const value = parse(text)
       switch (value?.kind) {

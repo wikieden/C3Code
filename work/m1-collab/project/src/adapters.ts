@@ -2,16 +2,25 @@
  * Turns each simulated provider's messages into signals C3Code understands, one
  * JSON message per line. Formats and timing differ on purpose. They are NOT
  * Claude's or Codex's protocol, but cover the same kinds of cases:
- *   sim-a  matches a turn to the id C3Code sent, and results list the ids they answer
- *   sim-b  creates its own turn ids, and can send turn events before its reply
+ *   sim-a  matches a turn to the id C3Code sent, and results list the ids they answer.
+ *          Like Claude, it asks by tool name, and a declined reply carries the note.
+ *   sim-b  creates its own turn ids, and can send turn events before its reply.
+ *          Like Codex, it asks by item, and a declined reply has no note.
  *
  * Each launch has its own adapter. Anything it does not recognize is a fault:
  * only messages listed here as harmless are ignored.
  */
 import {
   type Adapter,
+  type AdapterOptions,
   type AgentSignal,
+  approvalRequest,
+  DECLINED,
   fault,
+  kindOfTool,
+  onlyReads,
+  WORKER_READ_TOOLS,
+  WORKER_WRITE_TOOLS,
   isObject,
   isStrings,
   type Json,
@@ -23,11 +32,16 @@ import {
 import type { Provider, TurnOutcome } from "./contracts.ts"
 import { claude, codex } from "./realAdapters.ts"
 
-export type { Adapter, AgentSignal, Hello } from "./adapterKit.ts"
+export type { Access, Adapter, AdapterOptions, AgentSignal, Hello } from "./adapterKit.ts"
 
-const simA = (): Adapter => {
+const forbidden = fault("forbidden-action")
+
+const simA = ({ access }: AdapterOptions): Adapter => {
   let current: string | null = null
   const past = new Set<string>()
+  /** Requests asked in this launch, and those the user approved. */
+  const asked = new Set<string>()
+  const allowed = new Set<string>()
   const outcomes: Readonly<Record<string, TurnOutcome>> = {
     success: "completed",
     error: "failed",
@@ -35,11 +49,16 @@ const simA = (): Adapter => {
   }
   return {
     // Only these fields: a simulated agent never gets an API key.
-    hello: ({ mcpUrl, token, role, resume }) => line({ type: "hello", mcpUrl, token, role, resume }),
+    hello: ({ mcpUrl, token, role, resume, access }) => line({ type: "hello", mcpUrl, token, role, resume, access }),
     turn: (turnId, input) => {
       current = turnId
       return line({ type: "turn", uuid: turnId, input })
     },
+    answer: (key, approve, note) => {
+      if (approve) allowed.add(key)
+      return line({ type: "permission", id: key, behavior: approve ? "allow" : "deny", message: note ?? DECLINED })
+    },
+    cancel: (key) => line({ type: "permission", id: key, behavior: "deny", message: "The team was stopped." }),
     decode: (text) => {
       const value = parse(text)
       switch (value?.event) {
@@ -64,10 +83,38 @@ const simA = (): Adapter => {
           current = null
           return [{ type: "ended", turnId, providerTurnId: turnId, outcome }]
         }
-        case "can-use-tool":
-          return typeof value.id === "string"
-            ? [{ type: "approval", reply: line({ type: "permission", id: value.id, behavior: "deny" }) }]
-            : unknown
+        case "can-use-tool": {
+          if (typeof value.id !== "string") return unknown
+          if (access === "none") {
+            return [{ type: "approval", reply: line({ type: "permission", id: value.id, behavior: "deny" }) }]
+          }
+          const { id, tool, input } = value
+          if (typeof tool !== "string" || !isObject(input) || asked.has(id)) return unknown
+          if (current === null) return fault("unexpected-turn")
+          asked.add(id)
+          const request = approvalRequest({
+            kind: kindOfTool(tool),
+            tool,
+            command: input.command,
+            cwd: value.cwd,
+            reason: input.description,
+            files: typeof input.file_path === "string" ? [input.file_path] : null,
+          })
+          return [{ type: "ask", key: id, request }]
+        }
+        case "tool-result": {
+          const { id, tool } = value
+          if (access === "none" || typeof tool !== "string") return unknown
+          if (current === null) return fault("unexpected-turn")
+          if (typeof id === "string" && asked.has(id)) {
+            // A declined action that ran anyway.
+            return allowed.has(id) ? [{ type: "done", key: id }] : forbidden
+          }
+          if (WORKER_READ_TOOLS.includes(tool)) {
+            return [{ type: "unapproved", tool, detail: typeof value.path === "string" ? value.path : null }]
+          }
+          return WORKER_WRITE_TOOLS.includes(tool) ? forbidden : unknown
+        }
         default:
           return unknown
       }
@@ -75,12 +122,15 @@ const simA = (): Adapter => {
   }
 }
 
-const simB = (): Adapter => {
+const simB = ({ access }: AdapterOptions): Adapter => {
   let current: { readonly turnId: string; providerTurnId: string | null } | null = null
   /** Turn events that arrived before the reply that gives the provider's turn id. */
   let early: Array<Json> = []
   const past = new Set<string>()
   const pastRequests = new Set<string>()
+  /** The item each request is about, and the requests the user approved. */
+  const items = new Map<string, string>()
+  const allowed = new Set<string>()
   const outcomes: Readonly<Record<string, TurnOutcome>> = {
     completed: "completed",
     failed: "failed",
@@ -131,7 +181,13 @@ const simB = (): Adapter => {
   }
 
   return {
-    hello: ({ mcpUrl, token, role, resume }) => line({ method: "initialize", params: { mcpUrl, token, role, resume } }),
+    hello: ({ mcpUrl, token, role, resume, access }) =>
+      line({ method: "initialize", params: { mcpUrl, token, role, resume, access } }),
+    answer: (key, approve) => {
+      if (approve) allowed.add(key)
+      return line({ id: key, result: { decision: approve ? "accept" : "decline" } })
+    },
+    cancel: (key) => line({ id: key, result: { decision: "cancel" } }),
     turn: (turnId, input) => {
       current = { turnId, providerTurnId: null }
       early = []
@@ -149,10 +205,40 @@ const simB = (): Adapter => {
         case "turn/started":
         case "turn/completed":
           return turnEvent(value)
-        case "item/requestApproval":
-          return typeof value.id === "string"
-            ? [{ type: "approval", reply: line({ id: value.id, result: { decision: "decline" } }) }]
-            : unknown
+        case "item/requestApproval": {
+          if (typeof value.id !== "string") return unknown
+          if (access === "none") {
+            return [{ type: "approval", reply: line({ id: value.id, result: { decision: "decline" } }) }]
+          }
+          const params = isObject(value.params) ? value.params : {}
+          const { itemId, kind } = params
+          if (typeof itemId !== "string" || (kind !== "command" && kind !== "fileChange") || items.has(value.id)) {
+            return unknown
+          }
+          if (current === null) return fault("unexpected-turn")
+          items.set(value.id, itemId)
+          const request = approvalRequest({
+            kind: kind === "command" ? "command" : "file-change",
+            command: params.command,
+            cwd: params.cwd,
+            reason: params.reason,
+            files: params.files,
+          })
+          return [{ type: "ask", key: value.id, request }]
+        }
+        case "item/completed": {
+          const item = isObject(value.params) ? value.params.item : undefined
+          if (access === "none" || !isObject(item) || typeof item.id !== "string") return unknown
+          if (item.type !== "commandExecution" && item.type !== "fileChange") return unknown
+          if (current === null) return fault("unexpected-turn")
+          const key = [...items].find(([, itemId]) => itemId === item.id)?.[0]
+          if (key !== undefined) return allowed.has(key) ? [{ type: "done", key }] : forbidden
+          // A command its sandbox allows without asking, which only reads.
+          if (item.type === "commandExecution" && onlyReads(item.commandActions)) {
+            return [{ type: "unapproved", tool: "command", detail: typeof item.command === "string" ? item.command : null }]
+          }
+          return forbidden
+        }
         default:
           return unknown
       }
@@ -160,6 +246,12 @@ const simB = (): Adapter => {
   }
 }
 
-const ADAPTERS: Readonly<Record<Provider, () => Adapter>> = { "sim-a": simA, "sim-b": simB, claude, codex }
+const ADAPTERS: Readonly<Record<Provider, (options: AdapterOptions) => Adapter>> = {
+  "sim-a": simA,
+  "sim-b": simB,
+  claude,
+  codex,
+}
 
-export const makeAdapter = (provider: Provider): Adapter => ADAPTERS[provider]()
+export const makeAdapter = (provider: Provider, options: AdapterOptions = { access: "none" }): Adapter =>
+  ADAPTERS[provider](options)
