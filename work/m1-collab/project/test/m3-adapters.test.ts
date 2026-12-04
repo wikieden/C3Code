@@ -206,6 +206,7 @@ describe("Codex settings for a worker with tools", () => {
       'approval_policy = "untrusted"',
       'sandbox_mode = "workspace-write"',
       "network_access = false",
+      "exclude_slash_tmp = true",
       "shell_tool = true",
       'inherit = "all"',
     ])
@@ -221,6 +222,7 @@ describe("Codex settings for a worker with tools", () => {
     expect(new Set(keys).size).toBe(keys.length)
     expect(overrides).toContain('approval_policy="untrusted"')
     expect(overrides).toContain('shell_environment_policy.inherit="all"')
+    expect(overrides).toContain("sandbox_workspace_write.exclude_slash_tmp=true")
     expect(sharedOverrides("m")).toContain('shell_environment_policy.inherit="none"')
   })
 })

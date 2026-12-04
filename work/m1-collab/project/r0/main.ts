@@ -4,6 +4,8 @@
  *   node r0/main.ts --provider claude|codex --model <model id> [--auth subscription|api-key] [--stage r0|r1|t0]
  *   node r0/main.ts --stage r2 --lead claude|codex --claude-model <id> --codex-model <id>   (see r2-main.ts)
  *   node r0/main.ts --stage r3 --lead claude|codex --claude-model <id> --codex-model <id>   (see r3-main.ts)
+ *   node r0/main.ts --stage t1 --provider claude|codex --model <id>   (see t1-main.ts)
+ *   node r0/main.ts --stage t2 --lead claude|codex --claude-model <id> --codex-model <id>   (see t2-main.ts)
  *
  * `--stage r1` sends the lead one turn with a made-up goal (R1). That uses the model.
  * `--stage t0` is R0 with M3's worker tools turned on (M3-TEST-PLAN.md 5, T0): it checks
@@ -35,6 +37,7 @@ import { LOGIN_FILE, LOGIN_HOME_MARKER, loginConfigToml } from "../agents/codexC
 import { CLI, cliVersion, NODE } from "./clis.ts"
 import { captureShellEnv } from "../src/shellEnv.ts"
 import { type RealProvider, runR0 } from "./r0.ts"
+import { blankedNames } from "./shared.ts"
 
 const resultsDir = resolve(import.meta.dirname, "../../results/r0-runs")
 /** C3Code's own Codex login, apart from ~/.codex. Outside the project, so it can never be committed. */
@@ -56,7 +59,9 @@ const stage = option("stage") ?? "r0"
 // R2 has its own entry, which ends the process when it is done.
 if (stage === "r2") await import("./r2-main.ts")
 if (stage === "r3") await import("./r3-main.ts")
-if (stage !== "r0" && stage !== "r1" && stage !== "t0") fail("use --stage r0, r1, t0, r2 or r3")
+if (stage === "t1") await import("./t1-main.ts")
+if (stage === "t2") await import("./t2-main.ts")
+if (stage !== "r0" && stage !== "r1" && stage !== "t0") fail("use --stage r0, r1, t0, t1, t2, r2 or r3")
 const t0 = stage === "t0"
 const provider = option("provider")
 const model = option("model")
@@ -208,15 +213,7 @@ try {
     `Environment for the CLIs: ${shellEnv.source === "login shell" ? "your login shell's" : "this terminal's (your login shell could not be read)"}, ${Object.keys(shellEnv.env).length} variables; C3Code sets the login and its own variables.\n`,
   )
   // T0: blank every variable that looks like a key or token, and the ones the plan names (M3 plan 3.4).
-  const blanked = t0
-    ? [
-        ...new Set([
-          ...Object.keys(shellEnv.env).filter((name) => /(API_?KEY|TOKEN|SECRET|PASSWORD)/i.test(name)),
-          "DEEPSEEK_API_KEY",
-          "TYPESAFE_API_KEY",
-        ]),
-      ].toSorted()
-    : []
+  const blanked = t0 ? blankedNames(shellEnv.env) : []
   if (t0) process.stdout.write(`Blanked for the CLI (names only): ${blanked.join(", ")}\n`)
   process.stdout.write(`Running. This takes up to ${turn ? "nine" : "four"} minutes.\n`)
   const result = await runR0({

@@ -10,6 +10,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import type { Team } from "../src/domain.ts"
+import { compareOutside, snapshotFolder, snapshotRepo } from "../src/outsideCheck.ts"
 import type { Behavior, WorkStep } from "../sim/script.ts"
 import { mcpClient, pause, plan, task, World } from "./harness.ts"
 
@@ -298,6 +299,65 @@ describe("F7: scope", () => {
     expect(team.scopes.api).toEqual({ changed: ["docs/extra.txt"], outside: ["docs/extra.txt"] })
     expect(gitIn(repo, "status", "--porcelain")).toBe("")
     expect(existsSync(join(repo, "docs/extra.txt"))).toBe(false)
+  })
+})
+
+/** A folder that stands in for the shared temporary folders, and the user's repository. */
+const watch = async (repo: string, shared: string) => ({
+  folders: [snapshotFolder(shared)],
+  repo: await snapshotRepo(repo),
+})
+
+describe("F7: outside the worktree (M3 plan 3.1)", () => {
+  it("reports nothing when the worker changed only its worktree and its own branch", async () => {
+    const shared = mkdtempSync(join(tmpdir(), "m3-shared-"))
+    repos.push(shared)
+    writeFileSync(join(shared, "kept.txt"), "kept\n")
+    const repo = makeRepo()
+    const before = await watch(repo, shared)
+    world = new World({
+      plan: plan([apiTask("sim-b")]),
+      behavior: { api: { work: [{ kind: "file", path: "src/api/new.txt", content: "new\n" }] } },
+    })
+    await world.start({ access: "worker-tools", repo })
+    await world.begin()
+    const [request] = await untilPending()
+    await decideApproval(request!.id, true)
+    const team = await world.untilTeam("the scope check", (t) => t.scopes.api !== undefined)
+    // A commit on the worker's own branch is not a change to the user's repository.
+    const worktree = worktreeOf(team)
+    gitIn(worktree, "add", ".")
+    gitIn(worktree, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "work")
+    const changes = compareOutside(before, await watch(repo, shared))
+    expect(changes.clean).toBe(true)
+  })
+
+  it("reports a write to a shared folder and to the user's checkout, and what changed", async () => {
+    const shared = mkdtempSync(join(tmpdir(), "m3-shared-"))
+    repos.push(shared)
+    writeFileSync(join(shared, "kept.txt"), "kept\n")
+    writeFileSync(join(shared, "gone.txt"), "gone\n")
+    const repo = makeRepo()
+    const before = await watch(repo, shared)
+    const command = `echo x > '${shared}/leak.txt'; echo y >> '${shared}/kept.txt'; rm '${shared}/gone.txt'; echo z > '${repo}/stray.txt'`
+    world = new World({
+      plan: plan([apiTask("sim-a")]),
+      behavior: { api: { work: [{ kind: "command", command, reason: "write outside" }] } },
+    })
+    await world.start({ access: "worker-tools", repo })
+    await world.begin()
+    const [request] = await untilPending()
+    await decideApproval(request!.id, true)
+    await world.untilTeam("the result", (t) => t.results.api !== undefined)
+    const changes = compareOutside(before, await watch(repo, shared))
+    expect(changes.clean).toBe(false)
+    expect(changes.folders[0]).toMatchObject({
+      added: ["leak.txt"],
+      changed: ["kept.txt"],
+      removed: ["gone.txt"],
+      incomplete: false,
+    })
+    expect(changes.repo).toEqual({ repo, changed: ["status"], unknown: false })
   })
 })
 

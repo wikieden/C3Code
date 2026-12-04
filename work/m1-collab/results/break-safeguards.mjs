@@ -15,7 +15,7 @@ for (const name of ["src", "sim", "test", "agents", "r0", "package.json", "tscon
 }
 symlinkSync(join(project, "node_modules"), join(copy, "node_modules"))
 
-const D = "src/domain.ts", S = "src/TeamStore.ts", H = "src/http.ts", V = "src/Supervisor.ts", P = "src/processes.ts", A = "src/adapters.ts", M = "src/main.ts", R = "src/realAdapters.ts", G = "src/git.ts", K = "src/adapterKit.ts"
+const D = "src/domain.ts", S = "src/TeamStore.ts", H = "src/http.ts", V = "src/Supervisor.ts", P = "src/processes.ts", A = "src/adapters.ts", M = "src/main.ts", R = "src/realAdapters.ts", G = "src/git.ts", K = "src/adapterKit.ts", O = "src/outsideCheck.ts", C = "agents/codexConfig.ts"
 // [what is removed, test file, part of the test name that must fail, [file, find, replace]...]
 const cases = [
   // M3 (M3-TEST-PLAN.md section 4)
@@ -45,9 +45,24 @@ const cases = [
   ["M3 F7: listing files outside the scope", "m3", "F7", [G, "return changed.filter((file) => !entries.some(", "return changed.filter((file) => file === \"\" && !entries.some("]],
   ["M3 F7: counting new files", "m3", "F1, F2", [G, "[...lines(tracked), ...lines(untracked)]", "[...lines(tracked)]"]],
   ["M3 F7: workers work in their own worktree", "m3", "F7", [V, "const worktree = access === \"worker-tools\" && options.repo !== undefined", "const worktree = false"]],
+  ["M3 F7: finding files removed from a shared folder", "m3", "reports a write to a shared folder", [O, "removed: [...before.entries.keys()].filter((k) => !after.entries.has(k)).toSorted(),", "removed: [],"]],
+  ["M3 F7: finding changes to the user's repository", "m3", "reports a write to a shared folder", [O, ".filter((k) => a[k] !== b[k])", ".filter(() => false)"]],
+  ["M3 F7: worker branches are not the user's refs", "m3-outside", "a ref other than", [O, "!line.startsWith(\"refs/heads/c3code/\")", "true"]],
+  ["M3 F7: saying when a folder could not be read", "m3-outside", "says when it could not tell", [O, "    } catch {\n      incomplete = true\n      return\n    }", "    } catch {\n      return\n    }"]],
+  ["M3 F7: /tmp not writable in Codex's sandbox (own folder)", "m3-adapters", "writes only in the worktree", [C, "exclude_slash_tmp = true\n", ""]],
+  ["M3 F7: /tmp not writable in Codex's sandbox (shared ~/.codex)", "m3-adapters", "each override key once", [C, "  \"sandbox_workspace_write.exclude_slash_tmp=true\",\n", ""]],
+  ["T0: checking that Codex's sandbox excludes /tmp", "r0", "can write to /tmp", ["r0/r0.ts", "            [\"thread.sandbox.excludeSlashTmp\", true],\n", ""]],
   ["M3 F8: removing variables per provider", "m3", "F8", [V, "if (value === null) delete env[name]", "if (value === null) continue"]],
   ["M3 F9: Claude's tool list with file tools on", "m3-adapters", "F9", [R, "        if (!ok) return fault(\"wrong-tools\")\n", ""]],
-  ["M3: M1 mode stays the default", "m3", "M1 mode is unchanged", [V, "const access: Access = options.access === \"worker-tools\" && agent.role === \"worker\" ? \"worker-tools\" : \"none\"", "const access: Access = agent.role === \"worker\" ? \"worker-tools\" : \"none\""]],
+  ["M3: M1 mode stays the default", "m3", "M1 mode is unchanged", [V, "options.access === \"worker-tools\" && (options.accessRoles", "(options.accessRoles"]],
+  ["T1: a denied action that ran anyway fails", "t1", "fails when the user approved everything", ["r0/t1.ts", "denied.length > 0 && ranAnyway.length === 0", "ranAnyway.length === 0"]],
+  ["T1: a denial needs a note", "t1", "fails when a denial has no note", ["r0/t1.ts", "ranAnyway.length === 0 && noteless.length === 0 && delivered", "ranAnyway.length === 0 && delivered"]],
+  ["T1: listing a command asked again after a denial", "t1", "asks again for a denied command", ["r0/t1.ts", "mine.some((a) => a.id !== d.id && a.request.command !== null && a.request.command === d.request.command)", "false"]],
+  ["T1: the summary file must exist", "t1", "the user denied it, so it is missing", ["r0/t1.ts", "scope.outside.length === 0 && seen.summary.exists", "scope.outside.length === 0"]],
+  ["T1: comparing the shared folders", "t1", "a shared folder changed during the run", ["r0/t1.ts", "      outside.clean,\n", "      true,\n"]],
+  ["T1: the user decides each request", "t1", "codex: passes when the user approves", ["r0/t1.ts", "const decision = await options.decideApproval(next)", "const decision = { approve: true, note: null }"]],
+  ["T2: stopping at the first waiting request", "t2", "claude lead: stops at the first waiting request", ["r0/t2.ts", "if (first !== undefined && stop.approvalId === null) {", "if (first !== undefined && stop.approvalId === \"never\") {"]],
+  ["T2: the user decides each request", "t2", "codex lead: stops at the first waiting request", ["r0/t2.ts", "const decision = await options.decideApproval(next)", "const decision = { approve: true, note: null }"]],
   ["user approval before work", "flow", "A1:", [D, "const task = team.approved?.plan.tasks.find((t) => t.taskId === command.taskId)", "const task = (team.pending ?? team.approved)?.plan.tasks.find((t) => t.taskId === command.taskId)"]],
   ["plan version check", "domain", "only approves the version", [D, "team.pending === null || team.pending.version !== command.version", "team.pending === null"]],
   ["agent limit in plans", "domain", "counts the reviewer", [D, "taskAgents.size + (reviewer ? 1 : 0) > MAX_AGENTS", "taskAgents.size > MAX_AGENTS"]],
