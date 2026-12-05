@@ -71,6 +71,8 @@ const projectRoot = resolve(import.meta.dirname, "..")
 const TEAM = "r0"
 const FORWARDER = join(projectRoot, "agents", "mcp-stdio-forward.ts")
 const execFileP = promisify(execFile)
+/** The bridge's 5 s for `session/close`, its 3 s before forcing the agent, and a margin. */
+export const ACP_CLOSE_GRACE_MS = 10_000
 
 /** Words that mark a feature C3Code must keep off: delegation, subagents, swarms, schedules, the web. */
 export const FORBIDDEN_FEATURE =
@@ -350,6 +352,7 @@ export const runAcpR0 = async (options: AcpR0Options) => {
     readyTimeoutMs: options.readyLimitMs ?? READY_LIMIT_MS,
     baseEnv: shellEnv.env,
     ...(options.providerEnv === undefined ? {} : { providerEnv: { [provider]: options.providerEnv } }),
+    closeGraceMs: { [provider]: ACP_CLOSE_GRACE_MS },
   })
   const server = HttpRouter.serve(routes({ port, userToken }), { disableLogger: true }).pipe(
     Layer.provide(supervisor),

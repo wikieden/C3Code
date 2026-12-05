@@ -54,6 +54,12 @@ describe("M4 R0 runner (fake ACP agent)", () => {
     expect(result.byId["no-secrets-in-processes"]!.detail).toContain("known limitation")
   }, 60_000)
 
+  it("waits for an agent that is slow to close its session before signalling it", async () => {
+    const result = await r0("slow-close")
+    expect(result.checks.filter((c) => !c.ok)).toEqual([])
+    expect(result.byId["session-closed"]!.detail).toContain("session/close: closed")
+  }, 60_000)
+
   it("fails when the agent lists a schedule command", async () => {
     const result = await r0("lists-schedule")
     expect(result.byId["nothing-forbidden-listed"]!.ok).toBe(false)

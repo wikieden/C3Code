@@ -16,6 +16,7 @@
  *   stdio-mcp      like ok, but declares no HTTP MCP, so C3Code's tools come through
  *                  the bridge's stdio forwarder.
  *   lists-schedule after `session/new`, lists a `schedule` command (for R0's check).
+ *   slow-close     takes 1.5 s to answer `session/close`.
  * Every call it gets and makes is appended to the log file as one JSON line.
  */
 import { execSync } from "node:child_process"
@@ -107,8 +108,9 @@ const app = agent({ name: "fake-acp" })
     log("session/cancel")
     cancelled?.()
   })
-  .onRequest("session/close", () => {
+  .onRequest("session/close", async () => {
     log("session/close")
+    if (mode === "slow-close") await new Promise((done) => setTimeout(done, 1_500))
     return {}
   })
   .onRequest("session/prompt", async ({ params, client }) => {

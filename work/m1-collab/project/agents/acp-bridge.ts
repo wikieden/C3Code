@@ -340,6 +340,13 @@ const end = async () => {
   process.exit(0)
 }
 
+// Signalled before the session was closed (C3Code stopped waiting): record it, then go.
+process.on("SIGTERM", () => {
+  report.set("signalled", { signal: "SIGTERM", ending })
+  report.write()
+  process.exit(1)
+})
+
 readStdin(
   (value) => {
     if (hello === null) {
