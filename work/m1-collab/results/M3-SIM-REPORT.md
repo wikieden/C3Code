@@ -59,6 +59,7 @@
 - Claude Code 2.1.336、Codex 0.174.0，和你在 2026-12-04 的选择一致；`r0/clis.ts` 的版本检查已更新。
 - Claude Agent SDK 仍然是原来的版本。0.3.336 要到 2026-12-04 18:12 UTC 才满 24 小时，之后先做和 M1 一样的检查（依赖、完整性哈希、已知漏洞），再安装。
 - **更正（2026-12-04 14:13 UTC）：你决定不升级 SDK。** T0、T1、T2 用 SDK 0.3.333 和 Claude Code 2.1.336 运行（SDK 是通过 `pathToClaudeCodeExecutable` 启动本机的 Claude Code 2.1.336）。和 2.1.336 对应的是 SDK 0.3.336，所以两者差几个版本；**如果 T0 或 T1 里出现 C3Code 读不懂的 Claude 消息，先查这个差别。**
+- **更正（2026-12-04）：Claude Code 改用 2.1.337。** 2.1.337 是 Claude Code 自动更新装上的，你选择改用它（不退回 2.1.336）。`r0/clis.ts` 的版本检查已改为 2.1.337。更新说明里和 worker 有关的只有两条：`--tools`/`--allowedTools` 含旧工具名或单独的 `*` 时启动会停下的问题已修好（C3Code 传的是 6 个现在的工具名）；`claude -p` 和 SDK 运行在 auto 模式无法检查一个操作时会以 `is_error: true` 结束（worker 用的是 `default` 模式，不是 auto）。两条都不应改变 T0–T2 的检查结果。SDK 仍是 0.3.333，所以 SDK 和 CLI 现在差四个版本，上一条的提醒同样适用。**T0–T2 结束前不要让 Claude Code 再自动更新**，否则版本检查会拒绝启动。
 
 ## 6. 下一步
 

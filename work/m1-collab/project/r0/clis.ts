@@ -8,7 +8,7 @@ import type { RealProvider } from "./r0.ts"
 export const CLI: Readonly<
   Record<RealProvider, { readonly path: string; readonly version: RegExp; readonly name: string }>
 > = {
-  claude: { path: join(homedir(), ".local/bin/claude"), version: /^2\.1\.336 \(Claude Code\)$/, name: "Anthropic" },
+  claude: { path: join(homedir(), ".local/bin/claude"), version: /^2\.1\.337 \(Claude Code\)$/, name: "Anthropic" },
   codex: {
     path: join(homedir(), ".codex/packages/standalone/current/bin/codex"),
     // 0.174.0 since 2026-12-04, the owner's choice for M3: its schema changes nothing C3Code
