@@ -888,8 +888,25 @@ describe("T0 (M3): R0 with worker tools, with fake CLIs", () => {
   it("Codex sharing ~/.codex: the worker's overrides win", async () => {
     const result = await t0("codex", "fake-ok", "subscription", true)
     expect(failed(result)).toEqual([])
-    expect(result.report.bridge.config["approval_policy"]).toBe("untrusted")
+    // Codex refuses "untrusted" at startup, so only the thread asks for it.
+    expect(result.report.bridge.config["approval_policy"]).toBe("on-request")
+    expect(result.report.bridge.thread.approvalPolicy).toBe("untrusted")
     expect(result.report.bridge.thread.sandbox.excludeSlashTmp).toBe(true)
+    expect(result.checks.find((c) => c.id === "settings-applied")!.detail).toContain("C3Code's rules: loaded")
+  })
+
+  it("fails settings-applied when Codex turns the rules off, though it says it loaded them", async () => {
+    const result = await t0("codex", "fake-rules-untrusted", "subscription", true)
+    expect(failed(result)).toEqual(["settings-applied"])
+    expect(result.checks.find((c) => c.id === "settings-applied")!.detail).toContain(
+      "project rules turned off by Codex: yes",
+    )
+  })
+
+  it("fails settings-applied when Codex does not load C3Code's rules", async () => {
+    const result = await t0("codex", "fake-rules-ignored", "subscription")
+    expect(failed(result)).toEqual(["settings-applied"])
+    expect(result.checks.find((c) => c.id === "settings-applied")!.detail).toContain("C3Code's rules: not loaded")
   })
 
   it("Claude: the six worker tools, permission mode default, blanked variables", async () => {

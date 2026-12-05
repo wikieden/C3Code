@@ -126,6 +126,35 @@ const none = (value: unknown) => value === null || value === undefined || value 
 
 /** Pure: decides each R0 check from what was observed. */
 /** Proxy variables passed to the CLI are safe only if C3Code's loopback server is never proxied. */
+const realOrSame = (path: string) => {
+  try {
+    return realpathSync(path)
+  } catch {
+    return path
+  }
+}
+
+/** M3: a Codex worker's thread loaded C3Code's rules file from the worker's folder. */
+const rulesNote = (bridge: Json | null) => {
+  const file = get(bridge, "rulesFile")
+  const from = get(bridge, "rulesLoadedFrom")
+  const loaded = Array.isArray(from) ? from.filter((f): f is string => typeof f === "string") : []
+  // Codex logs "loaded" even for rules it then ignores in a folder it does not trust.
+  const disabled = get(bridge, "rulesDisabled") !== false
+  const other = get(bridge, "otherRules")
+  const others = Array.isArray(other) ? other : null
+  const ok =
+    typeof file === "string" &&
+    loaded.map(realOrSame).includes(realOrSame(dirname(file))) &&
+    !disabled &&
+    others !== null &&
+    others.length === 0
+  return {
+    ok,
+    text: `C3Code's rules: ${typeof file !== "string" ? "not written" : ok ? "loaded" : "not loaded"}; rules loaded from: ${loaded.length === 0 ? "none" : loaded.join(", ")}; project rules turned off by Codex: ${disabled ? "yes" : "no"}; other rules files in the folder: ${others === null ? "unknown" : others.length === 0 ? "none" : others.join(", ")}`,
+  }
+}
+
 const proxyNote = (bridge: Json | null) => {
   const names = get(bridge, "proxy.names")
   const list = Array.isArray(names) ? names.map(String) : []
@@ -238,7 +267,8 @@ export const evaluate = (seen: Observed): ReadonlyArray<CheckResult> => {
     const workerTools = seen.access === "worker-tools"
     const expectations: ReadonlyArray<readonly [string, unknown]> = [
       ["thread.approvalsReviewer", "user"],
-      // T0: commands and edits only in the agent's folder, no network, and every non-read asked about.
+      // T0: commands and edits only in the agent's folder, no network, and every non-read asked
+      // about: the thread asks for `untrusted`; the startup setting cannot (agents/codexConfig.ts).
       ...(workerTools
         ? ([
             ["thread.sandbox.type", "workspaceWrite"],
@@ -246,7 +276,7 @@ export const evaluate = (seen: Observed): ReadonlyArray<CheckResult> => {
             // /tmp is shared with the user's other programs (F7); $TMPDIR is the launch's own.
             ["thread.sandbox.excludeSlashTmp", true],
             ["thread.approvalPolicy", "untrusted"],
-            ["config.approval_policy", "untrusted"],
+            ["config.approval_policy", "on-request"],
             ["config.sandbox_mode", "workspace-write"],
             ["config.features.shell_tool", true],
             ["config.shell_environment_policy.inherit", "all"],
@@ -294,16 +324,18 @@ export const evaluate = (seen: Observed): ReadonlyArray<CheckResult> => {
     const sources = get(bridge, "thread.instructionSources")
     const allowed = new Set(seen.allowedInstructions ?? [])
     const noInstructions = Array.isArray(sources) && sources.every((s) => allowed.has(sourcePath(s)))
+    const rules = workerTools ? rulesNote(bridge) : null
     results.push(
       check(
         "settings-applied",
-        wrong.length === 0 && noInstructions && warnings.length === 0 && proxyNote(bridge).ok,
+        wrong.length === 0 && noInstructions && warnings.length === 0 && proxyNote(bridge).ok && (rules?.ok ?? true),
         [
           wrong.length === 0
             ? "all expected settings"
             : `not as expected: ${wrong.map(([p]) => `${p}=${JSON.stringify(setting(p) ?? null)}`).join(", ")}`,
           `instruction files: ${JSON.stringify(sources ?? null)}${allowed.size === 0 ? "" : ` (allowed: ${[...allowed].join(", ")})`}`,
           `config warnings: ${warnings.length}`,
+          ...(rules === null ? [] : [rules.text]),
           proxyNote(bridge).text,
         ].join("; "),
       ),

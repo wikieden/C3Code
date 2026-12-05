@@ -111,3 +111,24 @@ node r0/main.ts --stage t2 --lead codex --claude-model claude-opus-5-5 --codex-m
 - **`--check-only`**：在不启动任何 CLI 的情况下检查 Node、CLI 版本、Codex 登录文件夹、登录 shell 的环境变量名、要设为空的变量和要对比的文件夹，然后退出。我可以自己运行，在把命令交给你之前确认不会因为可以避免的原因失败。2026-12-04 对 6 个计划中的运行都检查通过；从 Claude Code 里运行时多出 `CLAUDE_CODE_MESSAGING_TOKEN`，它也会被设为空。
 - **CI 发现 T2 检查的一个时序问题**：T2 在第一个等你回答的请求处停止团队时，另一个 worker 可能还没启动完，它的 bridge 还没保存报告；这时登录、工具和设置检查会因为没有数据而失败。真实运行也可能遇到。现在这种「被 T2 停止、还没准备好」的启动只检查进程已经结束、进程里没有凭据；其余检查在真正启动了的那些启动上做。新增一个假 CLI 模式，让第二个 worker 慢几秒启动，稳定重现这个情况。
 - 新增 3 个测试；反向检查 111 项（多了「失败记录不含凭据」和「停止时还没准备好的启动」2 项），新增的都已发现。
+
+### 7.5 Codex T0 失败：启动设置不接受 `untrusted`（2026-12-04）
+
+- **Claude T0 通过**（11 项全部通过；Claude Code 2.1.337，SDK 0.3.333）。
+- **Codex T0 在启动时失败**：Codex 立刻退出，原因是 `approval_policy = "untrusted" is no longer supported; remove this setting`。没有用到模型；登录、工具和设置三项失败只是因为 Codex 没有准备好。
+- **原因**：M3 的 Codex worker 用启动设置 `approval_policy = "untrusted"`（每条不是读文件的命令都询问）。Codex 0.174.0 不再接受这个启动设置；本机仍有的 0.172.0 也一样，所以和换版本无关。接口文件仍然列出 `untrusted`，所以接口核对（CODEX-SCHEMA-CHECK.md 第 8 节）发现不了；假 Codex 什么设置都接受，所以测试也没发现。
+- **怎么核对的（都没有使用模型）**：在空的临时 `CODEX_HOME` 里启动 `codex app-server`，没有登录，网络请求都指向一个没有程序监听的本机端口；只发 `initialize`、`config/read` 和 `thread/start`，不开始任何一轮。
+  - 启动设置可以是 `on-request`、`on-failure`、`granular`、`never`；`untrusted` 能解析但被拒绝；`unless-trusted` 不存在。
+  - **`thread/start` 里的 `approvalPolicy: "untrusted"` 被接受**，Codex 也报告这个 thread 是 `untrusted`。
+  - Codex 读 `<CODEX_HOME>/rules/*.rules` 和 `<工作文件夹>/.codex/rules/*.rules`。**但工作文件夹不是「受信任的项目」时，Codex 会关掉它的规则**（日志里有 `Project-local config, hooks, and exec policies are disabled ... until the project is trusted`），虽然仍然打印「loaded」。用 `-c projects={"<文件夹>"={trust_level="trusted"}}` 只对这一个 Codex 进程信任 worker 的文件夹后，这条消息消失。（`-c projects."<文件夹>".trust_level=...` 不行：引号会成为名字的一部分。）
+  - 用 `codex sandbox`（不用模型）确认：在 `workspace-write` 沙箱里，命令**不能修改、增加或改名** `.codex/rules` 里的文件，也不能写 `.git`；普通文件可以写。
+  - 用 `codex execpolicy check` 离线确认规则：`sh`、`python3`、`git status` → 询问；`git push`、`curl`、`rm -rf` → 拒绝；`cat`、`ls`、删除单个文件 → 没有规则，由 thread 的策略决定。
+- **你的选择（2026-12-04）：thread 用 `untrusted`，再加规则。** 现在的做法：
+  - 启动设置是 `on-request`（Codex 接受）；`thread/start` 要求 `untrusted`，也就是原来的 M3 做法。
+  - 启动前，bridge 在 worker 的文件夹写 `.codex/rules/c3code.rules`：`sh`、`bash`、`zsh`、`python`、`python3`、`node`、`npm`、`npx`、`pnpm`、`make`、`git` 运行前**询问**；`sudo`、`curl`、`wget`、`ssh`、`scp`、`git push`、`rm -rf` **拒绝**。即使以后 Codex 不再按 `untrusted` 做，这些命令仍会询问或被拒绝。同一文件夹的 `.gitignore` 让规则文件不算 worker 的改动，也不会被 `git add`。
+  - 只对这个 Codex 进程信任 worker 的文件夹：共用 `~/.codex` 时用 `-c`，不写你的 config.toml；自己的登录文件夹时写进 C3Code 自己的 config.toml。信任也会让这个文件夹自己的 `.codex/config.toml` 生效，但 `-c` 设置优先，hooks 仍然关闭。仓库自带的其他规则文件可能让命令不询问就运行，所以 bridge 会记录它们，T0 把它们算作不通过。
+  - Codex 的日志设为 `warn,codex_core::exec_policy=debug`，bridge 记录 Codex 从哪些文件夹读了规则、有没有关掉规则。**T0 的「设置」检查现在要求**：启动设置 `on-request`，thread 报告 `untrusted`，C3Code 的规则已读入且没有被关掉，文件夹里没有别的规则文件。
+  - **`--check-only` 新增 Codex 设置检查**（T0、T1 用 Codex 时，T2 每次）：用 worker 的设置在空的临时文件夹启动 Codex 并开一个 thread（没有登录，不开始一轮，网络被挡住），确认 Codex 接受设置、thread 是 `untrusted`、规则已读入且没被关掉，然后删除临时文件夹。6 个计划中的运行都通过。
+  - 假 Codex 现在像真的一样：启动设置是 `untrusted` 就退出；文件夹没被信任时关掉规则。新增假模式 `fake-rules-ignored`、`fake-rules-untrusted`。
+- **还不能确定的（要靠 T1 的真实运行）**：thread 里的 `untrusted` 是否真的让 Codex 每条命令都询问，以及文件修改是否询问。T1 的 Codex 检查保持原来的要求；如果 Codex 不询问，T1 会不通过并显示出来。用 `bash -lc "…"` 包起来的命令，离线检查时规则匹配不到；真实运行中 Codex 可能会拆开看，也要 T1 确认。
+- **检查结果**：Node 26.13.1 上 7 项检查全部通过，299 个测试通过，1 个跳过；新增 7 个测试；反向检查 120 项（新增 9 项：两种登录方式下的启动设置、thread 的 `untrusted`、写规则、两种方式的信任、`.gitignore`、T0 和 `--check-only` 发现规则被关掉），新增的都已发现。

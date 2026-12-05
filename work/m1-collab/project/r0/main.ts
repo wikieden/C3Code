@@ -35,6 +35,7 @@ import { createInterface } from "node:readline/promises"
 import { type Auth, isAuth } from "../agents/common.ts"
 import { LOGIN_FILE, LOGIN_HOME_MARKER, loginConfigToml } from "../agents/codexConfig.ts"
 import { CLI, cliVersion, NODE } from "./clis.ts"
+import { probeCodexSettings } from "./codexProbe.ts"
 import { captureShellEnv } from "../src/shellEnv.ts"
 import { type RealProvider, runR0 } from "./r0.ts"
 import { blankedNames, recordEnd } from "./shared.ts"
@@ -136,21 +137,30 @@ const sharedHome = codexSubscription && codexLogin === "existing"
 const claudeShared = provider === "claude" && auth === "subscription" && claudeLogin === "existing"
 if (sharedHome && !existsSync(USER_CODEX_HOME)) fail(`${USER_CODEX_HOME} does not exist. Sign in to Codex first.`)
 if (checkOnly) {
-  // Reads the login shell's environment (as a run does), names only, and starts no CLI.
+  // Reads the login shell's environment (as a run does), names only. Starts no agent and no model.
   const shellEnv = await captureShellEnv()
+  // Starts Codex with the worker's settings in an empty temporary folder: no login, no turn,
+  // network blocked (r0/codexProbe.ts). Finds a setting Codex refuses before a real run.
+  const probe =
+    t0 && provider === "codex"
+      ? await probeCodexSettings({ cli: realpathSync(CLI.codex.path), model: model!, root: tmpdir() })
+      : null
   process.stdout.write(
     [
-      `Check only (${stage}, ${provider}): nothing was started.`,
+      `Check only (${stage}, ${provider}): no agent or model was started.`,
       `  Node: ${process.version} (ok)`,
       `  CLI: ${version} (ok)`,
       ...(sharedHome ? [`  Codex login folder: ${USER_CODEX_HOME} (exists)`] : []),
       `  Shell environment: ${shellEnv.source}, ${Object.keys(shellEnv.env).length} variables`,
       ...(t0 ? [`  Would blank (names only): ${blankedNames(shellEnv.env).join(", ")}`] : []),
+      ...(probe === null
+        ? []
+        : [`  Codex worker settings: ${probe.ok ? "ok" : "PROBLEM"}`, ...probe.lines.map((l) => `    ${l}`)]),
       "  Still needed: a terminal of its own, where you type yes.",
       "",
     ].join("\n"),
   )
-  process.exit(0)
+  process.exit(probe === null || probe.ok ? 0 : 1)
 }
 const loggedIn = codexSubscription && !sharedHome ? prepareCodexLogin() : true
 

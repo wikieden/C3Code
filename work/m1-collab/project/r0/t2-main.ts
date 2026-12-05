@@ -13,6 +13,7 @@ import { createInterface } from "node:readline/promises"
 import type { Approval } from "../src/domain.ts"
 import { captureShellEnv } from "../src/shellEnv.ts"
 import { CLI, cliVersion, NODE } from "./clis.ts"
+import { probeCodexSettings } from "./codexProbe.ts"
 import type { RealProvider } from "./r0.ts"
 import { pairing } from "./r2.ts"
 import { blankedNames, recordEnd } from "./shared.ts"
@@ -77,22 +78,27 @@ const yesOrNo = async (prompt: string) => {
 const sharedFolders = [...new Set(["/tmp", process.env.TMPDIR ?? tmpdir()].map((f) => realpathSync(f)))]
 
 if (checkOnly) {
-  // Reads the login shell's environment (as a run does), names only, and starts no CLI.
+  // Reads the login shell's environment (as a run does), names only. Starts no agent and no model.
   const shellEnv = await captureShellEnv()
+  // Starts Codex with the worker's settings in an empty temporary folder: no login, no turn,
+  // network blocked (r0/codexProbe.ts). Finds a setting Codex refuses before a real run.
+  const probe = await probeCodexSettings({ cli: realpathSync(CLI.codex.path), model: models.codex, root: tmpdir() })
   process.stdout.write(
     [
-      `Check only (t2, ${`lead ${lead}`}): nothing was started.`,
+      `Check only (t2, lead ${lead}): no agent or model was started.`,
       `  Node: ${process.version} (ok)`,
       `  CLI: ${`claude ${versions.claude}, codex ${versions.codex}`} (ok)`,
       ...(existsSync(USER_CODEX_HOME) ? [`  Codex login folder: ${USER_CODEX_HOME} (exists)`] : []),
       `  Shell environment: ${shellEnv.source}, ${Object.keys(shellEnv.env).length} variables`,
       `  Would blank (names only): ${blankedNames(shellEnv.env).join(", ")}`,
       `  Folders compared before and after: ${sharedFolders.join(", ")}`,
+      `  Codex worker settings: ${probe.ok ? "ok" : "PROBLEM"}`,
+      ...probe.lines.map((l) => `    ${l}`),
       "  Still needed: a terminal of its own, where you type yes and answer each request.",
       "",
     ].join("\n"),
   )
-  process.exit(0)
+  process.exit(probe.ok ? 0 : 1)
 }
 
 process.stdout.write(

@@ -62,6 +62,7 @@ M3 回答 v0.1 剩下最大的技术问题：**agent 改文件和运行命令时
 - **自动审批**：Codex 有 `approvalsReviewer`，可以是 `user`、`auto_review` 或 `guardian_subagent`，还有 `item/autoApprovalReview/*` 通知 [T3]。**必须设为 `user`**；收到任何自动审批的通知就停止团队。
 - **拒绝说明**：`decline` 的回答里**没有放说明的字段** [T3]。说明要另外传给 agent，见 3.3。
 - **沙箱**：`workspace-write`，可写目录只有这个 worker 的 worktree，关闭网络。**读文件仍然不能限制**（普通接口，M1 已确认）。沙箱里的命令在某些审批策略下**不会询问**就执行 [推断]，T1 要确认哪种策略让每条命令都询问；如果没有，就如实记录。
+  > **2026-12-04 补充**：Codex 0.172.0 和 0.174.0 都不接受启动设置 `approval_policy = "untrusted"`（Codex T0 因此在启动时失败）。现在启动设置用 `on-request`，`thread/start` 要求 `untrusted`（Codex 接受），并在 worker 的文件夹加上 C3Code 的 `.codex/rules`（询问或拒绝指定的程序）。详见 [模拟报告](results/M3-SIM-REPORT.md) 第 7.5 节。
 - **沙箱管不到 MCP** [官方]：C3Code 自己检查角色和凭据，和 M1 一样。
 
 ---
