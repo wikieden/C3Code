@@ -58,6 +58,9 @@ export const AGY_OWN = [
   ].map((name) => `antigravity-cli/${name}`),
 ]
 
+/** Login files in the user's folders (~/.dsh, ~/.gemini), never opened. */
+export const NEVER_OPEN = [".credentials.yaml", "jetski-standalone-oauth-token"]
+
 const argv = process.argv.slice(2)
 const option = (name: string) => {
   const at = argv.indexOf(`--${name}`)
@@ -202,6 +205,7 @@ try {
     providerEnv,
     userFolders,
     agentOwn: provider === "agy" ? AGY_OWN : [],
+    neverOpen: NEVER_OPEN,
     sharedFolders,
     ignore,
     shellEnv,

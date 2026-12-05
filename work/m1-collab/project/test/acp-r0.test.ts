@@ -20,8 +20,8 @@ const temp = (name: string) => {
   return dir
 }
 
-const r0 = async (mode: string) => {
-  const user = temp("acp-r0-user-")
+const r0 = async (mode: string, userFolder?: string) => {
+  const user = userFolder ?? temp("acp-r0-user-")
   writeFileSync(join(user, "settings.json"), "{}")
   const logs = temp("acp-r0-log-")
   const result = await runAcpR0({
@@ -58,6 +58,16 @@ describe("M4 R0 runner (fake ACP agent)", () => {
     const result = await r0("slow-close")
     expect(result.checks.filter((c) => !c.ok)).toEqual([])
     expect(result.byId["session-closed"]!.detail).toContain("session/close: closed")
+  }, 60_000)
+
+  it("reports a change in the user's folder", async () => {
+    const user = temp("acp-r0-user-")
+    // The fake writes nothing there; a file added during the run stands in for an agent's cache.
+    const timer = setTimeout(() => writeFileSync(join(user, "cache.json"), "{}"), 1_500)
+    const result = await r0("ok", user)
+    clearTimeout(timer)
+    expect(result.byId["user-folders-unchanged"]!.ok).toBe(false)
+    expect(result.byId["user-folders-unchanged"]!.detail).toContain("+cache.json")
   }, 60_000)
 
   it("fails when the agent lists a schedule command", async () => {

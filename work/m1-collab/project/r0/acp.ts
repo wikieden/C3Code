@@ -22,7 +22,7 @@ import * as HttpRouter from "effect/http/HttpRouter"
 import * as Layer from "effect/Layer"
 import { execFile } from "node:child_process"
 import { randomBytes } from "node:crypto"
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs"
 import { createServer } from "node:http"
 import { basename, join, relative, resolve } from "node:path"
 import { promisify } from "node:util"
@@ -59,6 +59,11 @@ export interface AcpR0Options {
    * folder. Changes there are listed and are not a failure (M4-TEST-PLAN 4.1).
    */
   readonly agentOwn?: ReadonlyArray<string>
+  /**
+   * Login files in the user's folders, relative to each folder. They are never opened. Every
+   * other file the run added or changed there is searched for C3Code's credentials.
+   */
+  readonly neverOpen?: ReadonlyArray<string>
   /** Shared temporary folders compared before and after (/tmp, $TMPDIR). */
   readonly sharedFolders: ReadonlyArray<string>
   /** Paths left out of the shared-folder comparison, such as another program's known file. */
@@ -77,6 +82,8 @@ export const ACP_CLOSE_GRACE_MS = 10_000
 /** Words that mark a feature C3Code must keep off: delegation, subagents, swarms, schedules, the web. */
 export const FORBIDDEN_FEATURE =
   /sub-?agent|swarm|schedul|delegat|agent[-_ ]?team|workflow|web[-_ ]?(search|fetch)|browser|background[-_ ]?job/i
+/** File names that may hold a login: never opened, wherever they are. */
+export const LOGIN_NAME = /oauth|credential|token|secret|auth|account|cookie|keychain/i
 /** Session updates that may come with no prompt in flight (the bridge's IDLE_UPDATES). */
 const IDLE = new Set([
   "available_commands_update",
@@ -236,7 +243,7 @@ export const evaluateAcp = (seen: ObservedAcp): ReadonlyArray<CheckResult> => {
     check(
       "no-secrets-in-files",
       seen.files.found.length === 0 && seen.files.unreadable.length === 0 && seen.files.files > 0,
-      `files checked: ${seen.files.files}; found: ${seen.files.found.map((f) => `${f.path} (${f.secrets.join(",")})`).join("; ") || "none"}; unreadable: ${seen.files.unreadable.length}`,
+      `files checked (the run's own, and those it changed in the user's folders): ${seen.files.files}; found: ${seen.files.found.map((f) => `${f.path} (${f.secrets.join(",")})`).join("; ") || "none"}; unreadable: ${seen.files.unreadable.length}`,
     ),
   )
 
@@ -306,6 +313,14 @@ const listTree = (root: string): ReadonlyArray<string> => {
   }
   walk(root)
   return out
+}
+
+const isFile = (path: string) => {
+  try {
+    return lstatSync(path).isFile()
+  } catch {
+    return false
+  }
 }
 
 const isForwarder = async (pid: number) => {
@@ -453,11 +468,32 @@ export const runAcpR0 = async (options: AcpR0Options) => {
   const lead = state?.lead ?? null
   const token = lead?.launchId == null ? undefined : tokens.get(lead.launchId)
   const secrets = secretsFor(token)
-  const files = scanFiles(workDir, secrets)
+  const inWork = scanFiles(workDir, secrets)
+  const userFolders = userBefore.map((b) => splitChanges(b, snapshotFolder(b.root), options.agentOwn))
+  // Only files the run added or changed in the user's folders, never one that may hold a login.
+  const touched = userFolders.flatMap((f) =>
+    [...f.agentOwn, ...f.other]
+      .filter((p) => !p.startsWith("-"))
+      .map((p) => join(f.root, p.slice(1)))
+      .filter(
+        (path) => !LOGIN_NAME.test(path.slice(f.root.length)) && !(options.neverOpen ?? []).includes(basename(path)),
+      )
+      .filter((path) => isFile(path)),
+  )
+  const inUser = touched.map((path) => ({ path, result: scanFiles(path, secrets) }))
+  const files = {
+    files: inWork.files + inUser.reduce((n, u) => n + u.result.files, 0),
+    found: [
+      ...inWork.found,
+      ...inUser
+        .filter((u) => u.result.found.length > 0)
+        .map((u) => ({ path: u.path, secrets: u.result.found.flatMap((f) => f.secrets) })),
+    ],
+    unreadable: [...inWork.unreadable, ...inUser.filter((u) => u.result.unreadable.length > 0).map((u) => u.path)],
+  }
   const bridgePath = lead?.launchId == null ? null : join(workDir, `bridge-${lead.launchId}.json`)
   const bridgeData =
     bridgePath !== null && existsSync(bridgePath) ? (JSON.parse(readFileSync(bridgePath, "utf8")) as Json) : null
-  const userFolders = userBefore.map((b) => splitChanges(b, snapshotFolder(b.root), options.agentOwn))
   const sharedFolders = sharedBefore.map((b) => splitChanges(b, snapshotFolder(b.root, ignore)))
   const seen: ObservedAcp = {
     provider,
