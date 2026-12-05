@@ -234,14 +234,26 @@ describe("R0 with a fake Codex app-server, using the user's own ~/.codex", () =>
     expect(result.report.loginFolder).toBeUndefined()
   }, 60_000)
 
+  it("tries again when Codex's sign-in step fails once, and records the retry", async () => {
+    const result = await shared("fake-account-error-once")
+    expect(failed(result)).toEqual([])
+    expect(result.report.bridge.routingRetries).toEqual([
+      "account/read: code -32603: workspace routing discovery timed out",
+    ])
+  }, 60_000)
+
   it("keeps Codex's own error lines, with credentials hidden, when it cannot read the account", async () => {
     const result = await shared("fake-account-error")
     expect(failed(result)).toContain("bridge-no-errors")
     const detail = result.checks.find((c) => c.id === "bridge-no-errors")?.detail ?? ""
     expect(detail).toContain("start: code -32603: workspace routing discovery failed")
-    expect(result.report.bridge.stderrErrors).toEqual([
-      "2026-12-02T11:37:40Z ERROR codex_core::routing: workspace routing discovery failed: request to https://chatgpt.com/backend-api/x?token=[hidden] failed, Authorization: Bearer [hidden]",
-    ])
+    // Three tries (the bridge tries again twice), each logged by Codex.
+    expect(result.report.bridge.stderrErrors).toEqual(
+      Array(3).fill(
+        "2026-12-02T11:37:40Z ERROR codex_core::routing: workspace routing discovery failed: request to https://chatgpt.com/backend-api/x?token=[hidden] failed, Authorization: Bearer [hidden]",
+      ),
+    )
+    expect(result.report.bridge.routingRetries).toHaveLength(2)
     expect(detail).toContain("CLI error output")
     expect(result.text).not.toContain("abcdefgh123")
     expect(result.text).not.toContain("eyJabcdefghijklmnop")

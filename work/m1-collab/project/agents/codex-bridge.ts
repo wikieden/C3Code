@@ -135,6 +135,31 @@ const request = (method: string, params: Json, limitMs = REQUEST_LIMIT_MS) =>
     return result
   })
 
+/**
+ * Codex's ChatGPT sign-in step ("workspace routing discovery") sometimes fails or times out
+ * at `account/read` or `thread/start`, then works again at once (R2 on 2026-12-02; Codex T0
+ * and T2 on 2026-12-04; 18 starts in a row worked when tried again). Neither request starts a
+ * turn or uses the model, so each is tried again, twice at most, only for that error. Every
+ * retry is recorded under `routingRetries`.
+ */
+export const ROUTING_ERROR = /workspace routing discovery (failed|timed out)/
+const ROUTING_TRIES = 3
+const routingRetries: Array<string> = []
+
+const requestWithRetry = async (method: string, params: Json): Promise<Json> => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await request(method, params)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (!ROUTING_ERROR.test(message) || attempt >= ROUTING_TRIES) throw error
+      routingRetries.push(`${method}: ${message}`)
+      report.set("routingRetries", routingRetries)
+      await new Promise((done) => setTimeout(done, 2_000 * attempt))
+    }
+  }
+}
+
 const onMessage = (message: Json) => {
   const { id, method } = message
   if (method === undefined && typeof id === "number" && pending.has(id)) {
@@ -405,7 +430,7 @@ const start = async (hello: BridgeHello) => {
   report.set("initialize", { userAgent: init.userAgent ?? null, platformOs: init.platformOs ?? null })
   write({ method: "initialized" })
 
-  const account = await request("account/read", { refreshToken: false })
+  const account = await requestWithRetry("account/read", { refreshToken: false })
   const info = isObject(account.account) ? account.account : {}
   // The type and plan only. The account's email is never recorded.
   report.set("account", {
@@ -427,7 +452,7 @@ const start = async (hello: BridgeHello) => {
   report.set("disabledPlugins", disabledPlugins)
   if (off.unaddressable.length > 0) report.set("serversNotDisabled", off.unaddressable)
 
-  const thread = await request("thread/start", {
+  const thread = await requestWithRetry("thread/start", {
     cwd: process.cwd(),
     ...(hello.instructions === null ? {} : { developerInstructions: hello.instructions }),
     model: args.model,

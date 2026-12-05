@@ -61,6 +61,7 @@ const userServers = [...config.matchAll(/^\[mcp_servers\.([A-Za-z0-9_-]+)\]/gm)]
 const PLUGIN = { id: "helper@market", server: "plugin-tool" }
 let threadConfig: Record<string, unknown> = {}
 let ephemeral = false
+let accountFailedOnce = false
 const setting = (key: string) => new RegExp(`^${key} = "([^"]+)"`, "m").exec(config)?.[1]
 const write = (value: unknown) => process.stdout.write(`${JSON.stringify(value)}\n`)
 const notify = (method: string, params: unknown) => write({ method, params })
@@ -313,6 +314,11 @@ const handle = async (message: any) => {
       return
     case "account/read":
       // As in R2 pairing B: Codex logs why on stderr and answers with an internal error.
+      // The same error once, then a normal answer: the bridge tries again.
+      if (mode === "fake-account-error-once" && !accountFailedOnce) {
+        accountFailedOnce = true
+        return write({ id, error: { code: -32603, message: "workspace routing discovery timed out" } })
+      }
       if (mode === "fake-account-error") {
         process.stderr.write(
           "\u001b[31m2026-12-02T11:37:40Z ERROR codex_core::routing: workspace routing discovery failed: request to https://chatgpt.com/backend-api/x?token=abcdefgh123 failed, Authorization: Bearer eyJabcdefghijklmnop.qrs\u001b[0m\n2026-12-02T11:37:40Z INFO codex_core: starting\n",
