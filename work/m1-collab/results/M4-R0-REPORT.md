@@ -44,12 +44,23 @@
 
 其余 agy 自己的写入（计入「自己的日志和会话」，不算失败）：`brain/<会话>`、`conversations/<会话>.db`、`implicit/*.pb`、`cache/onboarding.json`、`conversation_summaries.db`、`jetbox_summaries_proto.pb`。
 
+### 4.1 第 3 次：`--process-per-session`（你选了 B）
+
+`r0-agy-variant-2026-12-05T13-38-18-305Z.json`。12 项通过，1 项没通过：
+
+- **这个模式下 agy 声明了 HTTP MCP**（`mcpCapabilities.http: true`），所以 bridge 用 HTTP 挂上 C3Code，凭据放在请求头里，**不再用转发程序和环境变量**。这次运行新建和改动的 14 个文件（包括 `~/.gemini` 里新的对话数据库）都搜过，**没有凭据**。停止条件 2 在这个模式下解决了。
+- **会话开始时没有发命令列表**（前两次一开始就发了 13 个）。这**不能**说明那些功能关掉了：可能只是这个模式下列表晚一点发，比如第一轮时。要知道模型在一轮里能不能用 `schedule`、`swarm`，只有 R1 能看到。停止条件 1 **还没有答案**。
+- 会话选项里多了**模式**：`default`（「编辑和命令前询问，按你的权限设置」，当前值）、`accept-edits`（工作区内的编辑不询问）、`plan`。C3Code 保持 `default`。这对审批是好消息，R1 要实测。
+- 进程：bridge 的 Node 和两个 agy 进程（前端和每个会话的 worker），停止后都退出了。工作目录里没有新文件。
+- 没通过的一项：`~/.gemini/antigravity-cli/mcp/c3code/` 的 5 个工具说明文件又被改写（和前两次一样，没有凭据）。
+
 ## 5. 需要你决定
 
 计划第 6 节：没有通过时，由你决定，例如只保留其中一个，或者退回 v0.5。可选：
 
 - **A. M4 只保留 dsh，agy 退回 v0.5**：继续 dsh 的 R1（付费，每次 ≤ $0.15，需要你同意），决定 4 和 R2 改成只用 dsh 的组合。agy 等它有按会话关闭功能、或 HTTP MCP 的办法再说。
-- **B. 先再试 agy 的 `--process-per-session`**（不花钱）：如果它这时声明 HTTP MCP，凭据就不用放进环境变量，停止条件 2 可以解决；但停止条件 1（命令关不掉）不会因此改变。
+- **B. 已做（4.1）**：凭据问题解决了；命令能不能关，R0 看不出来。
+- **B2. agy 用 `--process-per-session` 继续做 R1**：用你的 Google 额度（不花钱），看一轮里模型实际能用哪些工具；如果用了 `schedule`、`swarm`、子 agent 或网页，团队会立即停止（bridge 的规则），然后 agy 退回 v0.5。`~/.gemini/antigravity-cli/mcp/c3code/` 的缓存文件每次都会改写，要你接受。
 - **C. 整个 M4 停下**，重新讨论。
 
-建议 **A**：dsh 的 R0 完全干净；agy 的两个问题有一个（关不掉）在 agy 这边没有办法。
+建议：**dsh 照计划继续 R1**（付费，每次问你），**agy 用 B2**，等 R1 再定它的去留（决定 4 本来就在 R1 之后）。
