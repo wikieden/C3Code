@@ -100,6 +100,7 @@ try {
     provider,
     agent,
     agentPrograms,
+    makeDirs: setup.makeDirs,
     agentInfo: expected.agentInfo,
     workDir: workDir!,
     providerEnv,

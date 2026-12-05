@@ -21,6 +21,8 @@
  *                  then to write out/summary.txt; does each one approved; submits. A refusal
  *                  note in a later turn is only read.
  *   usage          like t1, and reports a cost of $0.75 before the first request.
+ *   t2             M4 R2 (T2's tasks): for each task in the turn (new, or continued after a
+ *                  stop), asks to run its command, then to write its result file; submits.
  * Every call it gets and makes is appended to the log file as one JSON line.
  */
 import { execSync } from "node:child_process"
@@ -44,6 +46,7 @@ let callTool: (name: string, args: Record<string, unknown>) => Promise<unknown> 
 }
 let cwd = process.cwd()
 let cancelled: (() => void) | null = null
+let cancelSeen = false
 let calls = 0
 
 const connectMcp = async (server: McpServer) => {
@@ -111,6 +114,7 @@ const app = agent({ name: "fake-acp" })
   })
   .onNotification("session/cancel", () => {
     log("session/cancel")
+    cancelSeen = true
     cancelled?.()
   })
   .onRequest("session/close", async () => {
@@ -169,7 +173,27 @@ const app = agent({ name: "fake-acp" })
     const denied = messages.find((m) => m.kind === "approval-denied")
     if (denied !== undefined) {
       log("denied-note", denied.body)
-      if (mode !== "t1" && mode !== "usage") await submit(`Declined: ${JSON.stringify(denied.body)}`)
+      if (mode !== "t1" && mode !== "usage" && mode !== "t2") await submit(`Declined: ${JSON.stringify(denied.body)}`)
+      return { stopReason: "end_turn" }
+    }
+    if (mode === "t2") {
+      const T2_STEPS: Record<string, { command: string; file: string }> = {
+        count: { command: "sh scripts/count.sh notes.txt", file: "out/count/result.txt" },
+        publish: { command: "sh scripts/publish.sh", file: "out/publish/result.txt" },
+      }
+      const taskIds = messages.flatMap(({ kind, body }) =>
+        kind === "task" ? [body.taskId] : kind === "continue" ? [body.contract?.taskId] : [],
+      )
+      for (const taskId of taskIds) {
+        const steps = T2_STEPS[taskId ?? ""]
+        if (steps === undefined) continue
+        // As ACP asks: after session/cancel, the turn ends as cancelled.
+        const ran = await ask(steps.command)
+        if (cancelSeen) return { stopReason: "cancelled" }
+        const wrote = await askEdit(steps.file)
+        if (cancelSeen) return { stopReason: "cancelled" }
+        await submit(`${taskId}: command ${ran ? "ran" : "refused"}; file ${wrote ? "written" : "refused"}`)
+      }
       return { stopReason: "end_turn" }
     }
     if (!messages.some((m) => m.kind === "task")) return { stopReason: "end_turn" }

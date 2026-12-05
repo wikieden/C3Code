@@ -44,6 +44,8 @@ export interface AcpR0Options {
   readonly provider: AcpProvider
   /** The agent's command, program first, with absolute paths. `{launch}` becomes the launch id. */
   readonly agent: ReadonlyArray<string>
+  /** Variables naming the launch's own folders, which the bridge creates. */
+  readonly makeDirs?: ReadonlyArray<string>
   /** Real paths of the programs that may run in the launch's process group, besides the bridge's Node. */
   readonly agentPrograms: ReadonlyArray<string>
   /** What `initialize` must report. */
@@ -415,6 +417,7 @@ export const runAcpR0 = async (options: AcpR0Options) => {
       JSON.stringify(options.agent),
       "--report",
       join(workDir, "bridge-{launch}.json"),
+      ...((options.makeDirs ?? []).length > 0 ? ["--make-dirs", (options.makeDirs ?? []).join(",")] : []),
     ],
   }
   const shellEnv = options.shellEnv ?? { source: "this process" as const, env: process.env as Record<string, string> }

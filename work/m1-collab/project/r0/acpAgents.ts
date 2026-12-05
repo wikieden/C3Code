@@ -8,7 +8,7 @@
  * `agy acp --disable-telemetry --sandbox --log-file <run folder>` with the login it keeps itself.
  */
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs"
+import { existsSync, readFileSync, realpathSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import type { AcpProvider } from "./acp.ts"
 
@@ -64,7 +64,23 @@ export interface AcpAgentSetup {
   readonly providerEnv: Readonly<Record<string, string | null>>
   /** The variable the agent's own key goes in, if it takes one. */
   readonly secretEnv: string | null
+  /** Variables naming the launch's own folders, which the bridge creates (`--make-dirs`). */
+  readonly makeDirs: ReadonlyArray<string>
 }
+
+/** How the Supervisor starts the ACP bridge for this agent (R0, R1, R2). */
+export const acpBridgeFor = (setup: AcpAgentSetup, workDir: string, withKey: boolean) => ({
+  command: process.execPath,
+  args: [
+    join(import.meta.dirname, "..", "agents", "acp-bridge.ts"),
+    "--agent",
+    JSON.stringify(setup.agent),
+    "--report",
+    join(workDir, "bridge-{launch}.json"),
+    ...(setup.secretEnv !== null && withKey ? ["--secret-env", setup.secretEnv] : []),
+    ...(setup.makeDirs.length > 0 ? ["--make-dirs", setup.makeDirs.join(",")] : []),
+  ],
+})
 
 /** A version command only, with a bare PATH. Null if it fails. */
 const run = (program: string, args: ReadonlyArray<string>) => {
@@ -112,13 +128,11 @@ export const findAcpAgent = (
     if (!existsSync(PATCH)) return { problem: `C3Code's dsh patch is missing: ${PATCH}` }
     const nodeVersion = run(node, ["--version"])
     if (nodeVersion === null) return { problem: `could not run ${node} --version` }
-    if (workDir !== null) {
-      const home = join(workDir, "dsh")
-      for (const sub of ["dsh-home", "home", "tmp"]) mkdirSync(join(home, sub), { recursive: true, mode: 0o700 })
-      providerEnv.DSH_HOME = join(home, "dsh-home")
-      providerEnv.HOME = join(home, "home")
-      providerEnv.TMPDIR = join(home, "tmp")
-    } else for (const name of ["DSH_HOME", "HOME", "TMPDIR"]) providerEnv[name] = "<run folder>"
+    // Each launch its own folders, made by the bridge (ACP-FINDINGS 2.5).
+    const home = workDir === null ? "<run folder>/dsh/{launch}" : join(workDir, "dsh", "{launch}")
+    providerEnv.DSH_HOME = join(home, "dsh-home")
+    providerEnv.HOME = join(home, "home")
+    providerEnv.TMPDIR = join(home, "tmp")
     providerEnv.DSH_TELEMETRY_MODE = "DISABLED"
     providerEnv.DSH_PERMISSION_MODE = options.dshMode ?? "read-only"
     // Removed from what the user's shell passes; the bridge sets it for dsh alone when a key is given.
@@ -130,6 +144,7 @@ export const findAcpAgent = (
       versionLine: `dsh ${pkg.version} (${binJs}), Node ${nodeVersion} (${realpathSync(node)}), mode ${providerEnv.DSH_PERMISSION_MODE}`,
       providerEnv,
       secretEnv: "DEEPSEEK_API_KEY",
+      makeDirs: ["DSH_HOME", "HOME", "TMPDIR"],
     }
   }
   const link = onPath("agy")
@@ -137,11 +152,8 @@ export const findAcpAgent = (
   const program = realpathSync(link)
   const version = run(program, ["--version"])
   if (version !== expected.package) return { problem: `expected agy ${expected.package}, found "${String(version)}"` }
-  const logDir = workDir === null ? "<run folder>" : join(workDir, "agy")
-  if (workDir !== null) {
-    mkdirSync(join(logDir, "tmp"), { recursive: true, mode: 0o700 })
-    providerEnv.TMPDIR = join(logDir, "tmp")
-  } else providerEnv.TMPDIR = "<run folder>"
+  const logDir = workDir === null ? "<run folder>/agy" : join(workDir, "agy")
+  providerEnv.TMPDIR = join(logDir, "{launch}", "tmp")
   return {
     agent: [
       program,
@@ -157,5 +169,6 @@ export const findAcpAgent = (
     versionLine: `agy ${version} (${program})${(options.agyFlags ?? []).length > 0 ? `, ${(options.agyFlags ?? []).join(" ")}` : ""}`,
     providerEnv,
     secretEnv: null,
+    makeDirs: ["TMPDIR"],
   }
 }

@@ -3,7 +3,7 @@
  * TypeScript SDK `@agentclientprotocol/sdk` (decision 5). Promises stay inside this bridge.
  *
  *   node agents/acp-bridge.ts --agent '<JSON array: program and arguments>'
- *     [--secret-env NAME] [--report <file>]
+ *     [--secret-env NAME] [--report <file>] [--make-dirs NAME,NAME]
  *
  * It starts the agent in its own working directory (the worktree), in this process's
  * group, and speaks ACP v1 over the agent's stdin and stdout. Towards C3Code it sends the
@@ -19,14 +19,14 @@
  *   only with one-time options (`allow_once`, `reject_once`), never `allow_always`.
  * - A subagent update or a web fetch is forbidden. Output while no prompt is in flight is
  *   the agent continuing on its own, which stops the team.
- * - When C3Code closes stdin: cancel the prompt in flight, close the session, end the
- *   agent, exit.
+ * - When C3Code closes stdin: cancel the prompt in flight and wait (up to 3 s) for it to
+ *   return, close the session, end the agent, exit.
  *
  * The C3Code credential arrives only on stdin. The agent's own key (hello.secret), if any,
  * goes to the agent in the environment variable named by --secret-env, and nowhere else.
  */
 import { type ChildProcess, spawn } from "node:child_process"
-import { realpathSync } from "node:fs"
+import { mkdirSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 import { Readable, Writable } from "node:stream"
 import { client, ndJsonStream, RequestError } from "@agentclientprotocol/sdk"
@@ -51,7 +51,7 @@ import {
   send,
 } from "./common.ts"
 
-const args = readArgs(process.argv.slice(2), ["agent"], ["secret-env", "report"])
+const args = readArgs(process.argv.slice(2), ["agent"], ["secret-env", "report", "make-dirs"])
 const report = makeReport(args.report)
 const agentCommand = JSON.parse(args.agent) as unknown
 if (!Array.isArray(agentCommand) || agentCommand.length === 0 || !agentCommand.every((a) => typeof a === "string")) {
@@ -76,6 +76,8 @@ let child: ChildProcess | null = null
 let sessionId: string | null = null
 let initialized: InitializeResponse | null = null
 let promptInFlight: string | null = null
+/** Settles when the prompt in flight returns, however it ends. */
+let promptSettled: Promise<unknown> | null = null
 let firstTurn = true
 let ending = false
 /** Permission requests waiting for C3Code, by id. */
@@ -115,6 +117,11 @@ const commandOf = (raw: unknown): string | null => {
 
 const onPermission = async (request: RequestPermissionRequest): Promise<RequestPermissionResponse> => {
   report.count("request:session/request_permission")
+  // Once C3Code has closed, nothing is asked: the turn is being cancelled.
+  if (ending) {
+    report.count("permission:after-end")
+    return { outcome: { outcome: "cancelled" } }
+  }
   const { toolCall } = request
   const id = `${toolCall.toolCallId}#${askedCalls.size + 1}`
   askedCalls.add(toolCall.toolCallId)
@@ -230,6 +237,11 @@ const start = async (h: BridgeHello) => {
   report.hide(h.secret)
   const env = { ...process.env }
   if (args["secret-env"] !== undefined && h.secret !== null) env[args["secret-env"]] = h.secret
+  // The launch's own folders (C3Code sets them per launch, such as dsh's DSH_HOME and TMPDIR).
+  for (const name of (args["make-dirs"] ?? "").split(",").filter((n) => n !== "")) {
+    const dir = env[name]
+    if (dir !== undefined && dir !== "") mkdirSync(dir, { recursive: true, mode: 0o700 })
+  }
   report.set("agent", { program: realpathOrSame(program!), args: programArgs, cwd: sessionCwd })
   child = spawn(program!, programArgs, { cwd: sessionCwd, env, stdio: ["pipe", "pipe", "pipe"] })
   let stderr = ""
@@ -309,10 +321,12 @@ const prompt = async (turnId: string, text: string) => {
   promptInFlight = turnId
   send({ kind: "started", turnId })
   try {
-    const response = await connection.agent.request("session/prompt", {
+    const pending = connection.agent.request("session/prompt", {
       sessionId,
       prompt: [{ type: "text", text: full }],
     })
+    promptSettled = pending.catch(() => null)
+    const response = await pending
     promptInFlight = null
     // ACP's field for extra data, where an agent may put its token counts.
     // oxlint-disable-next-line eslint/no-underscore-dangle
@@ -332,13 +346,24 @@ const prompt = async (turnId: string, text: string) => {
 const end = async () => {
   if (ending) return
   ending = true
-  for (const answer of waiting.values()) answer("cancel")
   try {
     if (connection !== null && sessionId !== null) {
-      if (promptInFlight !== null) {
+      const inFlight = promptInFlight !== null
+      if (inFlight) {
         report.count("sent:session/cancel")
         await connection.agent.notify("session/cancel", { sessionId })
       }
+      // ACP: after session/cancel, the client answers waiting requests as cancelled, then
+      // waits for the prompt to return (as cancelled) before closing the session.
+      for (const answer of waiting.values()) answer("cancel")
+      if (inFlight && promptSettled !== null)
+        report.set(
+          "cancelWait",
+          await Promise.race([
+            promptSettled.then(() => "ended" as const),
+            new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 3_000)),
+          ]),
+        )
       if (initialized?.agentCapabilities?.sessionCapabilities?.close == null) report.set("sessionClose", "not-declared")
       else {
         report.set("sessionClose", "sent")
@@ -348,7 +373,10 @@ const end = async () => {
         ])
         report.set("sessionClose", closed)
       }
-    } else report.set("sessionClose", "no-session")
+    } else {
+      for (const answer of waiting.values()) answer("cancel")
+      report.set("sessionClose", "no-session")
+    }
   } catch (error) {
     report.error("close", error)
   }

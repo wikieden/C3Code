@@ -73,6 +73,7 @@ export interface SupervisorOptions {
   /**
    * Per-provider changes to the environment, as T3 Code allows per provider instance
    * (decision 1): a string sets a variable, null removes it. Only names are ever reported.
+   * `{launch}` in a value is replaced by the launch id.
    */
   readonly providerEnv?: Readonly<Partial<Record<Provider, Readonly<Record<string, string | null>>>>> | undefined
   /**
@@ -215,7 +216,8 @@ export const layer = (options: SupervisorOptions) =>
         const env: Record<string, string> = { ...baseEnv, ...proxyEnv(baseEnv) }
         for (const [name, value] of Object.entries(options.providerEnv?.[agent.provider] ?? {})) {
           if (value === null) delete env[name]
-          else env[name] = value
+          // M4: `{launch}` gives each launch a folder of its own, such as dsh's DSH_HOME.
+          else env[name] = value.replaceAll("{launch}", launchId)
         }
         const child = spawn(provider.command, [...provider.args], {
           cwd,

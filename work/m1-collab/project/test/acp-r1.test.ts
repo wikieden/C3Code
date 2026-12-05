@@ -3,7 +3,7 @@
  * in place of dsh or Antigravity: the scripted lead, the real server, bridge, SDK, git
  * worktree, processes and file scans, answered by the test's automatic rules.
  */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
@@ -41,8 +41,9 @@ const r1 = async (mode: string, extra: { stopAtFirstRequest?: boolean; touchUser
         agentPrograms: [node],
         agentInfo: { name: "fake-acp", version: "0.0.0" },
         versionLine: "fake-acp 0.0.0",
-        providerEnv: { DSH_TELEMETRY_MODE: "DISABLED" },
+        providerEnv: { DSH_TELEMETRY_MODE: "DISABLED", C3_TEST_HOME: join(dir, "homes", "{launch}") },
         secretEnv: "FAKE_DSH_KEY",
+        makeDirs: ["C3_TEST_HOME"],
       },
       key: KEY,
       userFolders: [user],
@@ -70,7 +71,8 @@ const r1 = async (mode: string, extra: { stopAtFirstRequest?: boolean; touchUser
   })
   if (timer !== null) clearTimeout(timer)
   const report = JSON.parse(result.text)
-  return { ...result, report, byId: Object.fromEntries(result.checks.map((c) => [c.id, c])) }
+  const homes = existsSync(join(dir, "homes")) ? readdirSync(join(dir, "homes")) : []
+  return { ...result, report, homes, byId: Object.fromEntries(result.checks.map((c) => [c.id, c])) }
 }
 
 describe("M4 R1 runner (fake ACP worker)", () => {
@@ -85,6 +87,9 @@ describe("M4 R1 runner (fake ACP worker)", () => {
     // The key reached only the agent: a leak anywhere else fails the process and file checks.
     expect(result.byId["w-t1/no-secrets-in-processes"]!.ok).toBe(true)
     expect(result.text).not.toContain(KEY)
+    // The launch's own folder, named by its id and made by the bridge.
+    expect(result.homes).toHaveLength(1)
+    expect(result.homes[0]).toMatch(/^[0-9a-f-]{36}$/)
   }, 120_000)
 
   it("stops the team when the reported cost passes the limit", async () => {

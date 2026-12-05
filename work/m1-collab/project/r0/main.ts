@@ -8,6 +8,7 @@
  *   node r0/main.ts --stage t2 --lead claude|codex --claude-model <id> --codex-model <id>   (see t2-main.ts)
  *   node r0/main.ts --stage r0 --provider dsh|agy   (M4, see acp-main.ts)
  *   node r0/main.ts --stage r1 --provider dsh|agy   (M4, see r1-acp-main.ts)
+ *   node r0/main.ts --stage r2 --worker dsh|agy --lead <cli> --reviewer <cli>   (M4, see r2-acp-main.ts)
  *
  * `--stage r1` sends the lead one turn with a made-up goal (R1). That uses the model.
  * `--stage t0` is R0 with M3's worker tools turned on (M3-TEST-PLAN.md 5, T0): it checks
@@ -68,6 +69,8 @@ const fail = (message: string): never => {
   process.exit(2)
 }
 // R2 has its own entry, which ends the process when it is done.
+// M4: R2 with an ACP worker (dsh or Antigravity) has its own entry (r0/r2-acp-main.ts).
+if (stage === "r2" && (option("worker") === "dsh" || option("worker") === "agy")) await import("./r2-acp-main.ts")
 if (stage === "r2") await import("./r2-main.ts")
 if (stage === "r3") await import("./r3-main.ts")
 if (stage === "t1") await import("./t1-main.ts")

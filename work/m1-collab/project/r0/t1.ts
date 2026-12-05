@@ -62,7 +62,7 @@ import {
   scanTouched,
   splitChanges,
 } from "./acp.ts"
-import type { AcpAgentSetup } from "./acpAgents.ts"
+import { type AcpAgentSetup, acpBridgeFor } from "./acpAgents.ts"
 import type { CheckResult, RealProvider } from "./r0.ts"
 import { type AgentSeen, bridgeFor, check, launchChecks, launchOf, scanRunFiles, usageTotals } from "./r2.ts"
 import { type ProcessFinding, scanProcess, type Secret } from "./scan.ts"
@@ -489,17 +489,7 @@ export const runT1 = async (options: T1Options) => {
           { clis, workDir, codexHome, claudeUserHome, bridgeArgs: { [provider]: options.bridgeArgs ?? [] } },
           provider as RealProvider,
         )
-      : {
-          command: process.execPath,
-          args: [
-            join(projectRoot, "agents", "acp-bridge.ts"),
-            "--agent",
-            JSON.stringify(acp.setup.agent),
-            "--report",
-            join(workDir, "bridge-{launch}.json"),
-            ...(acp.setup.secretEnv !== null && acp.key !== null ? ["--secret-env", acp.setup.secretEnv] : []),
-          ],
-        }
+      : acpBridgeFor(acp.setup, workDir, acp.key !== null)
   const blankedEnv = Object.fromEntries((options.blanked ?? []).map((n) => [n, null]))
   const supervisor = Supervisor.layer({
     mcpUrl: `http://127.0.0.1:${port}/mcp`,
