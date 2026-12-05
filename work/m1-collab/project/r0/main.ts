@@ -7,6 +7,7 @@
  *   node r0/main.ts --stage t1 --provider claude|codex --model <id>   (see t1-main.ts)
  *   node r0/main.ts --stage t2 --lead claude|codex --claude-model <id> --codex-model <id>   (see t2-main.ts)
  *   node r0/main.ts --stage r0 --provider dsh|agy   (M4, see acp-main.ts)
+ *   node r0/main.ts --stage r1 --provider dsh|agy   (M4, see r1-acp-main.ts)
  *
  * `--stage r1` sends the lead one turn with a made-up goal (R1). That uses the model.
  * `--stage t0` is R0 with M3's worker tools turned on (M3-TEST-PLAN.md 5, T0): it checks
@@ -40,7 +41,7 @@ import { CLI, cliVersion, NODE } from "./clis.ts"
 import { probeCodexSettings } from "./codexProbe.ts"
 import { captureShellEnv } from "../src/shellEnv.ts"
 import { type RealProvider, runR0 } from "./r0.ts"
-import { blankedNames, recordEnd } from "./shared.ts"
+import { blankedNames, readHidden, recordEnd } from "./shared.ts"
 
 const resultsDir = resolve(import.meta.dirname, "../../results/r0-runs")
 /** C3Code's own Codex login, apart from ~/.codex. Outside the project, so it can never be committed. */
@@ -73,6 +74,7 @@ if (stage === "t1") await import("./t1-main.ts")
 if (stage === "t2") await import("./t2-main.ts")
 // M4: dsh and Antigravity through ACP have their own R0 (r0/acp-main.ts).
 if (stage === "r0" && (option("provider") === "dsh" || option("provider") === "agy")) await import("./acp-main.ts")
+if (stage === "r1" && (option("provider") === "dsh" || option("provider") === "agy")) await import("./r1-acp-main.ts")
 if (stage !== "r0" && stage !== "r1" && stage !== "t0") fail("use --stage r0, r1, t0, t1, t2, r2 or r3")
 const t0 = stage === "t0"
 const provider = option("provider")
@@ -97,34 +99,6 @@ if (!checkOnly && needsTerminal && (!process.stdin.isTTY || !process.stdout.isTT
 const checked = cliVersion(provider as RealProvider)
 if ("problem" in checked) fail(checked.problem)
 const { version } = checked as { readonly version: string }
-
-/** Reads a line without echoing it. Ctrl-C cancels. */
-const readHidden = (prompt: string) =>
-  new Promise<string>((done, cancel) => {
-    const input = process.stdin
-    process.stdout.write(prompt)
-    input.setRawMode(true)
-    input.resume()
-    input.setEncoding("utf8")
-    let value = ""
-    const finish = (error: Error | null) => {
-      input.setRawMode(false)
-      input.pause()
-      input.off("data", onData)
-      process.stdout.write("\n")
-      if (error === null) done(value)
-      else cancel(error)
-    }
-    const onData = (chunk: string) => {
-      for (const ch of chunk) {
-        if (ch === "\r" || ch === "\n") return finish(null)
-        if (ch === "\u0003") return finish(new Error("cancelled"))
-        if (ch === "\u007f" || ch === "\b") value = value.slice(0, -1)
-        else value += ch
-      }
-    }
-    input.on("data", onData)
-  })
 
 /** Makes C3Code's Codex login folder, or checks that an existing one is C3Code's. */
 const prepareCodexLogin = () => {

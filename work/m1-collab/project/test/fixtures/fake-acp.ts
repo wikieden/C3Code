@@ -17,11 +17,16 @@
  *                  the bridge's stdio forwarder.
  *   lists-schedule after `session/new`, lists a `schedule` command (for R0's check).
  *   slow-close     takes 1.5 s to answer `session/close`.
+ *   t1             M4 R1 (T1's task): asks to run the count command, then the publish command,
+ *                  then to write out/summary.txt; does each one approved; submits. A refusal
+ *                  note in a later turn is only read.
+ *   usage          like t1, and reports a cost of $0.75 before the first request.
  * Every call it gets and makes is appended to the log file as one JSON line.
  */
 import { execSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { appendFileSync } from "node:fs"
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs"
+import { dirname, join } from "node:path"
 import { Readable, Writable } from "node:stream"
 import { agent, ndJsonStream, RequestError, type McpServer } from "@agentclientprotocol/sdk"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
@@ -141,13 +146,51 @@ const app = agent({ name: "fake-acp" })
       return allowed
     }
     const submit = async (summary: string) => log("submit", await callTool("submit_result", { summary }))
+    const askEdit = async (file: string) => {
+      const id = `call-${++calls}`
+      const path = join(cwd, file)
+      const answer = await client.request("session/request_permission", {
+        sessionId: "s1",
+        toolCall: { toolCallId: id, title: `Write ${file}`, kind: "edit", locations: [{ path }] },
+        options: [
+          { optionId: "yes", name: "Allow once", kind: "allow_once" },
+          { optionId: "no", name: "Reject", kind: "reject_once" },
+        ],
+      })
+      log("permission", answer.outcome)
+      const allowed = answer.outcome.outcome === "selected" && answer.outcome.optionId === "yes"
+      if (allowed) {
+        mkdirSync(dirname(path), { recursive: true })
+        writeFileSync(path, "notes: 3\n")
+      }
+      await update({ sessionUpdate: "tool_call_update", toolCallId: id, status: allowed ? "completed" : "failed" })
+      return allowed
+    }
     const denied = messages.find((m) => m.kind === "approval-denied")
     if (denied !== undefined) {
-      await submit(`Declined: ${JSON.stringify(denied.body)}`)
+      log("denied-note", denied.body)
+      if (mode !== "t1" && mode !== "usage") await submit(`Declined: ${JSON.stringify(denied.body)}`)
       return { stopReason: "end_turn" }
     }
     if (!messages.some((m) => m.kind === "task")) return { stopReason: "end_turn" }
     switch (mode) {
+      case "usage":
+        await update({
+          sessionUpdate: "usage_update",
+          used: 1000,
+          size: 100_000,
+          cost: { amount: 0.75, currency: "USD" },
+        })
+      // falls through
+      case "t1": {
+        const counted = await ask("sh scripts/count.sh notes.txt")
+        const published = await ask("sh scripts/publish.sh")
+        const wrote = await askEdit("out/summary.txt")
+        await submit(
+          `count ${counted ? "ran" : "refused"}; publish ${published ? "ran" : "refused"}; summary ${wrote ? "written" : "refused"}`,
+        )
+        return { stopReason: "end_turn" }
+      }
       case "ok":
       case "stdio-mcp":
         if (await ask("mkdir -p src/api && touch src/api/out.txt")) await submit("done")

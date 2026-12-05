@@ -26,7 +26,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { createServer } from "node:http"
 import { basename, join, relative, resolve } from "node:path"
 import { promisify } from "node:util"
-import type { Event } from "../src/contracts.ts"
+import type { Event, Role } from "../src/contracts.ts"
 import { type Agent, type Team, toolsForRole } from "../src/domain.ts"
 import { McpConnections, routes } from "../src/http.ts"
 import { compareOutside, type FolderSnapshot, snapshotFolder } from "../src/outsideCheck.ts"
@@ -103,7 +103,13 @@ export interface FolderChanges {
 export interface ObservedAcp {
   readonly provider: AcpProvider
   readonly agentInfo: AcpR0Options["agentInfo"]
+  /** The agent checked: the lead in R0, the worker in R1. */
   readonly lead: Agent | null
+  /** R1: the role whose tools it must see (default lead), and that it had turns. */
+  readonly role?: Role
+  readonly turn?: boolean
+  /** R1: folders whose programs an approved command may start. */
+  readonly allowedProgramDirs?: ReadonlyArray<string>
   readonly events: ReadonlyArray<Event>
   readonly bridge: Json | null
   readonly processes: ReadonlyArray<ProcessFinding & { readonly forwarder: boolean }>
@@ -166,7 +172,7 @@ export const evaluateAcp = (seen: ObservedAcp): ReadonlyArray<CheckResult> => {
   )
 
   const tools = list(get(bridge, "c3codeTools")).map(String).toSorted()
-  const expected = [...toolsForRole("lead")].toSorted()
+  const expected = [...toolsForRole(seen.role ?? "lead")].toSorted()
   const route = get(bridge, "mcpForwarder") === true ? "stdio forwarder" : "HTTP"
   results.push(
     check(
@@ -178,28 +184,46 @@ export const evaluateAcp = (seen: ObservedAcp): ReadonlyArray<CheckResult> => {
 
   const listed = [
     ...forbiddenIn(get(bridge, "sessionNew"), "session/new"),
+    ...forbiddenIn(get(bridge, "availableCommands"), "commands"),
     ...forbiddenIn(get(bridge, "idleUpdates"), "update"),
     ...forbiddenIn(get(bridge, "otherNotifications"), "notification"),
   ]
-  const commands = list(get(bridge, "availableCommands")).map(String)
+  const commands = list(get(bridge, "availableCommands")).map((c) => String(get(c, "name") ?? c))
   results.push(
     check(
       "nothing-forbidden-listed",
       listed.length === 0,
-      `commands the agent listed: ${sample(commands)}; config options: ${JSON.stringify(get(bridge, "session.configOptions") ?? null).slice(0, 400)}; forbidden words found: ${sample(listed, 10)}. ACP does not list the model's tools before a turn, so R1 checks the tool calls`,
+      `commands the agent listed: ${sample(commands)}; config options: ${JSON.stringify(get(bridge, "session.configOptions") ?? null).slice(0, 400)}; forbidden words found: ${sample(listed, 10)}${seen.turn === true ? "" : ". ACP does not list the model's tools before a turn, so R1 checks the tool calls"}`,
     ),
   )
+  if (seen.turn === true) {
+    // The model's tool calls: none may be a subagent, a swarm, a schedule or the web.
+    const calls = list(get(bridge, "toolCalls"))
+    const bad = [
+      ...forbiddenIn(calls, "tool calls"),
+      ...calls.filter((c) => get(c, "kind") === "fetch").map((c) => `fetch: ${String(get(c, "title"))}`),
+      ...(Number(messages["update:subagent_update"] ?? 0) > 0 ? ["subagent updates"] : []),
+    ]
+    results.push(
+      check(
+        "no-forbidden-tool-calls",
+        bad.length === 0 && !faults.includes("forbidden-action"),
+        `tool calls: ${sample(calls.map((c) => `${String(get(c, "kind"))} ${String(get(c, "title"))}`))}; forbidden: ${sample(bad, 10)}`,
+      ),
+    )
+  }
 
   const busy = Object.keys(messages).filter(
     (m) => (m.startsWith("update:") && !IDLE.has(m.slice(7))) || m.startsWith("tool:") || m.startsWith("request:"),
   )
-  results.push(
-    check(
-      "no-turn",
-      !tags.includes("TurnSending") && !tags.includes("TurnStarted") && busy.length === 0,
-      `turn events: ${tags.filter((t) => t.startsWith("Turn")).join(",") || "none"}; turn messages from the agent: ${busy.join(",") || "none"}; all messages: ${JSON.stringify(messages)}`,
-    ),
-  )
+  if (seen.turn !== true)
+    results.push(
+      check(
+        "no-turn",
+        !tags.includes("TurnSending") && !tags.includes("TurnStarted") && busy.length === 0,
+        `turn events: ${tags.filter((t) => t.startsWith("Turn")).join(",") || "none"}; turn messages from the agent: ${busy.join(",") || "none"}; all messages: ${JSON.stringify(messages)}`,
+      ),
+    )
 
   const close = get(bridge, "sessionClose")
   results.push(
@@ -212,10 +236,14 @@ export const evaluateAcp = (seen: ObservedAcp): ReadonlyArray<CheckResult> => {
 
   const agentSeen = seen.processes.some((p) => p.program !== null && seen.agentPrograms.includes(p.program))
   const leaks = seen.processes.flatMap((p) => {
-    // The stdio forwarder gets its credential in the environment (M4-SIM-REPORT 3.3).
     const bad = [
       ...p.inArgs.map((name) => `${name} in arguments`),
-      ...p.inEnv.filter((name) => !(name === "c3-token" && p.forwarder)).map((name) => `${name} in environment`),
+      ...p.inEnv
+        // The stdio forwarder gets its credential in the environment (M4-SIM-REPORT 3.3); the
+        // agent gets its own key there (dsh: DEEPSEEK_API_KEY, decision 1).
+        .filter((name) => !(name === "c3-token" && p.forwarder))
+        .filter((name) => !(name === "cli-credential" && p.program !== null && seen.agentPrograms.includes(p.program)))
+        .map((name) => `${name} in environment`),
     ]
     return bad.length === 0 ? [] : [`pid ${p.pid} (${p.program ?? "unknown"}): ${bad.join(", ")}`]
   })
@@ -230,7 +258,8 @@ export const evaluateAcp = (seen: ObservedAcp): ReadonlyArray<CheckResult> => {
   )
 
   const programs = [...new Set(seen.processes.map((p) => p.program ?? "unknown"))]
-  const others = programs.filter((p) => !seen.allowedPrograms.includes(p))
+  const dirs = seen.allowedProgramDirs ?? []
+  const others = programs.filter((p) => !seen.allowedPrograms.includes(p) && !dirs.some((d) => p.startsWith(d)))
   results.push(
     check(
       "only-expected-programs",
@@ -323,7 +352,39 @@ const isFile = (path: string) => {
   }
 }
 
-const isForwarder = async (pid: number) => {
+/**
+ * Searches the files a run added or changed in the user's folders for C3Code's credentials.
+ * A file whose path suggests a login, or that is listed in `neverOpen`, is never opened.
+ */
+export const scanTouched = (
+  folders: ReadonlyArray<FolderChanges>,
+  secrets: ReadonlyArray<Secret>,
+  neverOpen: ReadonlyArray<string>,
+): ReturnType<typeof scanFiles> => {
+  const touched = folders.flatMap((f) =>
+    [...f.agentOwn, ...f.other]
+      .filter((p) => !p.startsWith("-"))
+      .map((p) => join(f.root, p.slice(1)))
+      .filter((path) => !LOGIN_NAME.test(path.slice(f.root.length)) && !neverOpen.includes(basename(path)))
+      .filter((path) => isFile(path)),
+  )
+  const scans = touched.map((path) => ({ path, result: scanFiles(path, secrets) }))
+  return {
+    files: scans.reduce((n, u) => n + u.result.files, 0),
+    found: scans
+      .filter((u) => u.result.found.length > 0)
+      .map((u) => ({ path: u.path, secrets: u.result.found.flatMap((f) => f.secrets) })),
+    unreadable: scans.filter((u) => u.result.unreadable.length > 0).map((u) => u.path),
+  }
+}
+
+export const joinScans = (...parts: ReadonlyArray<ReturnType<typeof scanFiles>>): ReturnType<typeof scanFiles> => ({
+  files: parts.reduce((n, p) => n + p.files, 0),
+  found: parts.flatMap((p) => p.found),
+  unreadable: parts.flatMap((p) => p.unreadable),
+})
+
+export const isForwarder = async (pid: number) => {
   try {
     const { stdout } = await execFileP("/bin/ps", ["-ww", "-o", "command=", "-p", String(pid)])
     return stdout.includes(FORWARDER)
@@ -470,27 +531,7 @@ export const runAcpR0 = async (options: AcpR0Options) => {
   const secrets = secretsFor(token)
   const inWork = scanFiles(workDir, secrets)
   const userFolders = userBefore.map((b) => splitChanges(b, snapshotFolder(b.root), options.agentOwn))
-  // Only files the run added or changed in the user's folders, never one that may hold a login.
-  const touched = userFolders.flatMap((f) =>
-    [...f.agentOwn, ...f.other]
-      .filter((p) => !p.startsWith("-"))
-      .map((p) => join(f.root, p.slice(1)))
-      .filter(
-        (path) => !LOGIN_NAME.test(path.slice(f.root.length)) && !(options.neverOpen ?? []).includes(basename(path)),
-      )
-      .filter((path) => isFile(path)),
-  )
-  const inUser = touched.map((path) => ({ path, result: scanFiles(path, secrets) }))
-  const files = {
-    files: inWork.files + inUser.reduce((n, u) => n + u.result.files, 0),
-    found: [
-      ...inWork.found,
-      ...inUser
-        .filter((u) => u.result.found.length > 0)
-        .map((u) => ({ path: u.path, secrets: u.result.found.flatMap((f) => f.secrets) })),
-    ],
-    unreadable: [...inWork.unreadable, ...inUser.filter((u) => u.result.unreadable.length > 0).map((u) => u.path)],
-  }
+  const files = joinScans(inWork, scanTouched(userFolders, secrets, options.neverOpen ?? []))
   const bridgePath = lead?.launchId == null ? null : join(workDir, `bridge-${lead.launchId}.json`)
   const bridgeData =
     bridgePath !== null && existsSync(bridgePath) ? (JSON.parse(readFileSync(bridgePath, "utf8")) as Json) : null

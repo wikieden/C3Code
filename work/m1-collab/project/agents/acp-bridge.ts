@@ -88,6 +88,10 @@ const askedCalls = new Set<string>()
 const finished = new Set<string>()
 const toolKinds = new Map<string, string>()
 const unsupported: Array<string> = []
+/** Every tool call the agent reported, as first seen (R1 reads them for forbidden tools). */
+const toolCalls: Array<{ id: string; kind: string; title: string | null }> = []
+/** One record per prompt: how it ended, and the usage the agent last reported. */
+const turns: Array<unknown> = []
 const otherNotifications: Array<unknown> = []
 /** Updates that arrived with no prompt in flight, as sent (R0 reads them for tool and command lists). */
 const idleUpdates: Array<unknown> = []
@@ -156,11 +160,20 @@ const onUpdate = (notification: SessionNotification) => {
   if (kind === "available_commands_update")
     report.set(
       "availableCommands",
-      update.availableCommands.map((c) => c.name),
+      update.availableCommands.map((c) => ({ name: c.name, description: c.description ?? null })),
     )
-  if (kind === "usage_update") report.set("usage", { used: update.used, size: update.size, cost: update.cost ?? null })
+  if (kind === "usage_update") {
+    usage = { used: update.used, size: update.size, cost: update.cost ?? null }
+    report.set("usage", usage)
+    // Written at once: the runner reads the cost while the turn runs (M4 plan: stop above $0.50).
+    report.write()
+  }
   if (kind !== "tool_call" && kind !== "tool_call_update") return
   const toolKind = update.kind ?? toolKinds.get(update.toolCallId) ?? "other"
+  if (!toolKinds.has(update.toolCallId) && toolCalls.length < 50) {
+    toolCalls.push({ id: update.toolCallId, kind: toolKind, title: update.title ?? null })
+    report.set("toolCalls", toolCalls)
+  }
   toolKinds.set(update.toolCallId, toolKind)
   report.count(`tool:${toolKind}`)
   if (toolKind === "fetch") return send({ kind: "forbidden", detail: `web fetch: ${update.title ?? ""}` })
@@ -284,6 +297,9 @@ const realpathOrSame = (path: string) => {
   }
 }
 
+let usage: unknown = null
+const lastUsage = () => usage
+
 const prompt = async (turnId: string, text: string) => {
   if (connection === null || sessionId === null || hello === null) return report.error("turn", "a turn before ready")
   if (promptInFlight !== null) return report.error("turn", "a turn while another is running")
@@ -298,9 +314,15 @@ const prompt = async (turnId: string, text: string) => {
       prompt: [{ type: "text", text: full }],
     })
     promptInFlight = null
+    // ACP's field for extra data, where an agent may put its token counts.
+    // oxlint-disable-next-line eslint/no-underscore-dangle
+    turns.push({ turnId, stopReason: response.stopReason, meta: response._meta ?? null, usage: lastUsage() })
+    report.set("turns", turns)
     send({ kind: "ended", turnId, stopReason: response.stopReason })
   } catch (error) {
     promptInFlight = null
+    turns.push({ turnId, stopReason: "error", meta: null, usage: lastUsage() })
+    report.set("turns", turns)
     report.error("prompt", error)
     send({ kind: "ended", turnId, stopReason: "refusal" })
   }
@@ -313,7 +335,10 @@ const end = async () => {
   for (const answer of waiting.values()) answer("cancel")
   try {
     if (connection !== null && sessionId !== null) {
-      if (promptInFlight !== null) await connection.agent.notify("session/cancel", { sessionId })
+      if (promptInFlight !== null) {
+        report.count("sent:session/cancel")
+        await connection.agent.notify("session/cancel", { sessionId })
+      }
       if (initialized?.agentCapabilities?.sessionCapabilities?.close == null) report.set("sessionClose", "not-declared")
       else {
         report.set("sessionClose", "sent")

@@ -12,54 +12,16 @@
  * TMPDIR under the run's temporary folder, telemetry off and `read-only` mode.
  * Antigravity runs as `agy acp --disable-telemetry --sandbox --log-file <run folder>`.
  */
-import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
-import { dirname, join, resolve } from "node:path"
+import { join, resolve } from "node:path"
 import { captureShellEnv } from "../src/shellEnv.ts"
 import { type AcpProvider, runAcpR0 } from "./acp.ts"
+import { AGY_OWN, findAcpAgent, NEVER_OPEN } from "./acpAgents.ts"
 import { NODE } from "./clis.ts"
 import { recordEnd } from "./shared.ts"
 
 const resultsDir = resolve(import.meta.dirname, "../../results/r0-runs")
-const PATCH = resolve(import.meta.dirname, "../../results/dsh-c3code.patch.yml")
-/** The versions checked in M2 (ACP-FINDINGS). Another version stops the run. */
-export const ACP_AGENTS = {
-  dsh: { package: "0.2.2-rc.5", agentInfo: { name: "deepseek-harness-acp", version: "0.0.1" } },
-  agy: { package: "1.5.24", agentInfo: { name: "Antigravity ACP Server", version: "1.5.24" } },
-} as const
-/** Extra `agy acp` flags R0 may try (M4 plan section 2). */
-const AGY_FLAGS = new Set(["--process-per-session", "--include-default-customizations=false"])
-/**
- * Antigravity's own logs, sessions and state in ~/.gemini: changes there are listed, not
- * failed (M4 plan 4.1). Its settings (antigravity-cli/settings.json), config/, skills and
- * everything else must not change.
- */
-export const AGY_OWN = [
-  "jetski-standalone-oauth-token",
-  ...[
-    "annotations",
-    "brain",
-    "cache",
-    "cli.log",
-    "conversation_summaries.db",
-    "conversations",
-    "crashes",
-    "daemon",
-    "history.jsonl",
-    "implicit",
-    "jetbox_summaries_proto.pb",
-    "jetski_state.pbtxt",
-    "last_check.timestamp",
-    "log",
-    "persistent_terminals",
-    "presence",
-    "updater",
-  ].map((name) => `antigravity-cli/${name}`),
-]
-
-/** Login files in the user's folders (~/.dsh, ~/.gemini), never opened. */
-export const NEVER_OPEN = [".credentials.yaml", "jetski-standalone-oauth-token"]
 
 const argv = process.argv.slice(2)
 const option = (name: string) => {
@@ -85,81 +47,17 @@ const fail = (message: string): never => {
 if (provider !== "dsh" && provider !== "agy") fail("use --provider dsh or --provider agy")
 if (process.platform !== "darwin") fail("R0 checks processes on macOS only")
 if (process.version !== NODE) fail(`run it with Node ${NODE}, not ${process.version}`)
-for (const flag of agyFlags) if (provider !== "agy" || !AGY_FLAGS.has(flag)) fail(`--agy-flag ${flag} is not allowed`)
 const ignore = many("ignore-temp").map((p) => resolve(p))
 
 const shellEnv = await captureShellEnv()
-/** A program on the login shell's PATH, as the user's terminal would find it. */
-const onPath = (name: string) => {
-  for (const dir of (shellEnv.env.PATH ?? "").split(":")) {
-    const path = join(dir, name)
-    if (dir !== "" && existsSync(path)) return path
-  }
-  return fail(`${name} is not on your login shell's PATH`)
-}
-const run = (program: string, args: ReadonlyArray<string>) => {
-  try {
-    return execFileSync(program, [...args], {
-      encoding: "utf8",
-      timeout: 20_000,
-      env: { PATH: "/usr/bin:/bin" },
-    }).trim()
-  } catch {
-    return fail(`could not run ${program} ${args.join(" ")}`)
-  }
-}
-
-const expected = ACP_AGENTS[provider]
-let agent: ReadonlyArray<string>
-let agentPrograms: ReadonlyArray<string>
-let versionLine: string
 workDir = checkOnly ? null : mkdtempSync(join(tmpdir(), "c3-r0-acp-"))
-const providerEnv: Record<string, string | null> = {}
-if (provider === "dsh") {
-  const link = onPath("dsh")
-  const binJs = realpathSync(link)
-  const node = join(dirname(link), "node")
-  if (!existsSync(node)) fail(`no node next to ${link}`)
-  const pkg = JSON.parse(readFileSync(resolve(binJs, "../../package.json"), "utf8")) as { version?: string }
-  if (pkg.version !== expected.package) fail(`expected dsh ${expected.package}, found ${String(pkg.version)}`)
-  if (!existsSync(PATCH)) fail(`C3Code's dsh patch is missing: ${PATCH}`)
-  const nodeVersion = run(node, ["--version"])
-  agent = [node, binJs, "--profile", "acp", "--patch", PATCH]
-  agentPrograms = [realpathSync(node)]
-  versionLine = `dsh ${pkg.version} (${binJs}), Node ${nodeVersion} (${realpathSync(node)})`
-  if (workDir !== null) {
-    const home = join(workDir, "dsh")
-    for (const sub of ["dsh-home", "home", "tmp"]) mkdirSync(join(home, sub), { recursive: true, mode: 0o700 })
-    providerEnv.DSH_HOME = join(home, "dsh-home")
-    providerEnv.HOME = join(home, "home")
-    providerEnv.TMPDIR = join(home, "tmp")
-  } else for (const name of ["DSH_HOME", "HOME", "TMPDIR"]) providerEnv[name] = "<run folder>"
-  providerEnv.DSH_TELEMETRY_MODE = "DISABLED"
-  providerEnv.DSH_PERMISSION_MODE = "read-only"
-  // R0 passes no key (decision 3); one from the user's shell is removed.
-  providerEnv.DEEPSEEK_API_KEY = null
-} else {
-  const link = onPath("agy")
-  const program = realpathSync(link)
-  const version = run(program, ["--version"])
-  if (version !== expected.package) fail(`expected agy ${expected.package}, found "${version}"`)
-  const logDir = workDir === null ? "<run folder>" : join(workDir, "agy")
-  if (workDir !== null) {
-    mkdirSync(join(logDir, "tmp"), { recursive: true, mode: 0o700 })
-    providerEnv.TMPDIR = join(logDir, "tmp")
-  } else providerEnv.TMPDIR = "<run folder>"
-  agent = [
-    program,
-    "acp",
-    "--disable-telemetry",
-    "--sandbox",
-    "--log-file",
-    join(logDir, "acp-{launch}.log"),
-    ...agyFlags,
-  ]
-  agentPrograms = [program]
-  versionLine = `agy ${version} (${program})`
-}
+const found = findAcpAgent(provider, shellEnv.env.PATH ?? "", workDir, { agyFlags })
+if ("problem" in found) fail(found.problem)
+const setup = found as Exclude<typeof found, { readonly problem: string }>
+const { agent, agentPrograms, versionLine } = setup
+const expected = { agentInfo: setup.agentInfo }
+// R0 passes no key (decision 3).
+const providerEnv = setup.providerEnv
 
 const userFolders = [join(homedir(), ".dsh"), join(homedir(), ".gemini")]
 const sharedFolders = [...new Set(["/tmp", process.env.TMPDIR ?? tmpdir()].map((f) => realpathSync(f)))]
@@ -170,7 +68,7 @@ if (checkOnly) {
       `Check only (R0, ${provider}): no agent or model was started.`,
       `  Node: ${process.version} (ok)`,
       `  Agent: ${versionLine} (ok)`,
-      `  Command: ${agent!.join(" ")}`,
+      `  Command: ${agent.join(" ")}`,
       `  Variables set for it (names only): ${Object.keys(providerEnv).join(", ")}`,
       `  Shell environment: ${shellEnv.source}, ${Object.keys(shellEnv.env).length} variables`,
       `  Folders compared by name, size and time: ${[...userFolders, ...sharedFolders].join(", ")}`,
@@ -200,8 +98,8 @@ let code = 1
 try {
   const result = await runAcpR0({
     provider,
-    agent: agent!,
-    agentPrograms: agentPrograms!,
+    agent,
+    agentPrograms,
     agentInfo: expected.agentInfo,
     workDir: workDir!,
     providerEnv,

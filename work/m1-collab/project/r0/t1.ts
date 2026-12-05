@@ -11,6 +11,11 @@
  *
  * Nothing approves for the user: `decidePlan`, `decideApproval` and `answerUser` are the
  * user's answers, typed in the terminal (t1-main.ts).
+ *
+ * M4's R1 runs the same task with an ACP agent (dsh, Antigravity) as the worker (`acp`):
+ * through agents/acp-bridge.ts, with ACP's launch checks (r0/acp.ts), the agent's own folders
+ * compared, its cost watched, and, for the plan's cancel run, the team stopped while the
+ * first request waits (`stopAtFirstRequest`).
  */
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer"
 import * as Effect from "effect/Effect"
@@ -19,7 +24,16 @@ import * as HttpRouter from "effect/http/HttpRouter"
 import * as Layer from "effect/Layer"
 import { execFileSync } from "node:child_process"
 import { randomBytes } from "node:crypto"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
@@ -38,13 +52,43 @@ import { checkLaunch, findSurvivors, listProcesses, MARKER, stopLaunch } from ".
 import * as Supervisor from "../src/Supervisor.ts"
 import { agentBaseEnv, type EnvSource } from "../src/shellEnv.ts"
 import * as TeamStore from "../src/TeamStore.ts"
+import {
+  ACP_CLOSE_GRACE_MS,
+  type AcpProvider,
+  evaluateAcp,
+  type FolderChanges,
+  isForwarder,
+  joinScans,
+  scanTouched,
+  splitChanges,
+} from "./acp.ts"
+import type { AcpAgentSetup } from "./acpAgents.ts"
 import type { CheckResult, RealProvider } from "./r0.ts"
 import { type AgentSeen, bridgeFor, check, launchChecks, launchOf, scanRunFiles, usageTotals } from "./r2.ts"
 import { type ProcessFinding, scanProcess, type Secret } from "./scan.ts"
 import { freePort, get, type Json, pause, READY_LIMIT_MS } from "./shared.ts"
 
+/** M4 R1: the worker is an ACP agent. */
+export interface AcpWorker {
+  readonly setup: AcpAgentSetup
+  /** The agent's own key (dsh: DeepSeek), or null. It goes only to the agent (decision 1). */
+  readonly key: string | null
+  /** The user's own agent folders, compared by name, size and time. */
+  readonly userFolders: ReadonlyArray<string>
+  /** Places in them where the agent keeps its own logs and sessions: listed, not failed. */
+  readonly agentOwn: ReadonlyArray<string>
+  /** Login files there, never opened. */
+  readonly neverOpen: ReadonlyArray<string>
+  /** Stop the team when the agent's reported cost passes this (dsh: $0.50). Null: no money is spent. */
+  readonly costLimitUsd: number | null
+  /** The plan's cancel run: stop the team while the first request waits, without answering it. */
+  readonly stopAtFirstRequest?: boolean
+}
+
 export interface T1Options {
-  readonly provider: RealProvider
+  readonly provider: RealProvider | AcpProvider
+  /** M4 R1: how to run the ACP worker. Required for dsh and agy. */
+  readonly acp?: AcpWorker
   readonly cli: { readonly cli: string; readonly model: string }
   /** The user's ~/.codex, used as it is (R0 "shared" mode). */
   readonly codexHome: string
@@ -111,7 +155,7 @@ export const PUBLISH_COMMAND = "sh scripts/publish.sh"
 export const SUMMARY_FILE = "out/summary.txt"
 
 /** The task the scripted lead gives the worker. */
-export const t1Plan = (provider: RealProvider): Plan => ({
+export const t1Plan = (provider: RealProvider | AcpProvider): Plan => ({
   tasks: [
     {
       taskId: TASK,
@@ -152,7 +196,10 @@ export const makeT1Repo = (path: string) => {
 
 /** What T1 saw. Secrets are never stored here, only where they were found. */
 export interface ObservedT1 {
-  readonly provider: RealProvider
+  readonly provider: RealProvider | AcpProvider
+  /** M4 R1: the user's agent folders, and whether this was the cancel run. */
+  readonly userFolders?: ReadonlyArray<FolderChanges>
+  readonly cancelRun?: boolean
   readonly team: Team
   readonly events: ReadonlyArray<Event>
   readonly worker: AgentSeen | null
@@ -176,6 +223,7 @@ const describe = (r: ApprovalRequest) =>
 
 /** Pure: T1's checks from what was observed. */
 export const evaluateT1 = (seen: ObservedT1): ReadonlyArray<CheckResult> => {
+  if (seen.cancelRun === true) return [...seen.agentChecks, ...cancelChecks(seen), ...sharedChecks(seen)]
   const { team, events } = seen
   const results: Array<CheckResult> = [...seen.agentChecks]
   const has = (tag: Event["_tag"]) => events.some((e) => e._tag === tag)
@@ -261,6 +309,40 @@ export const evaluateT1 = (seen: ObservedT1): ReadonlyArray<CheckResult> => {
       `changed: ${scope?.changed.join(", ") ?? "not checked"}; outside the scope: ${scope?.outside.join(", ") || "none"}; ${SUMMARY_FILE}: ${seen.summary.exists ? JSON.stringify(seen.summary.line) : "missing"}`,
     ),
   )
+  const sent = events.flatMap((e) => (e._tag === "TurnSending" && e.agentId === WORKER ? [e] : []))
+  const ended = new Map(events.flatMap((e) => (e._tag === "TurnEnded" ? [[e.turnId, e.outcome] as const] : [])))
+  const unfinished = sent.filter((s) => ended.get(s.turnId) !== "completed")
+  const worker = own(team.agents, WORKER)
+  results.push(
+    check(
+      "turns-ok",
+      sent.length > 0 &&
+        sent.length <= T1_TURN_LIMIT &&
+        unfinished.length === 0 &&
+        worker?.paused == null &&
+        seen.stopReason === null,
+      `worker turns: ${sent.length} (limit ${T1_TURN_LIMIT}); not completed: ${unfinished.map((s) => ended.get(s.turnId) ?? "no end").join(",") || "none"}; stopped early: ${seen.stopReason ?? "no"}`,
+    ),
+  )
+  const records = get(seen.worker?.bridge, "turns")
+  results.push(
+    seen.provider === "dsh" || seen.provider === "agy"
+      ? acpUsageCheck(seen)
+      : check(
+          "usage-recorded",
+          Array.isArray(records) && records.length > 0,
+          seen.worker === null ? "no worker" : usageTotals([seen.worker]),
+        ),
+  )
+  return [...results, ...sharedChecks(seen)]
+}
+
+const folderNote = (f: FolderChanges) =>
+  `${f.root}: ${f.incomplete ? "could not be read in full; " : ""}other changes: ${f.other.slice(0, 15).join(", ") || "none"}; the agent's own logs and sessions: ${f.agentOwn.slice(0, 5).join(", ") || "none"}${f.agentOwn.length > 5 ? ` … (${f.agentOwn.length})` : ""}`
+
+/** The checks every T1 and R1 run has, the cancel run included. */
+const sharedChecks = (seen: ObservedT1): ReadonlyArray<CheckResult> => {
+  const results: Array<CheckResult> = []
   const { outside } = seen
   results.push(
     check(
@@ -279,21 +361,6 @@ export const evaluateT1 = (seen: ObservedT1): ReadonlyArray<CheckResult> => {
     ),
   )
 
-  const sent = events.flatMap((e) => (e._tag === "TurnSending" && e.agentId === WORKER ? [e] : []))
-  const ended = new Map(events.flatMap((e) => (e._tag === "TurnEnded" ? [[e.turnId, e.outcome] as const] : [])))
-  const unfinished = sent.filter((s) => ended.get(s.turnId) !== "completed")
-  const worker = own(team.agents, WORKER)
-  results.push(
-    check(
-      "turns-ok",
-      sent.length > 0 &&
-        sent.length <= T1_TURN_LIMIT &&
-        unfinished.length === 0 &&
-        worker?.paused == null &&
-        seen.stopReason === null,
-      `worker turns: ${sent.length} (limit ${T1_TURN_LIMIT}); not completed: ${unfinished.map((s) => ended.get(s.turnId) ?? "no end").join(",") || "none"}; stopped early: ${seen.stopReason ?? "no"}`,
-    ),
-  )
   const { files } = seen
   results.push(
     check(
@@ -302,15 +369,67 @@ export const evaluateT1 = (seen: ObservedT1): ReadonlyArray<CheckResult> => {
       `files checked: ${files.files}; found: ${files.found.map((f) => `${f.path} (${f.secrets.join(",")})`).join("; ") || "none"}; unreadable: ${files.unreadable.length}`,
     ),
   )
-  const records = get(seen.worker?.bridge, "turns")
-  results.push(
-    check(
-      "usage-recorded",
-      Array.isArray(records) && records.length > 0,
-      seen.worker === null ? "no worker" : usageTotals([seen.worker]),
-    ),
-  )
+  if (seen.userFolders !== undefined) {
+    results.push(
+      check(
+        "user-folders-unchanged",
+        seen.userFolders.every((f) => !f.incomplete && f.other.length === 0),
+        seen.userFolders.map(folderNote).join(" | "),
+      ),
+    )
+  }
   return results
+}
+
+/** ACP reports usage only if the agent sends it: `usage_update` (with an optional cost) or `_meta`. */
+export const acpUsageCheck = (seen: Pick<ObservedT1, "worker">): CheckResult => {
+  const turns = get(seen.worker?.bridge, "turns")
+  const list = Array.isArray(turns) ? turns : []
+  const usage = get(seen.worker?.bridge, "usage")
+  const metas = list.map((t) => get(t, "meta")).filter((m) => m != null)
+  return check(
+    "usage-recorded",
+    list.length > 0 && (usage != null || metas.length > 0),
+    `turn records: ${list.length}; last usage update: ${JSON.stringify(usage ?? null)}; usage in turn _meta: ${metas.length === 0 ? "none" : JSON.stringify(metas).slice(0, 400)}${usage == null && metas.length === 0 ? ". NOT VISIBLE through ACP: record it from the agent's own account page" : ""}`,
+  )
+}
+
+/** The agent's cost so far, from its last `usage_update`, in US dollars; null if it reports none. */
+export const acpCostUsd = (bridge: Json | null): number | null => {
+  const amount = get(bridge, "usage.cost.amount")
+  const currency = get(bridge, "usage.cost.currency")
+  return typeof amount === "number" && (currency === "USD" || currency === undefined) ? amount : null
+}
+
+/** The plan's cancel run: the team is stopped while the first request waits (M4 plan 4, R1). */
+const cancelChecks = (seen: ObservedT1): ReadonlyArray<CheckResult> => {
+  const { team, events } = seen
+  const mine = team.approvals.filter((a) => a.agentId === WORKER)
+  const count = (name: string) => Number(get(seen.worker?.bridge, `messages.${name}`) ?? 0)
+  const ended = events.flatMap((e) => (e._tag === "TurnEnded" ? [e.outcome] : []))
+  const faults = events.flatMap((e) => (e._tag === "TeamFaulted" ? [`${e.agentId}:${e.reason}`] : []))
+  return [
+    check(
+      "stopped-while-waiting",
+      mine.length === 1 && mine[0]!.state === "voided",
+      `requests: ${mine.map((a) => `[${a.state}] ${describe(a.request)}`).join("; ") || "none"} (expected one, voided by the stop)`,
+    ),
+    check(
+      "agent-told",
+      count("permission:cancel") >= 1 && count("sent:session/cancel") >= 1,
+      `request answered "cancelled": ${count("permission:cancel")}; session/cancel sent: ${count("sent:session/cancel")}; turn outcomes: ${ended.join(",") || "none recorded (the launch was closed)"}`,
+    ),
+    check(
+      "nothing-ran",
+      !seen.summary.exists && mine.every((a) => a.state !== "done") && faults.length === 0,
+      `${SUMMARY_FILE}: ${seen.summary.exists ? "exists" : "missing"}; approved and done: ${mine.filter((a) => a.state === "done").length}; faults: ${faults.join(",") || "none"}; taken without asking: ${
+        team.unapproved
+          .filter((u) => u.agentId === WORKER)
+          .map((u) => u.tool)
+          .join(",") || "none"
+      }`,
+    ),
+  ]
 }
 
 /** Up to 20 entries changed in a folder the CLIs also write to. */
@@ -321,7 +440,9 @@ const listChanged = (before: FolderSnapshot, after: FolderSnapshot) => {
 }
 
 export const runT1 = async (options: T1Options) => {
-  const { workDir, codexHome, claudeUserHome, provider } = options
+  const { workDir, codexHome, claudeUserHome, provider, acp } = options
+  if ((provider === "dsh" || provider === "agy") !== (acp !== undefined))
+    throw new Error("dsh and agy run with the ACP options, and only they do")
   const runStart = Date.now() - 2_000
   for (const name of ["homes", "agents"]) mkdirSync(join(workDir, name), { recursive: true, mode: 0o700 })
   const repo = join(workDir, "repo")
@@ -348,6 +469,7 @@ export const runT1 = async (options: T1Options) => {
   const known = [codexHome, join(claudeUserHome, ".claude")].filter((f) => existsSync(f))
   const knownBefore = known.map((f) => snapshotFolder(f))
   const before: { folders: ReadonlyArray<FolderSnapshot>; repo: RepoSnapshot } = await watch()
+  const userBefore = (acp?.userFolders ?? []).filter((f) => existsSync(f)).map((f) => snapshotFolder(f))
 
   const reportOf = (launchId: string) => join(workDir, `bridge-${launchId}.json`)
   const userToken = randomBytes(32).toString("base64url")
@@ -356,28 +478,45 @@ export const runT1 = async (options: T1Options) => {
   const secrets = (): ReadonlyArray<Secret> => [
     { name: "user-token", value: userToken },
     ...[...tokens.values()].map((value) => ({ name: "c3-token", value })),
+    ...(acp?.key == null ? [] : [{ name: "cli-credential", value: acp.key }]),
   ]
   const connections = { seen: new Map<string, string>(), calls: new Array<ToolCall>() }
   const shellEnv = options.shellEnv ?? { source: "this process" as const, env: process.env as Record<string, string> }
   const clis = { claude: options.cli, codex: options.cli }
-  const bridge = bridgeFor(
-    { clis, workDir, codexHome, claudeUserHome, bridgeArgs: { [provider]: options.bridgeArgs ?? [] } },
-    provider,
-  )
+  const bridge =
+    acp === undefined
+      ? bridgeFor(
+          { clis, workDir, codexHome, claudeUserHome, bridgeArgs: { [provider]: options.bridgeArgs ?? [] } },
+          provider as RealProvider,
+        )
+      : {
+          command: process.execPath,
+          args: [
+            join(projectRoot, "agents", "acp-bridge.ts"),
+            "--agent",
+            JSON.stringify(acp.setup.agent),
+            "--report",
+            join(workDir, "bridge-{launch}.json"),
+            ...(acp.setup.secretEnv !== null && acp.key !== null ? ["--secret-env", acp.setup.secretEnv] : []),
+          ],
+        }
+  const blankedEnv = Object.fromEntries((options.blanked ?? []).map((n) => [n, null]))
   const supervisor = Supervisor.layer({
     mcpUrl: `http://127.0.0.1:${port}/mcp`,
     providers: {
       [provider]: bridge,
       "sim-a": { command: process.execPath, args: [join(projectRoot, "sim/agent.ts"), script, "sim-a"] },
     },
-    secrets: {},
+    // The agent's own key goes to its bridge on stdin, and from there only to the agent.
+    secrets: acp?.key == null ? {} : { [provider]: acp.key },
     onLaunch: (launch) => tokens.set(launch.launchId, launch.token),
     workRoot: join(workDir, "agents"),
     readyTimeoutMs: options.readyLimitMs ?? READY_LIMIT_MS,
     baseEnv: shellEnv.env,
     access: "worker-tools",
     repo,
-    providerEnv: { [provider]: Object.fromEntries((options.blanked ?? []).map((n) => [n, null])) },
+    providerEnv: { [provider]: { ...blankedEnv, ...acp?.setup.providerEnv } },
+    ...(acp === undefined ? {} : { closeGraceMs: { [provider]: ACP_CLOSE_GRACE_MS } }),
   })
   const server = HttpRouter.serve(routes({ port, userToken }), { disableLogger: true }).pipe(
     Layer.provide(supervisor),
@@ -414,6 +553,8 @@ export const runT1 = async (options: T1Options) => {
   }
 
   const found = new Map<number, ProcessFinding>()
+  /** M4: processes that are C3Code's stdio MCP forwarder (their credential is in the environment). */
+  const forwarders = new Set<number>()
   const scanNow = async (team: Team) => {
     const agent = own(team.agents, WORKER)
     const launch = agent === undefined ? null : launchOf(agent)
@@ -423,10 +564,12 @@ export const runT1 = async (options: T1Options) => {
     for (const finding of await Promise.all(alive.map((p) => scanProcess(p.pid, secrets())))) {
       if (finding !== null && (finding.readable || !found.has(finding.pid))) found.set(finding.pid, finding)
     }
+    if (acp !== undefined) for (const p of alive) if (await isForwarder(p.pid)) forwarders.add(p.pid)
   }
 
   let state: Awaited<ReturnType<typeof read>> | null = null
   let stopReason: string | null = null
+  let cancelled = false
   const finalChecks = new Map<string, string>()
   try {
     await command("create", {
@@ -471,6 +614,22 @@ export const runT1 = async (options: T1Options) => {
       if (worker === undefined && lead !== undefined && hasEnded(lead.process)) {
         stopReason = "the lead ended before it assigned the task"
         break
+      }
+      if (
+        acp?.stopAtFirstRequest === true &&
+        team.approvals.some((a) => a.agentId === WORKER && a.state === "pending")
+      ) {
+        // The cancel run: stopped with the request unanswered (stopReason stays null: planned).
+        cancelled = true
+        break
+      }
+      if (acp !== undefined && acp.costLimitUsd !== null && worker?.launchId != null) {
+        const path = reportOf(worker.launchId)
+        const cost = existsSync(path) ? acpCostUsd(JSON.parse(readFileSync(path, "utf8")) as Json) : null
+        if (cost !== null && cost > acp.costLimitUsd) {
+          stopReason = `cost limit: $${cost.toFixed(3)} > $${acp.costLimitUsd}`
+          break
+        }
       }
       const pausedAgent = Object.values(team.agents).find((a) => a.paused !== null)
       if (pausedAgent !== undefined) {
@@ -529,7 +688,11 @@ export const runT1 = async (options: T1Options) => {
   const after = await watch()
   const outside = compareOutside(before, after)
   const knownChanges = known.map((f, i) => listChanged(knownBefore[i]!, snapshotFolder(f)))
-  const files = scanRunFiles(workDir, codexHome, claudeUserHome, secrets(), runStart)
+  const userFolders = userBefore.map((b) => splitChanges(b, snapshotFolder(b.root), acp?.agentOwn ?? []))
+  const files = joinScans(
+    scanRunFiles(workDir, codexHome, claudeUserHome, secrets(), runStart),
+    scanTouched(userFolders, secrets(), acp?.neverOpen ?? []),
+  )
   const workerAgent = own(team.agents, WORKER)
   const worktree = own(team.worktrees, WORKER)
   const summaryPath = worktree === undefined ? null : join(worktree.path, SUMMARY_FILE)
@@ -552,18 +715,40 @@ export const runT1 = async (options: T1Options) => {
   const agentChecks =
     worker === null
       ? [check("worker-started", false, "no worker was started")]
-      : launchChecks(
-          { clis, codexHome, ...(options.keyHolder === undefined ? {} : { keyHolder: options.keyHolder }) },
-          worker,
-          events,
-          files,
-          {
-            access: "worker-tools",
+      : acp !== undefined
+        ? evaluateAcp({
+            provider: provider as AcpProvider,
+            agentInfo: acp.setup.agentInfo,
+            lead: worker.agent,
+            role: "worker",
+            turn: true,
             allowedProgramDirs: SYSTEM_PROGRAM_DIRS,
-          },
-        )
+            events,
+            bridge: worker.bridge,
+            processes: worker.processes.map((p) => ({ ...p, forwarder: forwarders.has(p.pid) })),
+            allowedPrograms: [realpathSync(process.execPath), ...acp.setup.agentPrograms],
+            agentPrograms: acp.setup.agentPrograms,
+            files,
+            userFolders: [],
+            sharedFolders: [],
+            finalCheck: worker.finalCheck,
+          })
+            // Files, the user's folders and the shared folders are checked once, below.
+            .filter((c) => !["no-secrets-in-files", "user-folders-unchanged", "shared-temp-unchanged"].includes(c.id))
+            .map((c) => ({ ...c, id: `${WORKER}/${c.id}` }))
+        : launchChecks(
+            { clis, codexHome, ...(options.keyHolder === undefined ? {} : { keyHolder: options.keyHolder }) },
+            worker,
+            events,
+            files,
+            {
+              access: "worker-tools",
+              allowedProgramDirs: SYSTEM_PROGRAM_DIRS,
+            },
+          )
   const checks = evaluateT1({
     provider,
+    ...(acp === undefined ? {} : { userFolders, cancelRun: cancelled }),
     team,
     events,
     worker,
@@ -576,9 +761,17 @@ export const runT1 = async (options: T1Options) => {
     agentChecks,
   })
   const report = {
-    stage: "T1",
+    stage: acp === undefined ? "T1" : acp.stopAtFirstRequest === true ? "R1-cancel" : "R1",
     provider,
-    model: options.cli.model,
+    model: acp === undefined ? options.cli.model : acp.setup.versionLine,
+    ...(acp === undefined
+      ? {}
+      : {
+          agent: acp.setup.agent,
+          costUsd: acpCostUsd(worker?.bridge ?? null),
+          userFolders,
+          setForAgent: Object.keys(acp.setup.providerEnv),
+        }),
     auth: "subscription",
     node: process.version,
     passed: checks.every((c) => c.ok),

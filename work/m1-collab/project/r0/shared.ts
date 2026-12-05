@@ -73,3 +73,31 @@ export const blankedNames = (env: Readonly<Record<string, string>>): ReadonlyArr
       "TYPESAFE_API_KEY",
     ]),
   ].toSorted()
+
+/** Reads a line without echoing it. Ctrl-C cancels. */
+export const readHidden = (prompt: string) =>
+  new Promise<string>((done, cancel) => {
+    const input = process.stdin
+    process.stdout.write(prompt)
+    input.setRawMode(true)
+    input.resume()
+    input.setEncoding("utf8")
+    let value = ""
+    const finish = (error: Error | null) => {
+      input.setRawMode(false)
+      input.pause()
+      input.off("data", onData)
+      process.stdout.write("\n")
+      if (error === null) done(value)
+      else cancel(error)
+    }
+    const onData = (chunk: string) => {
+      for (const ch of chunk) {
+        if (ch === "\r" || ch === "\n") return finish(null)
+        if (ch === "\u0003") return finish(new Error("cancelled"))
+        if (ch === "\u007f" || ch === "\b") value = value.slice(0, -1)
+        else value += ch
+      }
+    }
+    input.on("data", onData)
+  })
