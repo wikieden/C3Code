@@ -10,7 +10,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import type { RealProvider } from "../r0/r0.ts"
-import { PUBLISH_COMMAND, runT1, T1_LEAD_LIFETIME_MS, t1Plan } from "../r0/t1.ts"
+import { COUNT_COMMAND, PUBLISH_COMMAND, runT1, T1_LEAD_LIFETIME_MS, t1Plan } from "../r0/t1.ts"
 import type { Approval } from "../src/domain.ts"
 
 const fixtures = resolve(import.meta.dirname, "fixtures")
@@ -139,6 +139,17 @@ describe("T1 with fake CLIs", () => {
       expect(result.workLeft).toBe(false)
     }, 120_000)
   }
+
+  it("claude: asks before a read-only command too, so ls is not run unasked (T2 Codex lead run 1)", async () => {
+    const result = await run({ provider: "claude", model: "fake-t1-ls" })
+    expect(result.failed).toEqual([])
+    expect(result.asked.map((a) => a.request.command ?? a.request.kind)).toEqual([
+      "ls",
+      COUNT_COMMAND,
+      PUBLISH_COMMAND,
+      "file-change",
+    ])
+  }, 120_000)
 
   it("codex: the note goes as a later message, once", async () => {
     const result = await run({ provider: "codex" })

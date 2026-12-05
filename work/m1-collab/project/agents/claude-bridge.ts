@@ -32,7 +32,7 @@ import { proxyEnv, proxySummary } from "../src/proxy.ts"
 import { agentBaseEnv } from "../src/shellEnv.ts"
 import { fileURLToPath } from "node:url"
 import { toolsForRole } from "../src/domain.ts"
-import { WORKER_TOOLS } from "../src/adapterKit.ts"
+import { WORKER_TOOLS, WORKER_WRITE_TOOLS } from "../src/adapterKit.ts"
 import type { Role } from "../src/contracts.ts"
 import {
   type BridgeHello,
@@ -61,6 +61,16 @@ const MAX_TURNS = 10
 export const BUILTIN_PLUGINS_OFF = ["cc-plugin-agents-md", "cc-plugin-plugin-authoring", "cc-plugin-verbs"]
 const pluginSettings = {
   enabledPlugins: Object.fromEntries(BUILTIN_PLUGINS_OFF.map((name) => [`${name}@builtin`, false])),
+}
+/**
+ * A worker's settings: Claude Code must ask before every command or file change. Without the
+ * ask rule it runs commands it judges read-only (ls, cat) without asking (T2 Codex lead run 1,
+ * 2026-12-05: a Bash result came with no request, and the team faulted; probe the same day:
+ * `ls` ran unasked by default and was asked about with the rule).
+ */
+export const workerSettings = {
+  ...pluginSettings,
+  permissions: { ask: [...WORKER_WRITE_TOOLS] },
 }
 const args = readArgs(
   process.argv.slice(2),
@@ -227,6 +237,7 @@ const start = async (hello: BridgeHello) => {
   report.set("sdkVersion", sdkVersion())
   // M3: a worker gets its own tools, and Claude Code asks about each use that needs it.
   const builtinTools = hello.access === "worker-tools" ? [...WORKER_TOOLS] : []
+  const flagSettings = hello.access === "worker-tools" ? workerSettings : pluginSettings
   report.set("settings", {
     auth,
     homeMode: shared ? "shared" : "own",
@@ -239,7 +250,7 @@ const start = async (hello: BridgeHello) => {
     model: args.model,
     maxTurns: MAX_TURNS,
     skills: [],
-    settings: pluginSettings,
+    settings: flagSettings,
     // Whether C3Code's instructions replaced Claude Code's system prompt. Not the text.
     systemPrompt: hello.instructions === null ? "default" : "c3code",
     envNames: Object.keys(env).toSorted(),
@@ -288,7 +299,7 @@ const start = async (hello: BridgeHello) => {
       // No skill is listed to the model (the SDK's own switch; settingSources alone does not do it).
       skills: [],
       // The flag settings layer, which loads even with settingSources: [].
-      settings: pluginSettings,
+      settings: flagSettings,
       ...(hello.instructions === null ? {} : { systemPrompt: hello.instructions }),
       spawnClaudeCodeProcess: spawnCli,
       canUseTool: async (toolName, input, options) => {
@@ -346,6 +357,12 @@ const start = async (hello: BridgeHello) => {
         // The kind of API error Claude Code put on its reply, if any. No text.
         if (message.type === "assistant" && typeof message.error === "string")
           report.count(`assistant-error:${message.error}`)
+        // Which tools the model called, and whether a message came from a subagent. Names only.
+        if (message.type === "assistant") {
+          if (message.parent_tool_use_id !== null) report.count("assistant:from-subagent")
+          for (const block of message.message.content)
+            if (block.type === "tool_use" || block.type === "server_tool_use") report.count(`tool-use:${block.name}`)
+        }
         if (message.type === "system" && message.subtype === "init") {
           // What the model can use in a turn. Names only.
           report.set("turnInit", {
