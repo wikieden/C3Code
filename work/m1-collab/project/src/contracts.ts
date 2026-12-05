@@ -13,7 +13,8 @@ export const RequestId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,
 export const Text = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4000))
 
 /** `sim-a` and `sim-b` are simulated. `claude` and `codex` run the real CLIs through a bridge. */
-export const Provider = Schema.Literals(["sim-a", "sim-b", "claude", "codex"])
+/** dsh and agy (Antigravity) are reached through ACP (M4, agents/acp-bridge.ts). */
+export const Provider = Schema.Literals(["sim-a", "sim-b", "claude", "codex", "dsh", "agy"])
 export type Provider = typeof Provider.Type
 
 export const Role = Schema.Literals(["lead", "worker", "reviewer"])

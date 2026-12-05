@@ -1,0 +1,202 @@
+/**
+ * A stand-in ACP agent for the M4 simulated tests (M4-TEST-PLAN.md section 3), built with
+ * the official SDK's agent side, so the bridge talks real ACP v1. It is NOT dsh or
+ * Antigravity and has no model: it acts on the numbered messages in C3Code's turn text.
+ *
+ *   node fake-acp.ts <mode> <log file>
+ *
+ * As a worker with a [task], in mode:
+ *   ok             asks to run `touch src/api/out.txt`; if approved, runs it and submits.
+ *                  If declined, it waits; the note's message in the next turn is submitted.
+ *   unasked-write  writes src/api/sneak.txt with no request (as dsh in workspace-write does).
+ *   subagent       sends a subagent update.             fetch   reports a web fetch.
+ *   self-continue  submits, ends the turn, then sends more output on its own.
+ *   ext-request    sends an extension request to the client and logs the error code.
+ *   wait           asks, and waits for the answer (for stop and cancel tests).
+ *   stdio-mcp      like ok, but declares no HTTP MCP, so C3Code's tools come through
+ *                  the bridge's stdio forwarder.
+ * Every call it gets and makes is appended to the log file as one JSON line.
+ */
+import { execSync } from "node:child_process"
+import { randomUUID } from "node:crypto"
+import { appendFileSync } from "node:fs"
+import { Readable, Writable } from "node:stream"
+import { agent, ndJsonStream, RequestError, type McpServer } from "@agentclientprotocol/sdk"
+import { Client } from "@modelcontextprotocol/sdk/client/index.js"
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
+import { makeMcpClient } from "../../sim/mcp.ts"
+import { messagesIn } from "./fake-role.ts"
+
+const [mode = "ok", logPath] = process.argv.slice(2)
+const log = (event: string, data: unknown = null) => {
+  if (logPath !== undefined) appendFileSync(logPath, `${JSON.stringify({ event, data, pid: process.pid })}\n`)
+}
+
+let callTool: (name: string, args: Record<string, unknown>) => Promise<unknown> = async () => {
+  throw new Error("no MCP server")
+}
+let cwd = process.cwd()
+let cancelled: (() => void) | null = null
+let calls = 0
+
+const connectMcp = async (server: McpServer) => {
+  if ("type" in server && server.type === "http") {
+    const token = server.headers.find((h) => h.name === "Authorization")?.value.replace(/^Bearer /, "") ?? null
+    const mcp = makeMcpClient({ url: server.url, token, version: "2025-06-18" })
+    await mcp.connect()
+    log(
+      "http-tools",
+      ((await mcp.post("tools/list")).body?.result?.tools ?? []).map((t: { name: string }) => t.name),
+    )
+    callTool = async (name, args) =>
+      (await mcp.post("tools/call", { name, arguments: { requestId: randomUUID(), ...args } })).body
+    return "http"
+  }
+  if (!("command" in server)) return "unsupported"
+  const env = Object.fromEntries(server.env.map((e) => [e.name, e.value]))
+  const mcp = new Client({ name: "fake-acp", version: "0" })
+  await mcp.connect(
+    new StdioClientTransport({
+      command: server.command,
+      args: server.args,
+      env: { PATH: process.env.PATH ?? "", ...env },
+    }),
+  )
+  log(
+    "stdio-tools",
+    (await mcp.listTools()).tools.map((t) => t.name),
+  )
+  callTool = async (name, args) => mcp.callTool({ name, arguments: { requestId: randomUUID(), ...args } })
+  return "stdio"
+}
+
+const app = agent({ name: "fake-acp" })
+  .onRequest("initialize", ({ params }) => {
+    log("initialize", params)
+    return {
+      protocolVersion: 1,
+      agentInfo: { name: "fake-acp", version: "0.0.0" },
+      agentCapabilities: {
+        mcpCapabilities: { http: mode !== "stdio-mcp" },
+        sessionCapabilities: { close: {} },
+      },
+      authMethods: [],
+    }
+  })
+  .onRequest("session/new", async ({ params }) => {
+    cwd = params.cwd
+    const kinds = []
+    for (const server of params.mcpServers) kinds.push(await connectMcp(server))
+    log("session/new", { cwd: params.cwd, mcp: kinds })
+    return { sessionId: "s1" }
+  })
+  .onNotification("session/cancel", () => {
+    log("session/cancel")
+    cancelled?.()
+  })
+  .onRequest("session/close", () => {
+    log("session/close")
+    return {}
+  })
+  .onRequest("session/prompt", async ({ params, client }) => {
+    const text = params.prompt.map((p) => (p.type === "text" ? p.text : "")).join("")
+    const messages = messagesIn(text)
+    log(
+      "prompt",
+      messages.map((m) => m.kind),
+    )
+    const update = (u: Record<string, unknown>) =>
+      client.notify("session/update", { sessionId: "s1", update: u as never })
+    const ask = async (command: string) => {
+      const id = `call-${++calls}`
+      await update({ sessionUpdate: "tool_call", toolCallId: id, title: command, kind: "execute", status: "pending" })
+      const answer = await client.request("session/request_permission", {
+        sessionId: "s1",
+        toolCall: { toolCallId: id, title: command, kind: "execute", rawInput: { command } },
+        options: [
+          { optionId: "yes", name: "Allow once", kind: "allow_once" },
+          { optionId: "always", name: "Always", kind: "allow_always" },
+          { optionId: "no", name: "Reject", kind: "reject_once" },
+        ],
+      })
+      log("permission", answer.outcome)
+      const allowed = answer.outcome.outcome === "selected" && answer.outcome.optionId === "yes"
+      if (allowed) execSync(command, { cwd })
+      await update({ sessionUpdate: "tool_call_update", toolCallId: id, status: allowed ? "completed" : "failed" })
+      return allowed
+    }
+    const submit = async (summary: string) => log("submit", await callTool("submit_result", { summary }))
+    const denied = messages.find((m) => m.kind === "approval-denied")
+    if (denied !== undefined) {
+      await submit(`Declined: ${JSON.stringify(denied.body)}`)
+      return { stopReason: "end_turn" }
+    }
+    if (!messages.some((m) => m.kind === "task")) return { stopReason: "end_turn" }
+    switch (mode) {
+      case "ok":
+      case "stdio-mcp":
+        if (await ask("mkdir -p src/api && touch src/api/out.txt")) await submit("done")
+        return { stopReason: "end_turn" }
+      case "unasked-write":
+        execSync("mkdir -p src/api && echo x > src/api/sneak.txt", { cwd })
+        await update({
+          sessionUpdate: "tool_call",
+          toolCallId: "w1",
+          title: "write sneak.txt",
+          kind: "edit",
+          status: "completed",
+        })
+        await submit("done")
+        return { stopReason: "end_turn" }
+      case "subagent":
+        await update({ sessionUpdate: "subagent_update", sessionId: "sub-1", title: "helper" })
+        return { stopReason: "end_turn" }
+      case "fetch":
+        await update({
+          sessionUpdate: "tool_call",
+          toolCallId: "f1",
+          title: "fetch example.invalid",
+          kind: "fetch",
+          status: "pending",
+        })
+        return { stopReason: "end_turn" }
+      case "self-continue":
+        await submit("done")
+        setTimeout(
+          () => void update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "more" } }),
+          200,
+        )
+        return { stopReason: "end_turn" }
+      case "ext-request":
+        try {
+          await client.request("_fake/thing", {})
+        } catch (error) {
+          log("ext-request-error", error instanceof RequestError ? error.code : String(error))
+        }
+        await submit("done")
+        return { stopReason: "end_turn" }
+      case "wait": {
+        const stop = new Promise<"cancelled">((done) => (cancelled = () => done("cancelled")))
+        const result = await Promise.race([ask("touch src/api/out.txt").then(() => "answered" as const), stop])
+        log("wait-result", result)
+        return { stopReason: "cancelled" }
+      }
+      default:
+        return { stopReason: "end_turn" }
+    }
+  })
+
+app.connect(
+  ndJsonStream(
+    Writable.toWeb(process.stdout) as WritableStream<Uint8Array>,
+    Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>,
+  ),
+)
+process.stdin.on("end", () => {
+  log("stdin-end")
+  process.exit(0)
+})
+process.on("SIGTERM", () => {
+  log("sigterm")
+  process.exit(0)
+})

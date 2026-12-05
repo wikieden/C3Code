@@ -30,6 +30,7 @@ import {
   unknown,
 } from "./adapterKit.ts"
 import type { Provider, TurnOutcome } from "./contracts.ts"
+import { acp } from "./acpAdapter.ts"
 import { claude, codex } from "./realAdapters.ts"
 
 export type { Access, Adapter, AdapterOptions, AgentSignal, Hello } from "./adapterKit.ts"
@@ -253,6 +254,8 @@ const ADAPTERS: Readonly<Record<Provider, (options: AdapterOptions) => Adapter>>
   "sim-b": simB,
   claude,
   codex,
+  dsh: acp,
+  agy: acp,
 }
 
 export const makeAdapter = (provider: Provider, options: AdapterOptions = { access: "none" }): Adapter =>
