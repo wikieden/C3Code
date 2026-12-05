@@ -139,11 +139,14 @@ const request = (method: string, params: Json, limitMs = REQUEST_LIMIT_MS) =>
  * Codex's ChatGPT sign-in step ("workspace routing discovery") sometimes fails or times out
  * at `account/read` or `thread/start`, then works again at once (R2 on 2026-12-02; Codex T0
  * and T2 on 2026-12-04; 18 starts in a row worked when tried again). Neither request starts a
- * turn or uses the model, so each is tried again, twice at most, only for that error. Every
- * retry is recorded under `routingRetries`.
+ * turn or uses the model, so each is tried again, only for that error. Every retry is recorded
+ * under `routingRetries`. T2 on 2026-12-05 failed three tries within 6 seconds on both workers,
+ * while threads opened normally a few minutes later, so the waits now cover about 40 seconds
+ * (well inside the 3-minute ready limit).
  */
 export const ROUTING_ERROR = /workspace routing discovery (failed|timed out)/
-const ROUTING_TRIES = 3
+/** Waits before each new try; one more try than waits. */
+export const ROUTING_WAITS_MS = [2_000, 5_000, 10_000, 20_000]
 const routingRetries: Array<string> = []
 
 const requestWithRetry = async (method: string, params: Json): Promise<Json> => {
@@ -152,10 +155,11 @@ const requestWithRetry = async (method: string, params: Json): Promise<Json> => 
       return await request(method, params)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      if (!ROUTING_ERROR.test(message) || attempt >= ROUTING_TRIES) throw error
+      const wait = ROUTING_WAITS_MS[attempt - 1]
+      if (!ROUTING_ERROR.test(message) || wait === undefined) throw error
       routingRetries.push(`${method}: ${message}`)
       report.set("routingRetries", routingRetries)
-      await new Promise((done) => setTimeout(done, 2_000 * attempt))
+      await new Promise((done) => setTimeout(done, wait))
     }
   }
 }

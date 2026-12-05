@@ -96,7 +96,7 @@ const run = async (
     workDir,
     keyHolder: node,
     // A slow startup needs more than the usual time to be ready.
-    readyLimitMs: model === "fake-slow-plugins" ? 40_000 : 15_000,
+    readyLimitMs: model === "fake-slow-plugins" ? 40_000 : model === "fake-account-error" ? 60_000 : 15_000,
     ...(turn ? { turn: true, turnLimitMs: 30_000 } : {}),
     bridgeArgs: provider === "claude" ? ["--sdk", join(fixtures, "fake-claude-sdk.ts")] : [],
     // T0: worker tools on, and a made-up secret in the shell that must be blanked.
@@ -247,18 +247,18 @@ describe("R0 with a fake Codex app-server, using the user's own ~/.codex", () =>
     expect(failed(result)).toContain("bridge-no-errors")
     const detail = result.checks.find((c) => c.id === "bridge-no-errors")?.detail ?? ""
     expect(detail).toContain("start: code -32603: workspace routing discovery failed")
-    // Three tries (the bridge tries again twice), each logged by Codex.
+    // Five tries (the bridge tries again four times, over about 40 seconds), each logged by Codex.
     expect(result.report.bridge.stderrErrors).toEqual(
-      Array(3).fill(
+      Array(5).fill(
         "2026-12-02T11:37:40Z ERROR codex_core::routing: workspace routing discovery failed: request to https://chatgpt.com/backend-api/x?token=[hidden] failed, Authorization: Bearer [hidden]",
       ),
     )
-    expect(result.report.bridge.routingRetries).toHaveLength(2)
+    expect(result.report.bridge.routingRetries).toHaveLength(4)
     expect(detail).toContain("CLI error output")
     expect(result.text).not.toContain("abcdefgh123")
     expect(result.text).not.toContain("eyJabcdefghijklmnop")
     expect(result.text).not.toContain("INFO codex_core")
-  }, 60_000)
+  }, 120_000)
 
   it("waits for a startup request that takes longer than 20 seconds", async () => {
     const result = await shared("fake-slow-plugins")
