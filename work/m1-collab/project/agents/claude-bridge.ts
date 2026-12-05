@@ -200,6 +200,9 @@ const start = async (hello: BridgeHello) => {
     ...Object.fromEntries(Object.entries(base.env).filter(([name]) => !dropped.includes(name))),
     PATH: base.env.PATH ?? "/usr/bin:/bin",
     TMPDIR: join(home, "tmp"),
+    // Claude Code keeps its own session files in /tmp/claude-<uid>/ whatever TMPDIR says (seen in
+    // Claude T1 run 1, 2026-12-04); this variable moves them into the launch's own folder.
+    CLAUDE_CODE_TMPDIR: join(home, "tmp"),
     ...(shared
       ? // Claude Code finds the Keychain login under the account named by USER (seen in Claude R0 run 2).
         { HOME: args["user-home"]!, USER: userInfo().username }

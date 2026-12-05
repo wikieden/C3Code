@@ -24,7 +24,7 @@ import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import type { ApprovalRequest, Event, Plan } from "../src/contracts.ts"
-import { type Approval, own, type Team } from "../src/domain.ts"
+import { type Approval, hasEnded, own, type Team } from "../src/domain.ts"
 import { McpConnections, routes, type ToolCall } from "../src/http.ts"
 import {
   compareOutside,
@@ -76,7 +76,16 @@ export interface T1Options {
   readonly shellEnv?: { readonly source: EnvSource; readonly env: Readonly<Record<string, string>> }
   /** Not counting the time the user takes to answer. Decision 4: 15 minutes. */
   readonly timeLimitMs?: number
+  /** Test only: how long the scripted lead may run. Defaults to T1_LEAD_LIFETIME_MS. */
+  readonly leadLifetimeMs?: number
 }
+
+/**
+ * The scripted lead's own exit timer. Its 60-second default is for automated tests; in T1 the
+ * user reads the plan and answers each request first, so the lead must outlast the whole run.
+ * If T1 itself dies, the lead still ends: it exits when its input closes.
+ */
+export const T1_LEAD_LIFETIME_MS = 3 * 60 * 60_000
 
 /** Decision 4: at most 15 turns per agent. */
 export const T1_TURN_LIMIT = 15
@@ -323,7 +332,12 @@ export const runT1 = async (options: T1Options) => {
   const script = join(simDir, "script.json")
   writeFileSync(
     script,
-    JSON.stringify({ plan: t1Plan(provider), log: join(simDir, "lead.jsonl"), secrets: join(simDir, "tokens") }),
+    JSON.stringify({
+      plan: t1Plan(provider),
+      log: join(simDir, "lead.jsonl"),
+      secrets: join(simDir, "tokens"),
+      lifetimeMs: options.leadLifetimeMs ?? T1_LEAD_LIFETIME_MS,
+    }),
     { mode: 0o600 },
   )
   const ignore = [workDir, simDir, ...(options.ignore ?? [])]
@@ -450,6 +464,12 @@ export const runT1 = async (options: T1Options) => {
       }
       if (events.filter((e) => e._tag === "TurnSending" && e.agentId === WORKER).length > T1_TURN_LIMIT) {
         stopReason = "turn limit"
+        break
+      }
+      // Only the lead assigns the task: if it ended before the worker was asked for, nothing more can happen.
+      const lead = own(team.agents, "lead")
+      if (worker === undefined && lead !== undefined && hasEnded(lead.process)) {
+        stopReason = "the lead ended before it assigned the task"
         break
       }
       const pausedAgent = Object.values(team.agents).find((a) => a.paused !== null)

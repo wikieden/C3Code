@@ -9,13 +9,13 @@ import { createInterface } from "node:readline"
 import { makeMcpClient } from "./mcp.ts"
 import type { Behavior, LogEntry, Script, WorkStep } from "./script.ts"
 
-// If a test fails, nothing stays running.
-setTimeout(() => process.exit(9), 60_000)
-
 const [scriptPath, format] = process.argv.slice(2)
 if (scriptPath === undefined || (format !== "sim-a" && format !== "sim-b"))
   throw new Error("usage: agent.ts <script> <format>")
 const script = JSON.parse(readFileSync(scriptPath, "utf8")) as Script
+
+// If a test fails, nothing stays running.
+setTimeout(() => process.exit(9), script.lifetimeMs ?? 60_000)
 const launchId = process.env.C3_LAUNCH_ID ?? ""
 
 interface Incoming {

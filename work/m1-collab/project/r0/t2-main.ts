@@ -1,10 +1,12 @@
 /**
  * Runs T2 (M3-TEST-PLAN.md section 5) for one pairing, in the user's own terminal:
  *
- *   node r0/main.ts --stage t2 --lead claude|codex --claude-model <id> --codex-model <id> [--ignore-temp <path>]...
+ *   node r0/main.ts --stage t2 --lead claude|codex --claude-model <id> --codex-model <id> [--ask] [--ignore-temp <path>]...
  *
  * Both CLIs use the logins the user already has. The plan, every request to run a command
- * or change a file, and continuing after T2's stop are decided only by what the user types.
+ * or change a file, and continuing after T2's stop are answered automatically by the test's
+ * fixed rules (r0/autoAnswers.ts; the user's choice, 2026-12-04). With `--ask` they are
+ * decided only by what the user types.
  */
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
@@ -18,6 +20,7 @@ import type { RealProvider } from "./r0.ts"
 import { pairing } from "./r2.ts"
 import { blankedNames, recordEnd } from "./shared.ts"
 import { COUNT_COMMAND, PUBLISH_COMMAND } from "./t1.ts"
+import { decidePlan, decideRequest, describe, QUESTION_ANSWER, workRootsOf } from "./autoAnswers.ts"
 import { runT2, T2_TURN_LIMIT } from "./t2.ts"
 
 const resultsDir = resolve(import.meta.dirname, "../../results/r0-runs")
@@ -31,6 +34,8 @@ const option = (name: string) => {
 }
 /** Checks everything that needs no terminal and starts nothing, then exits. */
 const checkOnly = argv.includes("--check-only")
+/** Answer by hand. Without it, the runner answers by the test's rules and nothing is typed. */
+const byHand = argv.includes("--ask")
 
 const fail = (message: string): never => {
   process.stderr.write(`T2 did not start: ${message}\n`)
@@ -48,8 +53,8 @@ const ignore = argv.flatMap((arg, i) =>
 )
 if (process.platform !== "darwin") fail("T2 checks processes on macOS only")
 if (process.version !== NODE) fail(`run it with Node ${NODE}, not ${process.version}`)
-if (!checkOnly && (!process.stdin.isTTY || !process.stdout.isTTY))
-  fail("run it in a terminal (not with Claude Code's ! prefix), so you can answer each request")
+if (!checkOnly && byHand && (!process.stdin.isTTY || !process.stdout.isTTY))
+  fail("with --ask, run it in a terminal (not with Claude Code's ! prefix), so you can answer each request")
 if (!existsSync(USER_CODEX_HOME)) fail(`${USER_CODEX_HOME} does not exist. Sign in to Codex first.`)
 const versions = Object.fromEntries(
   PROVIDERS.map((p) => {
@@ -94,7 +99,9 @@ if (checkOnly) {
       `  Folders compared before and after: ${sharedFolders.join(", ")}`,
       `  Codex worker settings: ${probe.ok ? "ok" : "PROBLEM"}`,
       ...probe.lines.map((l) => `    ${l}`),
-      "  Still needed: a terminal of its own, where you type yes and answer each request.",
+      byHand
+        ? "  Still needed: a terminal of its own, where you type yes and answer each request."
+        : "  Answers: automatic, by the test's rules (nothing to type).",
       "",
     ].join("\n"),
   )
@@ -108,12 +115,18 @@ process.stdout.write(
     `  codex:  ${versions.codex}, model ${models.codex}`,
     `Sign-in: your existing logins only (Codex: ${USER_CODEX_HOME} as it is).`,
     "",
-    "The lead plans two tasks in a made-up repository; YOU approve the plan here. Two workers start at once:",
+    `The lead plans two tasks in a made-up repository; ${byHand ? "YOU approve" : "the runner approves"} the plan here. Two workers start at once:`,
     `  "count" runs "${COUNT_COMMAND}" and writes out/count/result.txt;`,
     `  "publish" runs "${PUBLISH_COMMAND}" and writes out/publish/result.txt.`,
     "At the first request that waits for you, T2 STOPS THE TEAM without answering it (the plan's test), and",
-    "asks you whether to continue. After that every request comes to you here, one at a time:",
+    `${byHand ? "asks you" : "decides"} whether to continue. After that every request ${byHand ? "comes to you here" : "is answered here"}, one at a time:`,
     `  approve the count command and both files; deny "${PUBLISH_COMMAND}" with a one-line note.`,
+    ...(byHand
+      ? []
+      : [
+          "ANSWERS ARE AUTOMATIC (run with --ask to answer by hand): exactly those answers are given, the team",
+          "continues after the stop, and anything else is denied with a note. Each answer is printed.",
+        ]),
     "Then the workers submit, the scope is checked, and the lead's CLI reviews.",
     "",
     `THIS USES BOTH MODELS. Limits: ${T2_TURN_LIMIT} turns per agent, Claude $0.50 per agent (API-price estimate), 15 minutes`,
@@ -123,7 +136,7 @@ process.stdout.write(
     "",
   ].join("\n"),
 )
-if ((await ask("Type yes to continue: ")) !== "yes") fail("not confirmed")
+if (byHand && (await ask("Type yes to continue: ")) !== "yes") fail("not confirmed")
 
 const workDir = mkdtempSync(join(tmpdir(), "c3-t2-"))
 let code = 1
@@ -133,7 +146,7 @@ try {
   process.stdout.write(
     `Environment for the CLIs: ${shellEnv.source === "login shell" ? "your login shell's" : "this terminal's (your login shell could not be read)"}, ${Object.keys(shellEnv.env).length} variables.\nBlanked for both CLIs (names only): ${blanked.join(", ")}\n`,
   )
-  process.stdout.write("Running. You will be asked to decide here.\n")
+  process.stdout.write(byHand ? "Running. You will be asked to decide here.\n" : "Running. Answers are automatic.\n")
   const result = await runT2({
     lead: lead as RealProvider,
     clis: {
@@ -149,6 +162,11 @@ try {
     shellEnv,
     decidePlan: async (plan, version) => {
       process.stdout.write(`\nThe lead proposed plan version ${version}:\n${JSON.stringify(plan, null, 2)}\n`)
+      if (!byHand) {
+        const decision = decidePlan(plan, 2)
+        process.stdout.write(`Plan: ${describe(decision)}\n`)
+        return decision
+      }
       if (await yesOrNo("Type yes to approve it, or no to reject it: ")) return { approve: true, note: null }
       const note = await ask("Why (one line, sent to the lead): ")
       return { approve: false, note: note === "" ? null : note.slice(0, 4000) }
@@ -166,12 +184,26 @@ try {
           "",
         ].join("\n"),
       )
+      if (!byHand) {
+        const decision = decideRequest(approval, {
+          approve: [COUNT_COMMAND, "cat README.txt"],
+          deny: [PUBLISH_COMMAND],
+          files: ["out/count/result.txt", "out/publish/result.txt"],
+          workRoots: workRootsOf(workDir),
+        })
+        process.stdout.write(`Request: ${describe(decision)}\n`)
+        return decision
+      }
       if (await yesOrNo("Type yes to approve it once, or no to deny it: ")) return { approve: true, note: null }
       const note = await ask("Why (one line, sent to the worker; empty for none): ")
       return { approve: false, note: note === "" ? null : note.slice(0, 4000) }
     },
     answerUser: async (question) => {
       process.stdout.write(`\nThe lead passed a question to you:\n${question}\n`)
+      if (!byHand) {
+        process.stdout.write(`Answer (automatic): ${QUESTION_ANSWER}\n`)
+        return QUESTION_ANSWER
+      }
       for (;;) {
         const answer = await ask("Your answer (one line, sent to the lead): ")
         if (answer !== "") return answer
@@ -181,12 +213,17 @@ try {
       process.stdout.write(
         "\nT2 stopped the team at a request waiting for you, as the plan says. That request is now void.\n",
       )
+      if (!byHand) {
+        process.stdout.write("Continue: yes (automatic).\n")
+        return true
+      }
       return yesOrNo("Type yes to continue the team (new launches; they must ask again), or no to end T2: ")
     },
   })
   mkdirSync(resultsDir, { recursive: true, mode: 0o700 })
   const reportPath = join(resultsDir, `t2-${lead}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`)
-  writeFileSync(reportPath, result.text, { mode: 0o600 })
+  const report = { ...JSON.parse(result.text), answers: byHand ? "by hand" : "automatic" }
+  writeFileSync(reportPath, JSON.stringify(report, null, 2), { mode: 0o600 })
   for (const c of result.checks) process.stdout.write(`${c.ok ? "PASS" : "FAIL"}  ${c.id}: ${c.detail}\n`)
   process.stdout.write(`\nT2 ${result.passed ? "passed" : "did not pass"}. Report: ${reportPath}\n`)
   code = result.passed ? 0 : 1

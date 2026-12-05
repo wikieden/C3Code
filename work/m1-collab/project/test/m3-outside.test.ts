@@ -3,7 +3,7 @@
  * test/m3.test.ts runs it around a team with simulated agents.
  */
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
@@ -11,7 +11,10 @@ import { compareOutside, snapshotFolder, snapshotRepo } from "../src/outsideChec
 
 const dirs: Array<string> = []
 afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+  for (const dir of dirs.splice(0)) {
+    chmodSync(dir, 0o700)
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 const gitIn = (cwd: string, ...args: Array<string>) =>
@@ -58,5 +61,37 @@ describe("F7: the outside check", () => {
     expect(changes.clean).toBe(false)
     expect(changes.folders[0]!.incomplete).toBe(true)
     expect(changes.repo!.unknown).toBe(true)
+  })
+
+  it("leaves out an ignored folder given by a path through a link, as $TMPDIR is on macOS", () => {
+    const real = realpathSync(mkdtempSync(join(tmpdir(), "m3-outside-real-")))
+    dirs.push(real)
+    const shared = join(real, "shared")
+    mkdirSync(join(shared, "run"), { recursive: true })
+    // The run's own folder, named through a link, while the snapshot walks the real path.
+    symlinkSync(real, join(real, "alias"))
+    const runByLink = join(real, "alias", "shared", "run")
+    const before = { folders: [snapshotFolder(shared, [runByLink])], repo: null }
+    writeFileSync(join(shared, "run", "own-file.txt"), "x")
+    const after = { folders: [snapshotFolder(shared, [runByLink])], repo: null }
+    expect(compareOutside(before, after).clean).toBe(true)
+  })
+
+  it("records a folder it cannot read instead of giving up, and sees when that changes", () => {
+    const shared = mkdtempSync(join(tmpdir(), "m3-outside-locked-"))
+    dirs.push(shared)
+    // Not named TemporaryItems: macOS itself keeps a folder of that name in $TMPDIR unreadable.
+    const locked = join(shared, "locked")
+    mkdirSync(locked)
+    chmodSync(locked, 0o000)
+    const before = { folders: [snapshotFolder(shared)], repo: null }
+    const same = compareOutside(before, { folders: [snapshotFolder(shared)], repo: null })
+    expect(same.clean).toBe(true)
+    expect(same.folders[0]!.incomplete).toBe(false)
+    chmodSync(locked, 0o700)
+    writeFileSync(join(locked, "new.txt"), "x")
+    const changed = compareOutside(before, { folders: [snapshotFolder(shared)], repo: null })
+    expect(changed.clean).toBe(false)
+    expect(changed.folders[0]!.changed).toContain("locked")
   })
 })

@@ -9,7 +9,7 @@
  * This finds changes only in the places given. Writes anywhere else are not seen, and a
  * change by another program in a shared folder looks the same as one by an agent.
  */
-import { lstatSync, readdirSync } from "node:fs"
+import { lstatSync, readdirSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 import { git } from "./git.ts"
 
@@ -48,16 +48,33 @@ export interface OutsideChanges {
   readonly clean: boolean
 }
 
-/** Every entry under `root`, except those under `ignore` (absolute paths). Links are not followed. */
+const realOrSame = (path: string) => {
+  try {
+    return realpathSync(path)
+  } catch {
+    return path
+  }
+}
+
+/**
+ * Every entry under `root`, except those under `ignore` (absolute paths, compared both as given
+ * and as real paths: on macOS $TMPDIR is under /var, which is a link to /private/var). Links are
+ * not followed. A folder inside `root` that cannot be read (macOS keeps several in $TMPDIR, such
+ * as TemporaryItems) is recorded as unreadable: if it stays so, it compares the same; if it
+ * becomes readable or unreadable, it shows as changed. Only an unreadable `root`, or too many
+ * entries, makes the snapshot incomplete.
+ */
 export const snapshotFolder = (root: string, ignore: ReadonlyArray<string> = []): FolderSnapshot => {
   const entries = new Map<string, string>()
   let incomplete = false
+  const skip = [...new Set(ignore.flatMap((i) => [i, realOrSame(i)]))]
   const walk = (dir: string, rel: string) => {
     let names: Array<string>
     try {
       names = readdirSync(dir)
     } catch {
-      incomplete = true
+      if (rel === "") incomplete = true
+      else entries.set(rel, "dir unreadable")
       return
     }
     for (const name of names) {
@@ -66,7 +83,7 @@ export const snapshotFolder = (root: string, ignore: ReadonlyArray<string> = [])
         return
       }
       const path = join(dir, name)
-      if (ignore.some((i) => path === i || path.startsWith(`${i}/`))) continue
+      if (skip.some((i) => path === i || path.startsWith(`${i}/`))) continue
       const key = rel === "" ? name : `${rel}/${name}`
       let stat
       try {

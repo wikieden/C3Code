@@ -62,12 +62,26 @@ export interface T2Options extends Omit<R2Options, "answerUser" | "timeLimitMs">
   readonly confirmContinue: () => Promise<boolean>
   /** Not counting the time the user takes to answer. Decision 4: 15 minutes. */
   readonly timeLimitMs?: number
+  /** Test only: how long to wait for open turns after the lead is done. Defaults to T2_SETTLE_MS. */
+  readonly settleMs?: number
 }
 
 /** Decision 4: at most 15 turns per agent, over all its launches. */
 export const T2_TURN_LIMIT = 15
 const TEAM = "t2"
 export const T2_TASKS = ["count", "publish"] as const
+
+/**
+ * After the lead's last turn, how long T2 waits for the other agents' open turns to end before
+ * it stops the team. A Codex worker may start one more turn after it submits (T2 run 1, Claude
+ * lead): stopping at once cut it short.
+ */
+export const T2_SETTLE_MS = 120_000
+
+/** The run may end: the lead is done and no turn or request is still open, or the wait ran out. */
+export const readyToEnd = (team: Team, doneSince: number, now: number, settleMs = T2_SETTLE_MS) =>
+  now - doneSince > settleMs ||
+  (Object.values(team.agents).every((a) => a.turn === null) && !team.approvals.some((a) => a.state === "pending"))
 
 /** T2's goal for the lead: made up, and it spells out the two tasks. */
 export const t2Goal = (lead: RealProvider) => {
@@ -413,6 +427,7 @@ export const runT2 = async (options: T2Options) => {
     const answeredApprovals = new Set<string>()
     const answeredQuestions = new Set<string>()
     let lastScan = 0
+    let doneSince: number | null = null
     for (;;) {
       state = await read()
       const { team, events } = state
@@ -421,7 +436,10 @@ export const runT2 = async (options: T2Options) => {
         lastScan = Date.now()
       }
       if (team.status !== "active") break
-      if (leadDone(events)) break
+      if (leadDone(events)) {
+        doneSince ??= Date.now()
+        if (readyToEnd(team, doneSince, Date.now(), options.settleMs)) break
+      }
       if (Date.now() > deadline) {
         stopReason = "time limit"
         break

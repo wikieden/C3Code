@@ -11,7 +11,8 @@
  * `--stage t0` is R0 with M3's worker tools turned on (M3-TEST-PLAN.md 5, T0): it checks
  * the tool settings, sandbox, approval policy and blanked variables. No turn is sent.
  *
- * It checks the system, Node and CLI versions first and asks the user to confirm.
+ * It checks the system, Node and CLI versions first. It starts without asking (the user's
+ * choice, 2026-12-04: the go-ahead is given in chat); `--ask` asks for a typed yes first.
  *
  * - subscription (the default, chosen by the user on 2026-12-01):
  *   Claude, `--claude-login existing` (the default, as T3 Code and Orca do): the
@@ -54,6 +55,8 @@ const option = (name: string) => {
 const stage = option("stage") ?? "r0"
 /** Checks everything that needs no terminal and starts nothing, then exits. */
 const checkOnly = argv.includes("--check-only")
+/** Ask for a typed yes before starting. Without it, the run starts at once. */
+const byHand = argv.includes("--ask")
 const runName = () => `${stage}-${option("provider") ?? "unknown"}`
 
 const fail = (message: string): never => {
@@ -83,7 +86,9 @@ const cli = CLI[provider as RealProvider]
 if (model === undefined || !/^[A-Za-z0-9._:-]{2,80}$/.test(model)) fail("give the model id with --model")
 if (process.platform !== "darwin") fail("R0 checks processes on macOS only")
 if (process.version !== NODE) fail(`run it with Node ${NODE}, not ${process.version}`)
-if (!checkOnly && (!process.stdin.isTTY || !process.stdout.isTTY))
+/** A pasted credential or a new sign-in needs a terminal; the default logins do not. */
+const needsTerminal = byHand || auth === "api-key" || claudeLogin === "token" || codexLogin === "separate"
+if (!checkOnly && needsTerminal && (!process.stdin.isTTY || !process.stdout.isTTY))
   fail("run it in a terminal (not with Claude Code's ! prefix), so you can type yes and any credential")
 
 const checked = cliVersion(provider as RealProvider)
@@ -156,7 +161,9 @@ if (checkOnly) {
       ...(probe === null
         ? []
         : [`  Codex worker settings: ${probe.ok ? "ok" : "PROBLEM"}`, ...probe.lines.map((l) => `    ${l}`)]),
-      "  Still needed: a terminal of its own, where you type yes.",
+      needsTerminal
+        ? "  Still needed: a terminal of its own, where you type yes or a credential."
+        : "  Starts without asking: nothing to type.",
       "",
     ].join("\n"),
   )
@@ -164,7 +171,6 @@ if (checkOnly) {
 }
 const loggedIn = codexSubscription && !sharedHome ? prepareCodexLogin() : true
 
-const lines = createInterface({ input: process.stdin, output: process.stdout })
 const signIn =
   auth === "api-key"
     ? `a separate ${cli.name} API key, typed without showing`
@@ -202,9 +208,12 @@ process.stdout.write(
     "",
   ].join("\n"),
 )
-const answer = await lines.question("Type yes to continue: ")
-lines.close()
-if (answer.trim() !== "yes") fail("not confirmed")
+if (byHand) {
+  const lines = createInterface({ input: process.stdin, output: process.stdout })
+  const answer = await lines.question("Type yes to continue: ")
+  lines.close()
+  if (answer.trim() !== "yes") fail("not confirmed")
+} else process.stdout.write("Starting without asking (run with --ask to type yes first).\n")
 
 if (codexSubscription && !loggedIn) {
   process.stdout.write(

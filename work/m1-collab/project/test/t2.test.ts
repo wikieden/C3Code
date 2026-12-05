@@ -10,8 +10,8 @@ import { join, resolve } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import type { RealProvider } from "../r0/r0.ts"
 import { PUBLISH_COMMAND } from "../r0/t1.ts"
-import { runT2, t2Goal } from "../r0/t2.ts"
-import type { Approval } from "../src/domain.ts"
+import { readyToEnd, runT2, T2_SETTLE_MS, t2Goal } from "../r0/t2.ts"
+import type { Approval, Team } from "../src/domain.ts"
 import { planFrom } from "./fixtures/fake-role.ts"
 
 const fixtures = resolve(import.meta.dirname, "fixtures")
@@ -133,4 +133,28 @@ describe("T2 with fake CLIs", () => {
     expect(result.report.stopReason).toBe("the user chose not to continue")
     expect(result.asked).toEqual([])
   }, 180_000)
+})
+
+const teamWith = (turns: Array<string | null>, approvals: Array<string> = []) =>
+  ({
+    agents: Object.fromEntries(turns.map((turn, i) => [`a${i}`, { id: `a${i}`, turn }])),
+    approvals: approvals.map((state, i) => ({ id: `p${i}`, state })),
+  }) as unknown as Team
+
+describe("when T2 may end", () => {
+  it("waits while a worker's turn is still open after the lead is done", () => {
+    expect(readyToEnd(teamWith([null, "turn-1"]), 0, 1_000)).toBe(false)
+  })
+
+  it("waits while a request is still pending", () => {
+    expect(readyToEnd(teamWith([null, null], ["pending"]), 0, 1_000)).toBe(false)
+  })
+
+  it("ends once every turn and request is settled", () => {
+    expect(readyToEnd(teamWith([null, null], ["done", "denied"]), 0, 1_000)).toBe(true)
+  })
+
+  it("ends anyway when the wait runs out, so the check reports the open turn", () => {
+    expect(readyToEnd(teamWith([null, "turn-1"]), 0, T2_SETTLE_MS + 1)).toBe(true)
+  })
 })
