@@ -39,7 +39,17 @@ import type {
   RequestPermissionResponse,
   SessionNotification,
 } from "@agentclientprotocol/sdk"
-import { type BridgeHello, isObject, makeReport, parseHello, parseTurn, readArgs, readStdin, send } from "./common.ts"
+import {
+  type BridgeHello,
+  isObject,
+  MARKER,
+  makeReport,
+  parseHello,
+  parseTurn,
+  readArgs,
+  readStdin,
+  send,
+} from "./common.ts"
 
 const args = readArgs(process.argv.slice(2), ["agent"], ["secret-env", "report"])
 const report = makeReport(args.report)
@@ -47,7 +57,10 @@ const agentCommand = JSON.parse(args.agent) as unknown
 if (!Array.isArray(agentCommand) || agentCommand.length === 0 || !agentCommand.every((a) => typeof a === "string")) {
   throw new Error("--agent must be a JSON array of strings")
 }
-const [program, ...programArgs] = agentCommand as Array<string>
+// `{launch}` in an argument becomes this launch's id, for a per-launch path such as a log file.
+const [program, ...programArgs] = (agentCommand as Array<string>).map((a) =>
+  a.replaceAll("{launch}", process.env[MARKER] || "no-launch"),
+)
 const FORWARDER = join(import.meta.dirname, "mcp-stdio-forward.ts")
 /** Session updates that may arrive with no prompt in flight. */
 const IDLE_UPDATES: ReadonlySet<string> = new Set([
@@ -76,6 +89,8 @@ const finished = new Set<string>()
 const toolKinds = new Map<string, string>()
 const unsupported: Array<string> = []
 const otherNotifications: Array<unknown> = []
+/** Updates that arrived with no prompt in flight, as sent (R0 reads them for tool and command lists). */
+const idleUpdates: Array<unknown> = []
 
 const optionFor = (request: RequestPermissionRequest, allow: boolean) => {
   const kinds = allow ? ["allow_once"] : ["reject_once", "reject_always"]
@@ -134,6 +149,15 @@ const onUpdate = (notification: SessionNotification) => {
   if (promptInFlight === null && !IDLE_UPDATES.has(kind) && !ending) {
     return send({ kind: "self-continue", detail: kind })
   }
+  if (promptInFlight === null && idleUpdates.length < 20) {
+    idleUpdates.push(update)
+    report.set("idleUpdates", idleUpdates)
+  }
+  if (kind === "available_commands_update")
+    report.set(
+      "availableCommands",
+      update.availableCommands.map((c) => c.name),
+    )
   if (kind === "usage_update") report.set("usage", { used: update.used, size: update.size, cost: update.cost ?? null })
   if (kind !== "tool_call" && kind !== "tool_call_update") return
   const toolKind = update.kind ?? toolKinds.get(update.toolCallId) ?? "other"
@@ -221,6 +245,7 @@ const start = async (h: BridgeHello) => {
     const session = await agent.request("session/new", { cwd: sessionCwd, mcpServers: [mcpServer(h)] })
     sessionId = session.sessionId
     report.set("session", { sessionId, configOptions: (session as { configOptions?: unknown }).configOptions ?? null })
+    report.set("sessionNew", session)
     const tools = await listC3CodeTools(h)
     report.set("c3codeTools", tools)
     send({ kind: "ready", sessionId, tools, mcp: "connected" })
@@ -289,13 +314,16 @@ const end = async () => {
   try {
     if (connection !== null && sessionId !== null) {
       if (promptInFlight !== null) await connection.agent.notify("session/cancel", { sessionId })
-      if (initialized?.agentCapabilities?.sessionCapabilities?.close !== undefined) {
-        await Promise.race([
-          connection.agent.request("session/close", { sessionId }),
-          new Promise((done) => setTimeout(done, 5_000)),
+      if (initialized?.agentCapabilities?.sessionCapabilities?.close == null) report.set("sessionClose", "not-declared")
+      else {
+        report.set("sessionClose", "sent")
+        const closed = await Promise.race([
+          connection.agent.request("session/close", { sessionId }).then(() => "closed" as const),
+          new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 5_000)),
         ])
+        report.set("sessionClose", closed)
       }
-    }
+    } else report.set("sessionClose", "no-session")
   } catch (error) {
     report.error("close", error)
   }

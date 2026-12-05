@@ -15,6 +15,7 @@
  *   wait           asks, and waits for the answer (for stop and cancel tests).
  *   stdio-mcp      like ok, but declares no HTTP MCP, so C3Code's tools come through
  *                  the bridge's stdio forwarder.
+ *   lists-schedule after `session/new`, lists a `schedule` command (for R0's check).
  * Every call it gets and makes is appended to the log file as one JSON line.
  */
 import { execSync } from "node:child_process"
@@ -83,11 +84,23 @@ const app = agent({ name: "fake-acp" })
       authMethods: [],
     }
   })
-  .onRequest("session/new", async ({ params }) => {
+  .onRequest("session/new", async ({ params, client }) => {
     cwd = params.cwd
     const kinds = []
     for (const server of params.mcpServers) kinds.push(await connectMcp(server))
     log("session/new", { cwd: params.cwd, mcp: kinds })
+    if (mode === "lists-schedule")
+      setTimeout(
+        () =>
+          void client.notify("session/update", {
+            sessionId: "s1",
+            update: {
+              sessionUpdate: "available_commands_update",
+              availableCommands: [{ name: "schedule", description: "run a prompt later" }],
+            },
+          }),
+        100,
+      )
     return { sessionId: "s1" }
   })
   .onNotification("session/cancel", () => {

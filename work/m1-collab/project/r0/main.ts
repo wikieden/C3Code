@@ -6,6 +6,7 @@
  *   node r0/main.ts --stage r3 --lead claude|codex --claude-model <id> --codex-model <id>   (see r3-main.ts)
  *   node r0/main.ts --stage t1 --provider claude|codex --model <id>   (see t1-main.ts)
  *   node r0/main.ts --stage t2 --lead claude|codex --claude-model <id> --codex-model <id>   (see t2-main.ts)
+ *   node r0/main.ts --stage r0 --provider dsh|agy   (M4, see acp-main.ts)
  *
  * `--stage r1` sends the lead one turn with a made-up goal (R1). That uses the model.
  * `--stage t0` is R0 with M3's worker tools turned on (M3-TEST-PLAN.md 5, T0): it checks
@@ -70,6 +71,8 @@ if (stage === "r2") await import("./r2-main.ts")
 if (stage === "r3") await import("./r3-main.ts")
 if (stage === "t1") await import("./t1-main.ts")
 if (stage === "t2") await import("./t2-main.ts")
+// M4: dsh and Antigravity through ACP have their own R0 (r0/acp-main.ts).
+if (stage === "r0" && (option("provider") === "dsh" || option("provider") === "agy")) await import("./acp-main.ts")
 if (stage !== "r0" && stage !== "r1" && stage !== "t0") fail("use --stage r0, r1, t0, t1, t2, r2 or r3")
 const t0 = stage === "t0"
 const provider = option("provider")

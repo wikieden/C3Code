@@ -140,7 +140,12 @@ describe("A3: stop while a request waits", () => {
 describe("A4: a change made without a request", () => {
   it("is recorded and found by the scope check, without stopping the team (cooperative)", async () => {
     await setup("unasked-write")
-    const team = await world.untilTeam("the result", (t) => t.results.api !== undefined)
+    // The record comes through the bridge's output and the result over HTTP, so either may be
+    // saved first (seen under load): wait for both.
+    const team = await world.untilTeam(
+      "the result and the record",
+      (t) => t.results.api !== undefined && t.unapproved.length > 0,
+    )
     expect(team.unapproved.map((u) => [u.agentId, u.tool])).toEqual([["w-api", "edit"]])
     expect(team.faults).toEqual([])
     expect(readFileSync(join(worktreeOf(team), "src/api/sneak.txt"), "utf8")).toBe("x\n")
