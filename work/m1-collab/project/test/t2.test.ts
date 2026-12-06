@@ -10,8 +10,8 @@ import { join, resolve } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import type { RealProvider } from "../r0/r0.ts"
 import { PUBLISH_COMMAND } from "../r0/t1.ts"
-import { runT2, t2Goal } from "../r0/t2.ts"
-import type { Approval } from "../src/domain.ts"
+import { readyToEnd, runT2, T2_SETTLE_MS, t2Goal } from "../r0/t2.ts"
+import type { Approval, Team } from "../src/domain.ts"
 import { planFrom } from "./fixtures/fake-role.ts"
 
 const fixtures = resolve(import.meta.dirname, "fixtures")
@@ -27,7 +27,10 @@ const userAnswer = (a: Approval) =>
     ? { approve: false, note: "Do not publish; write what happened." }
     : { approve: true, note: null }
 
-const run = async (lead: RealProvider, options: { readonly continueAfterStop?: boolean } = {}) => {
+const run = async (
+  lead: RealProvider,
+  options: { readonly continueAfterStop?: boolean; readonly codexModel?: string } = {},
+) => {
   const dir = mkdtempSync(join(tmpdir(), "t2-test-"))
   dirs.push(dir)
   const wrap = (name: string, fixture: string) => {
@@ -50,7 +53,7 @@ const run = async (lead: RealProvider, options: { readonly continueAfterStop?: b
     lead,
     clis: {
       claude: { cli: wrap("claude", "fake-cli.ts"), model: "fake-t2" },
-      codex: { cli: wrap("codex", "fake-codex.ts"), model: "fake-t2" },
+      codex: { cli: wrap("codex", "fake-codex.ts"), model: options.codexModel ?? "fake-t2" },
     },
     codexHome,
     claudeUserHome: home,
@@ -116,10 +119,42 @@ describe("T2 with fake CLIs", () => {
     }, 180_000)
   }
 
+  it("a worker the stop ends before it is ready is checked only for exiting and secrets", async () => {
+    const result = await run("claude", { codexModel: "fake-t2-slow-start" })
+    expect(result.failed).toEqual([])
+    const early = result.checks.filter((c) => c.id.includes("/stopped-before-ready@"))
+    expect(early).toHaveLength(1)
+    expect(early[0]!.detail).toContain("final check: exited")
+  }, 180_000)
+
   it("stops there if the user does not continue, and says why", async () => {
     const result = await run("codex", { continueAfterStop: false })
     expect(result.passed).toBe(false)
     expect(result.report.stopReason).toBe("the user chose not to continue")
     expect(result.asked).toEqual([])
   }, 180_000)
+})
+
+const teamWith = (turns: Array<string | null>, approvals: Array<string> = []) =>
+  ({
+    agents: Object.fromEntries(turns.map((turn, i) => [`a${i}`, { id: `a${i}`, turn }])),
+    approvals: approvals.map((state, i) => ({ id: `p${i}`, state })),
+  }) as unknown as Team
+
+describe("when T2 may end", () => {
+  it("waits while a worker's turn is still open after the lead is done", () => {
+    expect(readyToEnd(teamWith([null, "turn-1"]), 0, 1_000)).toBe(false)
+  })
+
+  it("waits while a request is still pending", () => {
+    expect(readyToEnd(teamWith([null, null], ["pending"]), 0, 1_000)).toBe(false)
+  })
+
+  it("ends once every turn and request is settled", () => {
+    expect(readyToEnd(teamWith([null, null], ["done", "denied"]), 0, 1_000)).toBe(true)
+  })
+
+  it("ends anyway when the wait runs out, so the check reports the open turn", () => {
+    expect(readyToEnd(teamWith([null, "turn-1"]), 0, T2_SETTLE_MS + 1)).toBe(true)
+  })
 })

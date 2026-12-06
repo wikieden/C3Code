@@ -65,6 +65,11 @@ export interface Script {
   readonly answers?: Readonly<Record<string, string>>
   /** Keyed by "lead", "reviewer" or task id. */
   readonly behavior?: Readonly<Record<string, Behavior>>
+  /**
+   * How long the agent may run before it exits on its own (code 9). Defaults to 60 seconds,
+   * so a failed test leaves nothing running. A run where a person decides needs longer.
+   */
+  readonly lifetimeMs?: number
 }
 
 export interface LogEntry {

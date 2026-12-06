@@ -96,7 +96,7 @@ const run = async (
     workDir,
     keyHolder: node,
     // A slow startup needs more than the usual time to be ready.
-    readyLimitMs: model === "fake-slow-plugins" ? 40_000 : 15_000,
+    readyLimitMs: model === "fake-slow-plugins" ? 40_000 : model === "fake-account-error" ? 60_000 : 15_000,
     ...(turn ? { turn: true, turnLimitMs: 30_000 } : {}),
     bridgeArgs: provider === "claude" ? ["--sdk", join(fixtures, "fake-claude-sdk.ts")] : [],
     // T0: worker tools on, and a made-up secret in the shell that must be blanked.
@@ -234,19 +234,31 @@ describe("R0 with a fake Codex app-server, using the user's own ~/.codex", () =>
     expect(result.report.loginFolder).toBeUndefined()
   }, 60_000)
 
+  it("tries again when Codex's sign-in step fails once, and records the retry", async () => {
+    const result = await shared("fake-account-error-once")
+    expect(failed(result)).toEqual([])
+    expect(result.report.bridge.routingRetries).toEqual([
+      "account/read: code -32603: workspace routing discovery timed out",
+    ])
+  }, 60_000)
+
   it("keeps Codex's own error lines, with credentials hidden, when it cannot read the account", async () => {
     const result = await shared("fake-account-error")
     expect(failed(result)).toContain("bridge-no-errors")
     const detail = result.checks.find((c) => c.id === "bridge-no-errors")?.detail ?? ""
     expect(detail).toContain("start: code -32603: workspace routing discovery failed")
-    expect(result.report.bridge.stderrErrors).toEqual([
-      "2026-12-02T11:37:40Z ERROR codex_core::routing: workspace routing discovery failed: request to https://chatgpt.com/backend-api/x?token=[hidden] failed, Authorization: Bearer [hidden]",
-    ])
+    // Five tries (the bridge tries again four times, over about 40 seconds), each logged by Codex.
+    expect(result.report.bridge.stderrErrors).toEqual(
+      Array(5).fill(
+        "2026-12-02T11:37:40Z ERROR codex_core::routing: workspace routing discovery failed: request to https://chatgpt.com/backend-api/x?token=[hidden] failed, Authorization: Bearer [hidden]",
+      ),
+    )
+    expect(result.report.bridge.routingRetries).toHaveLength(4)
     expect(detail).toContain("CLI error output")
     expect(result.text).not.toContain("abcdefgh123")
     expect(result.text).not.toContain("eyJabcdefghijklmnop")
     expect(result.text).not.toContain("INFO codex_core")
-  }, 60_000)
+  }, 120_000)
 
   it("waits for a startup request that takes longer than 20 seconds", async () => {
     const result = await shared("fake-slow-plugins")
@@ -888,8 +900,25 @@ describe("T0 (M3): R0 with worker tools, with fake CLIs", () => {
   it("Codex sharing ~/.codex: the worker's overrides win", async () => {
     const result = await t0("codex", "fake-ok", "subscription", true)
     expect(failed(result)).toEqual([])
-    expect(result.report.bridge.config["approval_policy"]).toBe("untrusted")
+    // Codex refuses "untrusted" at startup, so only the thread asks for it.
+    expect(result.report.bridge.config["approval_policy"]).toBe("on-request")
+    expect(result.report.bridge.thread.approvalPolicy).toBe("untrusted")
     expect(result.report.bridge.thread.sandbox.excludeSlashTmp).toBe(true)
+    expect(result.checks.find((c) => c.id === "settings-applied")!.detail).toContain("C3Code's rules: loaded")
+  })
+
+  it("fails settings-applied when Codex turns the rules off, though it says it loaded them", async () => {
+    const result = await t0("codex", "fake-rules-untrusted", "subscription", true)
+    expect(failed(result)).toEqual(["settings-applied"])
+    expect(result.checks.find((c) => c.id === "settings-applied")!.detail).toContain(
+      "project rules turned off by Codex: yes",
+    )
+  })
+
+  it("fails settings-applied when Codex does not load C3Code's rules", async () => {
+    const result = await t0("codex", "fake-rules-ignored", "subscription")
+    expect(failed(result)).toEqual(["settings-applied"])
+    expect(result.checks.find((c) => c.id === "settings-applied")!.detail).toContain("C3Code's rules: not loaded")
   })
 
   it("Claude: the six worker tools, permission mode default, blanked variables", async () => {

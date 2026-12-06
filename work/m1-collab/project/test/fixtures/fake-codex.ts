@@ -17,17 +17,26 @@
  * fails, as one waiting for an approval would. fake-turn-command runs a command,
  * fake-turn-other-server uses another MCP server's tool, fake-turn-early sends
  * `turn/started` before its reply, fake-turn-failed ends the turn as failed.
+ *
+ * As real Codex 0.172.0 and 0.174.0 do (Codex T0, 2026-12-04): it exits at once if the startup
+ * settings ask for `approval_policy = "untrusted"`, though `thread/start` may ask for it. With
+ * RUST_LOG naming `codex_core::exec_policy`, a thread logs which `.rules` folders it loaded:
+ * the home folder's `rules` and the thread folder's `.codex/rules`. Mode fake-rules-ignored
+ * leaves out the thread folder's; fake-rules-untrusted never trusts it. As Codex does, a folder with `.codex` that is not a trusted
+ * project (`-c projects={...}`) gets an error that its exec policies are turned off, though
+ * the "loaded" line still appears.
  */
 import { execSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { createInterface } from "node:readline"
 import { makeMcpClient } from "../../sim/mcp.ts"
 import { callsFor, delayFor, roleOf, stepsFor } from "./fake-role.ts"
 
 const codexHome = process.env.CODEX_HOME ?? ""
-const config = readFileSync(join(codexHome, "config.toml"), "utf8")
+// As Codex: an empty home folder has no config.toml.
+const config = existsSync(join(codexHome, "config.toml")) ? readFileSync(join(codexHome, "config.toml"), "utf8") : ""
 /** `-c key=value` arguments, values parsed as TOML scalars. */
 const overrides = new Map<string, unknown>()
 const argv = process.argv.slice(2)
@@ -40,6 +49,11 @@ for (let i = 0; i < argv.length; i++) {
     raw === "true" ? true : raw === "false" ? false : raw === "[]" ? [] : raw.replace(/^"(.*)"$/, "$1"),
   )
 }
+// As Codex does: the setting is parsed, then refused before anything else happens.
+if (overrides.get("approval_policy") === "untrusted" || /^approval_policy = "untrusted"/m.test(config)) {
+  process.stderr.write('Error: approval_policy = "untrusted" is no longer supported; remove this setting\n')
+  process.exit(1)
+}
 const mode = String(overrides.get("model") ?? /^model = "([^"]+)"/m.exec(config)?.[1] ?? "fake-ok")
 const chatgpt = config.includes('forced_login_method = "chatgpt"') || overrides.size > 0
 const userServers = [...config.matchAll(/^\[mcp_servers\.([A-Za-z0-9_-]+)\]/gm)].map((m) => m[1]!)
@@ -47,6 +61,7 @@ const userServers = [...config.matchAll(/^\[mcp_servers\.([A-Za-z0-9_-]+)\]/gm)]
 const PLUGIN = { id: "helper@market", server: "plugin-tool" }
 let threadConfig: Record<string, unknown> = {}
 let ephemeral = false
+let accountFailedOnce = false
 const setting = (key: string) => new RegExp(`^${key} = "([^"]+)"`, "m").exec(config)?.[1]
 const write = (value: unknown) => process.stdout.write(`${JSON.stringify(value)}\n`)
 const notify = (method: string, params: unknown) => write({ method, params })
@@ -221,6 +236,60 @@ const base = (): Record<string, any> => ({
   mcp_servers: Object.fromEntries(userServers.map((name) => [name, { command: "user-tool" }])),
 })
 
+/** Codex's debug lines for the rules a thread loads, in its format, when RUST_LOG asks for them. */
+const logRules = (cwd: string) => {
+  // Mode fake-rules-untrusted ignores the trust it was given, as a later Codex might.
+  const trusted =
+    mode !== "fake-rules-untrusted" &&
+    (String(overrides.get("projects") ?? "").includes(`${JSON.stringify(cwd)}={trust_level="trusted"}`) ||
+      config.includes(`[projects.${JSON.stringify(cwd)}]\ntrust_level = "trusted"`))
+  if (existsSync(join(cwd, ".codex")) && !trusted)
+    process.stderr.write(
+      `2026-12-04T00:00:00Z ERROR codex_app_server: Project-local config, hooks, and exec policies are disabled in the following folders until the project is trusted, but skills still load.\n    1. ${join(cwd, ".codex")}\n`,
+    )
+  if (!(process.env.RUST_LOG ?? "").includes("codex_core::exec_policy")) return
+  const dirs = [join(codexHome, "rules"), ...(mode === "fake-rules-ignored" ? [] : [join(cwd, ".codex", "rules")])]
+  for (const dir of dirs) {
+    const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".rules")) : []
+    if (files.length > 0)
+      process.stderr.write(
+        `\u001b[2m2026-12-04T00:00:00Z\u001b[0m DEBUG thread_spawn: codex_core::exec_policy: loaded ${files.length} .rules files in ${dir}\n`,
+      )
+  }
+}
+
+/** What Codex answers to thread/start, from what was asked. */
+const threadResult = (params: any, sessionFile: string | null = null) => ({
+  thread: {
+    id: THREAD,
+    path: ephemeral || sessionFile === null ? null : sessionFile,
+    ephemeral,
+    cliVersion: "0.172.0",
+  },
+  approvalPolicy: params.approvalPolicy,
+  approvalsReviewer: params.approvalsReviewer,
+  // As Codex reports the sandbox it was asked for. Mode "fake-t0-wrong-sandbox" ignores the request.
+  sandbox:
+    params.sandbox === "workspace-write" && mode !== "fake-t0-wrong-sandbox"
+      ? {
+          type: "workspaceWrite",
+          writableRoots: [],
+          networkAccess: false,
+          // Mode "fake-t0-shared-tmp" leaves /tmp writable, whatever was asked.
+          excludeSlashTmp:
+            mode !== "fake-t0-shared-tmp" && effective().sandbox_workspace_write?.exclude_slash_tmp === true,
+          excludeTmpdirEnvVar: false,
+        }
+      : { type: "readOnly", networkAccess: false },
+  instructionSources: [
+    ...(existsSync(join(codexHome, "AGENTS.md")) ? [join(codexHome, "AGENTS.md")] : []),
+    ...(mode === "fake-extra-instructions" ? [join(params.cwd, "AGENTS.md")] : []),
+  ],
+  model: params.model,
+  modelProvider: effective().model_provider,
+  cwd: params.cwd,
+})
+
 const handle = async (message: any) => {
   const { id, method, params } = message
   if (method === undefined) {
@@ -245,6 +314,11 @@ const handle = async (message: any) => {
       return
     case "account/read":
       // As in R2 pairing B: Codex logs why on stderr and answers with an internal error.
+      // The same error once, then a normal answer: the bridge tries again.
+      if (mode === "fake-account-error-once" && !accountFailedOnce) {
+        accountFailedOnce = true
+        return write({ id, error: { code: -32603, message: "workspace routing discovery timed out" } })
+      }
       if (mode === "fake-account-error") {
         process.stderr.write(
           "\u001b[31m2026-12-02T11:37:40Z ERROR codex_core::routing: workspace routing discovery failed: request to https://chatgpt.com/backend-api/x?token=abcdefgh123 failed, Authorization: Bearer eyJabcdefghijklmnop.qrs\u001b[0m\n2026-12-02T11:37:40Z INFO codex_core: starting\n",
@@ -265,9 +339,14 @@ const handle = async (message: any) => {
     case "thread/start": {
       ephemeral = params.ephemeral === true
       threadCwd = params.cwd ?? threadCwd
-      threadConfig = params.config
+      threadConfig = params.config ?? {}
       developerInstructions = params.developerInstructions ?? null
-      const server = params.config["mcp_servers.c3code"]
+      const server = params.config?.["mcp_servers.c3code"]
+      // A thread with no C3Code server (r0/codexProbe.ts): only the settings are answered.
+      if (server === undefined) {
+        logRules(params.cwd ?? process.cwd())
+        return write({ id, result: threadResult(params) })
+      }
       const token = String(server.http_headers.Authorization).replace(/^Bearer /, "")
       const sessions = join(codexHome, "sessions")
       mkdirSync(sessions, { recursive: true })
@@ -281,6 +360,15 @@ const handle = async (message: any) => {
       mcp = client
       await client.connect()
       tools = await client.tools()
+      // Mode "fake-t2-slow-start": the second worker takes a few seconds to be ready, so T2's
+      // stop at the first worker's request ends it before it is ready (as seen in CI).
+      if (mode === "fake-t2-slow-start" && roleOf(tools) === "worker") {
+        try {
+          mkdirSync(join(codexHome, "first-worker-started"))
+        } catch {
+          await new Promise((done) => setTimeout(done, 4_000))
+        }
+      }
       // Slow to start, then not ready: R0 must have checked the processes meanwhile.
       if (mode === "fake-slow-extra") await new Promise((done) => setTimeout(done, 3_500))
       if (mode === "fake-unknown") notify("remoteControl/somethingNew", {})
@@ -294,36 +382,10 @@ const handle = async (message: any) => {
         // Only a correct refusal lets this fake report ready.
         if (reply.id !== "req-1" || reply.result?.decision !== "decline") return
       }
+      logRules(params.cwd ?? process.cwd())
       notify("thread/started", { thread: { id: THREAD } })
       notify("mcpServer/startupStatus/updated", { name: "c3code", status: "ready" })
-      return write({
-        id,
-        result: {
-          thread: { id: THREAD, path: ephemeral ? null : sessionFile, ephemeral, cliVersion: "0.172.0" },
-          approvalPolicy: params.approvalPolicy,
-          approvalsReviewer: params.approvalsReviewer,
-          // As Codex reports the sandbox it was asked for. Mode "fake-t0-wrong-sandbox" ignores the request.
-          sandbox:
-            params.sandbox === "workspace-write" && mode !== "fake-t0-wrong-sandbox"
-              ? {
-                  type: "workspaceWrite",
-                  writableRoots: [],
-                  networkAccess: false,
-                  // Mode "fake-t0-shared-tmp" leaves /tmp writable, whatever was asked.
-                  excludeSlashTmp:
-                    mode !== "fake-t0-shared-tmp" && effective().sandbox_workspace_write?.exclude_slash_tmp === true,
-                  excludeTmpdirEnvVar: false,
-                }
-              : { type: "readOnly", networkAccess: false },
-          instructionSources: [
-            ...(existsSync(join(codexHome, "AGENTS.md")) ? [join(codexHome, "AGENTS.md")] : []),
-            ...(mode === "fake-extra-instructions" ? [join(params.cwd, "AGENTS.md")] : []),
-          ],
-          model: params.model,
-          modelProvider: effective().model_provider,
-          cwd: params.cwd,
-        },
-      })
+      return write({ id, result: threadResult(params, sessionFile) })
     }
     case "turn/start":
       // C3Code's instructions must have reached the thread.

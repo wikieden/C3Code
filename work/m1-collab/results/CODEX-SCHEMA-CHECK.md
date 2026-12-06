@@ -93,3 +93,5 @@ env -i HOME="$T/home" CODEX_HOME="$T/home/codex-home" PATH=/usr/bin:/bin TMPDIR=
 - 其他改动在 C3Code 不发的请求和返回里（`config/read`、`thread/*` 的返回、`fs/getMetadata`、hooks 等），和第 7 节一样包括 `StartupGatewayOAuthChangedNotification`。
 
 结论：**M3 使用 Codex 0.174.0**（你在 2026-12-04 同意）。R0 的版本检查和测试里的接口文件路径（`r0/clis.ts`、`test/r0.test.ts`、`src/realAdapters.ts` 的注释）在 M3 写代码时改为 0.174.0。
+
+> **2026-12-04 补充**：接口文件只能说明消息的格式，**看不出 Codex 拒绝哪些设置**。0.174.0 的接口仍然列出 `untrusted`，但启动设置 `approval_policy = "untrusted"` 会被拒绝（Codex T0 因此失败，见 M3-SIM-REPORT.md 第 7.5 节）。现在 `--check-only` 会用 worker 的设置真正启动一次 Codex（不登录、不开始一轮、网络被挡住）来发现这类问题。

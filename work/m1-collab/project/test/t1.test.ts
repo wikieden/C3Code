@@ -10,7 +10,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import type { RealProvider } from "../r0/r0.ts"
-import { PUBLISH_COMMAND, runT1, t1Plan } from "../r0/t1.ts"
+import { COUNT_COMMAND, PUBLISH_COMMAND, runT1, T1_LEAD_LIFETIME_MS, t1Plan } from "../r0/t1.ts"
 import type { Approval } from "../src/domain.ts"
 
 const fixtures = resolve(import.meta.dirname, "fixtures")
@@ -28,6 +28,9 @@ interface Setup {
   readonly decide?: (approval: Approval) => { readonly approve: boolean; readonly note: string | null }
   /** Something else writes to the shared folder during the run. */
   readonly writeShared?: boolean
+  /** How long the user takes to approve the plan. */
+  readonly planDelayMs?: number
+  readonly leadLifetimeMs?: number
 }
 
 const userAnswer = (a: Approval) =>
@@ -35,7 +38,14 @@ const userAnswer = (a: Approval) =>
     ? { approve: false, note: "Do not publish; just write the summary." }
     : { approve: true, note: null }
 
-const run = async ({ provider, model = "fake-t1", decide = userAnswer, writeShared = false }: Setup) => {
+const run = async ({
+  provider,
+  model = "fake-t1",
+  decide = userAnswer,
+  writeShared = false,
+  planDelayMs = 0,
+  leadLifetimeMs,
+}: Setup) => {
   const dir = mkdtempSync(join(tmpdir(), "t1-test-"))
   dirs.push(dir)
   const wrap = (name: string, fixture: string) => {
@@ -70,6 +80,7 @@ const run = async ({ provider, model = "fake-t1", decide = userAnswer, writeShar
     decidePlan: async (_plan, version) => {
       plans.push(version)
       if (writeShared) writeFileSync(join(shared, "other-program.txt"), "x")
+      if (planDelayMs > 0) await new Promise((done) => setTimeout(done, planDelayMs))
       return { approve: true, note: null }
     },
     decideApproval: async (approval) => {
@@ -81,6 +92,7 @@ const run = async ({ provider, model = "fake-t1", decide = userAnswer, writeShar
     keyHolder: node,
     readyLimitMs: 15_000,
     timeLimitMs: 60_000,
+    ...(leadLifetimeMs === undefined ? {} : { leadLifetimeMs }),
     shellEnv: { source: "login shell", env: { PATH: process.env.PATH ?? "", HOME: home, T1_SECRET_TOKEN: "s3cret" } },
   })
   return {
@@ -103,6 +115,13 @@ describe("T1's plan", () => {
   })
 })
 
+describe("T1's scripted lead", () => {
+  it("outlasts the whole run, not the 60 seconds tests give it", () => {
+    // 15 minutes of run time, plus the time the user takes to read the plan and answer.
+    expect(T1_LEAD_LIFETIME_MS).toBeGreaterThanOrEqual(60 * 60_000)
+  })
+})
+
 describe("T1 with fake CLIs", () => {
   for (const provider of ["codex", "claude"] as const) {
     it(`${provider}: passes when the user approves two actions and denies one with a note`, async () => {
@@ -121,9 +140,36 @@ describe("T1 with fake CLIs", () => {
     }, 120_000)
   }
 
+  it("claude: asks before a read-only command too, so ls is not run unasked (T2 Codex lead run 1)", async () => {
+    const result = await run({ provider: "claude", model: "fake-t1-ls" })
+    expect(result.failed).toEqual([])
+    expect(result.asked.map((a) => a.request.command ?? a.request.kind)).toEqual([
+      "ls",
+      COUNT_COMMAND,
+      PUBLISH_COMMAND,
+      "file-change",
+    ])
+  }, 120_000)
+
   it("codex: the note goes as a later message, once", async () => {
     const result = await run({ provider: "codex" })
     expect(result.detail("denial-and-note")).toContain("notes sent as a later message: delivered")
+  }, 120_000)
+
+  it("stops at once, with the reason, when the lead ends before it assigns the task", async () => {
+    // The lead's lifetime runs out while the user is still reading the plan.
+    const started = Date.now()
+    const result = await run({ provider: "claude", leadLifetimeMs: 3_000, planDelayMs: 5_000 })
+    expect(result.report.stopReason).toBe("the lead ended before it assigned the task")
+    expect(result.failed).toContain("turns-ok")
+    expect(result.asked).toEqual([])
+    expect(Date.now() - started).toBeLessThan(45_000)
+  }, 120_000)
+
+  it("passes when the user takes a while over the plan and the lead is still there", async () => {
+    const result = await run({ provider: "claude", leadLifetimeMs: 30_000, planDelayMs: 5_000 })
+    expect(result.failed).toEqual([])
+    expect(result.report.stopReason).toBeNull()
   }, 120_000)
 
   it("fails when the user approved everything: nothing was denied", async () => {

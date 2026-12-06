@@ -6,12 +6,16 @@
  *   node r0/main.ts --stage r3 --lead claude|codex --claude-model <id> --codex-model <id>   (see r3-main.ts)
  *   node r0/main.ts --stage t1 --provider claude|codex --model <id>   (see t1-main.ts)
  *   node r0/main.ts --stage t2 --lead claude|codex --claude-model <id> --codex-model <id>   (see t2-main.ts)
+ *   node r0/main.ts --stage r0 --provider dsh|agy   (M4, see acp-main.ts)
+ *   node r0/main.ts --stage r1 --provider dsh|agy   (M4, see r1-acp-main.ts)
+ *   node r0/main.ts --stage r2 --worker dsh|agy --lead <cli> --reviewer <cli>   (M4, see r2-acp-main.ts)
  *
  * `--stage r1` sends the lead one turn with a made-up goal (R1). That uses the model.
  * `--stage t0` is R0 with M3's worker tools turned on (M3-TEST-PLAN.md 5, T0): it checks
  * the tool settings, sandbox, approval policy and blanked variables. No turn is sent.
  *
- * It checks the system, Node and CLI versions first and asks the user to confirm.
+ * It checks the system, Node and CLI versions first. It starts without asking (the user's
+ * choice, 2026-12-04: the go-ahead is given in chat); `--ask` asks for a typed yes first.
  *
  * - subscription (the default, chosen by the user on 2026-12-01):
  *   Claude, `--claude-login existing` (the default, as T3 Code and Orca do): the
@@ -35,9 +39,10 @@ import { createInterface } from "node:readline/promises"
 import { type Auth, isAuth } from "../agents/common.ts"
 import { LOGIN_FILE, LOGIN_HOME_MARKER, loginConfigToml } from "../agents/codexConfig.ts"
 import { CLI, cliVersion, NODE } from "./clis.ts"
+import { probeCodexSettings } from "./codexProbe.ts"
 import { captureShellEnv } from "../src/shellEnv.ts"
 import { type RealProvider, runR0 } from "./r0.ts"
-import { blankedNames } from "./shared.ts"
+import { blankedNames, readHidden, recordEnd } from "./shared.ts"
 
 const resultsDir = resolve(import.meta.dirname, "../../results/r0-runs")
 /** C3Code's own Codex login, apart from ~/.codex. Outside the project, so it can never be committed. */
@@ -45,22 +50,34 @@ const CODEX_LOGIN_HOME = join(homedir(), ".c3code-test", "codex-home")
 /** The user's own Codex folder, for `--codex-login existing`. */
 const USER_CODEX_HOME = join(homedir(), ".codex")
 
-const fail = (message: string): never => {
-  process.stderr.write(`R0 did not start: ${message}\n`)
-  process.exit(2)
-}
-
 const argv = process.argv.slice(2)
 const option = (name: string) => {
   const at = argv.indexOf(`--${name}`)
   return at === -1 ? undefined : argv[at + 1]
 }
 const stage = option("stage") ?? "r0"
+/** Checks everything that needs no terminal and starts nothing, then exits. */
+const checkOnly = argv.includes("--check-only")
+/** Ask for a typed yes before starting. Without it, the run starts at once. */
+const byHand = argv.includes("--ask")
+const runName = () => `${stage}-${option("provider") ?? "unknown"}`
+
+const fail = (message: string): never => {
+  process.stderr.write(`${stage.toUpperCase()} did not start: ${message}\n`)
+  const saved = checkOnly ? null : recordEnd(runName(), "did-not-start", message)
+  if (saved !== null) process.stderr.write(`Saved: ${saved}\n`)
+  process.exit(2)
+}
 // R2 has its own entry, which ends the process when it is done.
+// M4: R2 with an ACP worker (dsh or Antigravity) has its own entry (r0/r2-acp-main.ts).
+if (stage === "r2" && (option("worker") === "dsh" || option("worker") === "agy")) await import("./r2-acp-main.ts")
 if (stage === "r2") await import("./r2-main.ts")
 if (stage === "r3") await import("./r3-main.ts")
 if (stage === "t1") await import("./t1-main.ts")
 if (stage === "t2") await import("./t2-main.ts")
+// M4: dsh and Antigravity through ACP have their own R0 (r0/acp-main.ts).
+if (stage === "r0" && (option("provider") === "dsh" || option("provider") === "agy")) await import("./acp-main.ts")
+if (stage === "r1" && (option("provider") === "dsh" || option("provider") === "agy")) await import("./r1-acp-main.ts")
 if (stage !== "r0" && stage !== "r1" && stage !== "t0") fail("use --stage r0, r1, t0, t1, t2, r2 or r3")
 const t0 = stage === "t0"
 const provider = option("provider")
@@ -77,40 +94,14 @@ const cli = CLI[provider as RealProvider]
 if (model === undefined || !/^[A-Za-z0-9._:-]{2,80}$/.test(model)) fail("give the model id with --model")
 if (process.platform !== "darwin") fail("R0 checks processes on macOS only")
 if (process.version !== NODE) fail(`run it with Node ${NODE}, not ${process.version}`)
-if (!process.stdin.isTTY || !process.stdout.isTTY)
-  fail("run it in a terminal, so a credential can be typed without showing")
+/** A pasted credential or a new sign-in needs a terminal; the default logins do not. */
+const needsTerminal = byHand || auth === "api-key" || claudeLogin === "token" || codexLogin === "separate"
+if (!checkOnly && needsTerminal && (!process.stdin.isTTY || !process.stdout.isTTY))
+  fail("run it in a terminal (not with Claude Code's ! prefix), so you can type yes and any credential")
 
 const checked = cliVersion(provider as RealProvider)
 if ("problem" in checked) fail(checked.problem)
 const { version } = checked as { readonly version: string }
-
-/** Reads a line without echoing it. Ctrl-C cancels. */
-const readHidden = (prompt: string) =>
-  new Promise<string>((done, cancel) => {
-    const input = process.stdin
-    process.stdout.write(prompt)
-    input.setRawMode(true)
-    input.resume()
-    input.setEncoding("utf8")
-    let value = ""
-    const finish = (error: Error | null) => {
-      input.setRawMode(false)
-      input.pause()
-      input.off("data", onData)
-      process.stdout.write("\n")
-      if (error === null) done(value)
-      else cancel(error)
-    }
-    const onData = (chunk: string) => {
-      for (const ch of chunk) {
-        if (ch === "\r" || ch === "\n") return finish(null)
-        if (ch === "\u0003") return finish(new Error("cancelled"))
-        if (ch === "\u007f" || ch === "\b") value = value.slice(0, -1)
-        else value += ch
-      }
-    }
-    input.on("data", onData)
-  })
 
 /** Makes C3Code's Codex login folder, or checks that an existing one is C3Code's. */
 const prepareCodexLogin = () => {
@@ -130,9 +121,36 @@ const codexSubscription = provider === "codex" && auth === "subscription"
 const sharedHome = codexSubscription && codexLogin === "existing"
 const claudeShared = provider === "claude" && auth === "subscription" && claudeLogin === "existing"
 if (sharedHome && !existsSync(USER_CODEX_HOME)) fail(`${USER_CODEX_HOME} does not exist. Sign in to Codex first.`)
+if (checkOnly) {
+  // Reads the login shell's environment (as a run does), names only. Starts no agent and no model.
+  const shellEnv = await captureShellEnv()
+  // Starts Codex with the worker's settings in an empty temporary folder: no login, no turn,
+  // network blocked (r0/codexProbe.ts). Finds a setting Codex refuses before a real run.
+  const probe =
+    t0 && provider === "codex"
+      ? await probeCodexSettings({ cli: realpathSync(CLI.codex.path), model: model!, root: tmpdir() })
+      : null
+  process.stdout.write(
+    [
+      `Check only (${stage}, ${provider}): no agent or model was started.`,
+      `  Node: ${process.version} (ok)`,
+      `  CLI: ${version} (ok)`,
+      ...(sharedHome ? [`  Codex login folder: ${USER_CODEX_HOME} (exists)`] : []),
+      `  Shell environment: ${shellEnv.source}, ${Object.keys(shellEnv.env).length} variables`,
+      ...(t0 ? [`  Would blank (names only): ${blankedNames(shellEnv.env).join(", ")}`] : []),
+      ...(probe === null
+        ? []
+        : [`  Codex worker settings: ${probe.ok ? "ok" : "PROBLEM"}`, ...probe.lines.map((l) => `    ${l}`)]),
+      needsTerminal
+        ? "  Still needed: a terminal of its own, where you type yes or a credential."
+        : "  Starts without asking: nothing to type.",
+      "",
+    ].join("\n"),
+  )
+  process.exit(probe === null || probe.ok ? 0 : 1)
+}
 const loggedIn = codexSubscription && !sharedHome ? prepareCodexLogin() : true
 
-const lines = createInterface({ input: process.stdin, output: process.stdout })
 const signIn =
   auth === "api-key"
     ? `a separate ${cli.name} API key, typed without showing`
@@ -170,9 +188,12 @@ process.stdout.write(
     "",
   ].join("\n"),
 )
-const answer = await lines.question("Type yes to continue: ")
-lines.close()
-if (answer.trim() !== "yes") fail("not confirmed")
+if (byHand) {
+  const lines = createInterface({ input: process.stdin, output: process.stdout })
+  const answer = await lines.question("Type yes to continue: ")
+  lines.close()
+  if (answer.trim() !== "yes") fail("not confirmed")
+} else process.stdout.write("Starting without asking (run with --ask to type yes first).\n")
 
 if (codexSubscription && !loggedIn) {
   process.stdout.write(
@@ -248,7 +269,10 @@ try {
   )
   code = result.passed ? 0 : 1
 } catch (error) {
-  process.stderr.write(`R0 stopped with an error: ${error instanceof Error ? error.message : String(error)}\n`)
+  const message = error instanceof Error ? error.message : String(error)
+  process.stderr.write(`${stage.toUpperCase()} stopped with an error: ${message}\n`)
+  const saved = recordEnd(runName(), "error", message, [credential])
+  if (saved !== null) process.stderr.write(`Saved: ${saved}\n`)
 } finally {
   credential = null
   rmSync(workDir, { recursive: true, force: true })

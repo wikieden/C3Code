@@ -14,6 +14,7 @@
     "check": "pnpm versions && pnpm typecheck && pnpm typecheck:plain && pnpm lint && pnpm fmt:check && pnpm test && pnpm build"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "2.12.1",
     "@anthropic-ai/claude-agent-sdk": "0.3.333",
     "@anthropic-ai/sdk": "0.93.0",
     "@effect/platform-node": "4.1.7",

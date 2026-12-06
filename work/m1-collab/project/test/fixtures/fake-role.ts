@@ -76,7 +76,11 @@ const taskOf = (kind: string, body: any): string | null =>
 export const stepsFor = (role: Role, text: string, mode: string): ReadonlyArray<FakeStep> => {
   if (role !== "worker") return []
   const messages = messagesIn(text)
-  if (mode.startsWith("fake-t1")) return messages.some(({ kind }) => kind === "task") ? T1_FAKE_STEPS : []
+  if (mode.startsWith("fake-t1")) {
+    if (!messages.some(({ kind }) => kind === "task")) return []
+    // fake-t1-ls lists the folder first, a command Claude Code counts as read-only.
+    return mode === "fake-t1-ls" ? [{ kind: "command", command: "ls" }, ...T1_FAKE_STEPS] : T1_FAKE_STEPS
+  }
   if (!mode.startsWith("fake-t2")) return []
   return messages.flatMap(({ kind, body }) => T2_FAKE_STEPS[taskOf(kind, body) ?? ""] ?? [])
 }

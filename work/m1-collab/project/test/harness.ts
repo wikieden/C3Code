@@ -50,6 +50,8 @@ export interface ServerOptions {
   readonly access?: "none" | "worker-tools"
   readonly repo?: string
   readonly providerEnv?: Readonly<Record<string, Readonly<Record<string, string | null>>>>
+  /** M4: more providers, such as an ACP bridge with a fake agent. */
+  readonly extraProviders?: Readonly<Record<string, { readonly command: string; readonly args: ReadonlyArray<string> }>>
 }
 
 export class World {
@@ -93,7 +95,7 @@ export class World {
       port: this.port,
       dbPath: this.dbPath,
       userTokenPath: this.tokenPath,
-      providers: { "sim-a": agent("sim-a"), "sim-b": agent("sim-b") },
+      providers: { "sim-a": agent("sim-a"), "sim-b": agent("sim-b"), ...options.extraProviders },
       crashAt: options.crashAt,
       workRoot: this.workRoot,
       readyTimeoutMs: options.readyTimeoutMs,

@@ -10,7 +10,8 @@
  * C3Code's MCP tools run without asking (`default_tools_approval_mode = "approve"`);
  * every other approval is decided by C3Code. Without worker tools it denies them all;
  * a worker with tools (M3) gets a workspace-write sandbox with no network, and each
- * request goes to the user (`approval_policy = "untrusted"`, reviewer `user`).
+ * request goes to the user (the thread's policy is `untrusted`, reviewer `user`, plus
+ * C3Code's rules in the worker's `.codex/rules`; see agents/codexConfig.ts).
  *
  * Only the stable app-server API is used (no `experimentalApi`). The C3Code
  * credential goes only in the `thread/start` request over stdio.
@@ -26,13 +27,28 @@
  * The bridge never reads a login file.
  */
 import { type ChildProcess, spawn } from "node:child_process"
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
 import { proxyEnv, proxySummary } from "../src/proxy.ts"
 import { agentBaseEnv } from "../src/shellEnv.ts"
-import { configToml, KEY_NAME, sharedOverrides, workerConfigToml } from "./codexConfig.ts"
+import {
+  cliErrorLine,
+  configToml,
+  KEY_NAME,
+  RULES_DISABLED,
+  RULES_LOG,
+  rulesLoadedFrom,
+  sharedOverrides,
+  trustOverride,
+  trustToml,
+  WORKER_RULES,
+  WORKER_RULES_DIR,
+  WORKER_RULES_FILE,
+  WORKER_THREAD_POLICY,
+  workerConfigToml,
+} from "./codexConfig.ts"
 import {
   type BridgeHello,
   isAuth,
@@ -60,18 +76,6 @@ if (!isAuth(auth)) throw new Error(`unknown --auth ${auth}`)
 const shared = args["home-mode"] === "shared"
 if (shared && auth !== "subscription") throw new Error("the shared home is only for a subscription")
 const report = makeReport(args.report)
-/** An error or warning line from the CLI, without colour codes or anything that looks like a credential. */
-export const cliErrorLine = (line: string): string | null => {
-  // oxlint-disable-next-line no-control-regex
-  const plain = line.replace(/\u001b\[[0-9;]*m/g, "").trim()
-  if (!/\b(error|warn(ing)?|failed|timed out)\b/i.test(plain)) return null
-  return plain
-    .replace(/(bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[hidden]")
-    .replace(/\b(sk|sess|rt|at)-[A-Za-z0-9_-]{8,}/g, "[hidden]")
-    .replace(/\beyJ[A-Za-z0-9_-]{10,}(\.[A-Za-z0-9_-]+)*/g, "[hidden]")
-    .replace(/([?&](?:token|key|code|access_token|refresh_token)=)[^&\s]+/gi, "$1[hidden]")
-    .slice(0, 300)
-}
 
 const launchId = process.env[MARKER] ?? ""
 
@@ -130,6 +134,35 @@ const request = (method: string, params: Json, limitMs = REQUEST_LIMIT_MS) =>
     report.count(`response:${method}`)
     return result
   })
+
+/**
+ * Codex's ChatGPT sign-in step ("workspace routing discovery") sometimes fails or times out
+ * at `account/read` or `thread/start`, then works again at once (R2 on 2026-12-02; Codex T0
+ * and T2 on 2026-12-04; 18 starts in a row worked when tried again). Neither request starts a
+ * turn or uses the model, so each is tried again, only for that error. Every retry is recorded
+ * under `routingRetries`. T2 on 2026-12-05 failed three tries within 6 seconds on both workers,
+ * while threads opened normally a few minutes later, so the waits now cover about 40 seconds
+ * (well inside the 3-minute ready limit).
+ */
+export const ROUTING_ERROR = /workspace routing discovery (failed|timed out)/
+/** Waits before each new try; one more try than waits. */
+export const ROUTING_WAITS_MS = [2_000, 5_000, 10_000, 20_000]
+const routingRetries: Array<string> = []
+
+const requestWithRetry = async (method: string, params: Json): Promise<Json> => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await request(method, params)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      const wait = ROUTING_WAITS_MS[attempt - 1]
+      if (!ROUTING_ERROR.test(message) || wait === undefined) throw error
+      routingRetries.push(`${method}: ${message}`)
+      report.set("routingRetries", routingRetries)
+      await new Promise((done) => setTimeout(done, wait))
+    }
+  }
+}
 
 const onMessage = (message: Json) => {
   const { id, method } = message
@@ -300,11 +333,36 @@ const start = async (hello: BridgeHello) => {
   if (auth === "api-key") mkdirSync(codexHome, { mode: 0o700 })
   mkdirSync(join(home, "tmp"), { mode: 0o700 })
   const worker = hello.access === "worker-tools"
+  // Codex ignores the worker's rules unless its folder is trusted (agents/codexConfig.ts).
+  const trustFolders = worker ? [process.cwd(), realpathSync(process.cwd())] : []
   if (!shared) {
-    const toml = worker ? workerConfigToml(args.model, auth) : configToml(args.model, auth)
+    const toml = worker ? workerConfigToml(args.model, auth) + trustToml(trustFolders) : configToml(args.model, auth)
     writeFileSync(join(codexHome, "config.toml"), toml, { mode: 0o600 })
   }
-  const cliArgs = ["app-server", ...(shared ? sharedOverrides(args.model, worker).flatMap((o) => ["-c", o]) : [])]
+  if (worker) {
+    // Before Codex starts, so the thread loads them and the sandbox protects them.
+    const rulesDir = join(process.cwd(), WORKER_RULES_DIR)
+    mkdirSync(rulesDir, { recursive: true })
+    writeFileSync(join(rulesDir, WORKER_RULES_FILE), WORKER_RULES)
+    writeFileSync(join(rulesDir, ".gitignore"), "*\n")
+    report.set("rulesFile", join(rulesDir, WORKER_RULES_FILE))
+    report.set("rulesLoadedFrom", [])
+    report.set("rulesDisabled", false)
+    // Rules that came with the repository: they could let commands run without asking.
+    report.set(
+      "otherRules",
+      readdirSync(rulesDir).filter((f) => f.endsWith(".rules") && f !== WORKER_RULES_FILE),
+    )
+  }
+  const cliArgs = [
+    "app-server",
+    ...(shared
+      ? [...sharedOverrides(args.model, worker), ...(worker ? [trustOverride(trustFolders)] : [])].flatMap((o) => [
+          "-c",
+          o,
+        ])
+      : []),
+  ]
   report.set("access", hello.access)
   // The user's shell environment, as C3Code gave it to this bridge, without the variables
   // C3Code keeps for itself (src/shellEnv.ts). What follows replaces the rest.
@@ -319,6 +377,8 @@ const start = async (hello: BridgeHello) => {
     ...(auth === "api-key" && hello.secret !== null ? { [KEY_NAME]: hello.secret } : {}),
     [MARKER]: launchId,
     ...proxyEnv(base.env),
+    // A worker's Codex says which rules files its thread loaded (R0 checks C3Code's were).
+    ...(worker ? { RUST_LOG: RULES_LOG } : {}),
   }
   report.set("proxy", proxySummary(env))
   report.set("envRemoved", base.removed)
@@ -337,7 +397,14 @@ const start = async (hello: BridgeHello) => {
     stderrBytes += chunk.length
     report.set("stderrBytes", stderrBytes)
   })
+  const rulesFrom: Array<string> = []
   stderrLines.on("line", (line) => {
+    if (worker && line.includes(RULES_DISABLED)) report.set("rulesDisabled", true)
+    const from = worker ? rulesLoadedFrom(line) : null
+    if (from !== null && !rulesFrom.includes(from) && rulesFrom.length < 20) {
+      rulesFrom.push(from)
+      report.set("rulesLoadedFrom", rulesFrom)
+    }
     const kept = cliErrorLine(line)
     if (kept === null || stderrErrors.length >= 20) return
     stderrErrors.push(kept)
@@ -367,7 +434,7 @@ const start = async (hello: BridgeHello) => {
   report.set("initialize", { userAgent: init.userAgent ?? null, platformOs: init.platformOs ?? null })
   write({ method: "initialized" })
 
-  const account = await request("account/read", { refreshToken: false })
+  const account = await requestWithRetry("account/read", { refreshToken: false })
   const info = isObject(account.account) ? account.account : {}
   // The type and plan only. The account's email is never recorded.
   report.set("account", {
@@ -389,11 +456,11 @@ const start = async (hello: BridgeHello) => {
   report.set("disabledPlugins", disabledPlugins)
   if (off.unaddressable.length > 0) report.set("serversNotDisabled", off.unaddressable)
 
-  const thread = await request("thread/start", {
+  const thread = await requestWithRetry("thread/start", {
     cwd: process.cwd(),
     ...(hello.instructions === null ? {} : { developerInstructions: hello.instructions }),
     model: args.model,
-    approvalPolicy: worker ? "untrusted" : "on-request",
+    approvalPolicy: worker ? WORKER_THREAD_POLICY : "on-request",
     // Only the user approves. Any automatic reviewer stops the team (src/realAdapters.ts).
     approvalsReviewer: "user",
     sandbox: worker ? "workspace-write" : "read-only",

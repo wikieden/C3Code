@@ -21,7 +21,8 @@
  * turn starts. Around each turn it sends `command_lifecycle` for the message's uuid:
  * queued and started first, completed after the result. fake-turn-foreign-command
  * also reports a command it queued itself, and fake-turn-cancelled cancels the message
- * before its turn starts. fake-turn-plugin keeps its built-in plugins on.
+ * before its turn starts. fake-turn-plugin keeps its built-in plugins on. fake-t1-ls runs
+ * `ls` first, without asking unless the settings ask about Bash, as Claude Code does.
  */
 import type { Options, PermissionResult, SDKUserMessage, SpawnOptions } from "@anthropic-ai/claude-agent-sdk"
 import { execSync } from "node:child_process"
@@ -161,8 +162,12 @@ export const query = ({ prompt, options }: { prompt: AsyncIterable<SDKUserMessag
       ])
       stamped = true
       // A null answer means the SDK asks Claude Code's own prompt, which C3Code never does.
+      // Like Claude Code 2.1.337: a read, or a command it counts as read-only, runs without
+      // asking, unless the flag settings ask about Bash (checked 2026-12-05).
+      const askRules = (options.settings as { permissions?: { ask?: Array<string> } } | undefined)?.permissions?.ask
+      const readOnly = step.kind === "command" && step.command === "ls" && askRules?.includes("Bash") !== true
       const decision: PermissionResult =
-        step.kind === "read"
+        step.kind === "read" || readOnly
           ? { behavior: "allow" }
           : ((await options.canUseTool!(name, input, {
               signal: abort.signal,

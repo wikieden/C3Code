@@ -4,7 +4,14 @@
  * are not yet checked against the real CLIs; T0 and T1 do that.
  */
 import { describe, expect, it } from "vitest"
-import { configToml, sharedOverrides, workerConfigToml } from "../agents/codexConfig.ts"
+import {
+  configToml,
+  rulesLoadedFrom,
+  sharedOverrides,
+  WORKER_RULES,
+  WORKER_THREAD_POLICY,
+  workerConfigToml,
+} from "../agents/codexConfig.ts"
 import { claude, codex } from "../src/realAdapters.ts"
 
 const rpc = (message: unknown) => JSON.stringify({ kind: "rpc", message })
@@ -200,10 +207,11 @@ describe("Claude with worker tools", () => {
 })
 
 describe("Codex settings for a worker with tools", () => {
-  it("asks about every non-read command, writes only in the worktree, and has no network", () => {
+  it("writes only in the worktree, has no network, and starts with a policy Codex accepts", () => {
     const toml = workerConfigToml("m", "subscription")
     for (const line of [
-      'approval_policy = "untrusted"',
+      // Codex refuses "untrusted" here; the thread asks for it instead (WORKER_THREAD_POLICY).
+      'approval_policy = "on-request"',
       'sandbox_mode = "workspace-write"',
       "network_access = false",
       "exclude_slash_tmp = true",
@@ -211,7 +219,7 @@ describe("Codex settings for a worker with tools", () => {
       'inherit = "all"',
     ])
       expect(toml).toContain(line)
-    expect(toml).not.toMatch(/on-request|read-only|danger|never/)
+    expect(toml).not.toMatch(/untrusted|read-only|danger|never/)
     // Plain agents keep M1's settings.
     expect(configToml("m", "subscription")).toContain('sandbox_mode = "read-only"')
   })
@@ -220,9 +228,25 @@ describe("Codex settings for a worker with tools", () => {
     const overrides = sharedOverrides("m", true)
     const keys = overrides.map((o) => o.slice(0, o.indexOf("=")))
     expect(new Set(keys).size).toBe(keys.length)
-    expect(overrides).toContain('approval_policy="untrusted"')
+    expect(overrides).toContain('approval_policy="on-request"')
+    expect(overrides.join(" ")).not.toContain("untrusted")
     expect(overrides).toContain('shell_environment_policy.inherit="all"')
     expect(overrides).toContain("sandbox_workspace_write.exclude_slash_tmp=true")
     expect(sharedOverrides("m")).toContain('shell_environment_policy.inherit="none"')
+  })
+
+  it("asks for untrusted in the thread, with rules that make Codex ask or refuse", () => {
+    expect(WORKER_THREAD_POLICY).toBe("untrusted")
+    expect(WORKER_RULES).toMatch(/prefix_rule\(pattern=\[\["sh", "bash",[^\n]*decision="prompt"/)
+    expect(WORKER_RULES).toContain('prefix_rule(pattern=["git", "push"], decision="forbidden"')
+    expect(WORKER_RULES).not.toContain('decision="allow"')
+  })
+
+  it("reads the folders Codex says it loaded rules from, and nothing else", () => {
+    const line =
+      '\u001b[2m2026-12-05T04:52:23Z\u001b[0m DEBUG app_server.request{rpc.method="thread/start"}:thread_spawn: codex_core::exec_policy: loaded 1 .rules files in /w/a b/.codex/rules'
+    expect(rulesLoadedFrom(line)).toBe("/w/a b/.codex/rules")
+    expect(rulesLoadedFrom("codex_core::exec_policy: loaded rules from 2 files")).toBeNull()
+    expect(rulesLoadedFrom("Error: something failed")).toBeNull()
   })
 })

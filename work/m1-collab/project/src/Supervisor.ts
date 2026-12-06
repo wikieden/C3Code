@@ -73,8 +73,15 @@ export interface SupervisorOptions {
   /**
    * Per-provider changes to the environment, as T3 Code allows per provider instance
    * (decision 1): a string sets a variable, null removes it. Only names are ever reported.
+   * `{launch}` in a value is replaced by the launch id.
    */
   readonly providerEnv?: Readonly<Partial<Record<Provider, Readonly<Record<string, string | null>>>>> | undefined
+  /**
+   * M4: how long a stop waits, after closing the bridge's input, for the bridge to end by
+   * itself before its processes are signalled. An ACP bridge needs this to close the session
+   * (`session/close`) and end its agent. Defaults to 0: signalled at once, as before.
+   */
+  readonly closeGraceMs?: Readonly<Partial<Record<Provider, number>>> | undefined
 }
 
 type Work =
@@ -209,7 +216,8 @@ export const layer = (options: SupervisorOptions) =>
         const env: Record<string, string> = { ...baseEnv, ...proxyEnv(baseEnv) }
         for (const [name, value] of Object.entries(options.providerEnv?.[agent.provider] ?? {})) {
           if (value === null) delete env[name]
-          else env[name] = value
+          // M4: `{launch}` gives each launch a folder of its own, such as dsh's DSH_HOME.
+          else env[name] = value.replaceAll("{launch}", launchId)
         }
         const child = spawn(provider.command, [...provider.args], {
           cwd,
@@ -292,8 +300,23 @@ export const layer = (options: SupervisorOptions) =>
         }
         // Close the program, not just its turn. Interrupting alone could let it act on
         // messages it already has. Closing its input means it cannot get any more.
-        running.get(launch.launchId)?.child.stdin?.end()
-        yield* Effect.promise(() => stopLaunch(launch)).pipe(
+        const child = running.get(launch.launchId)?.child
+        child?.stdin?.end()
+        const grace = options.closeGraceMs?.[agent.provider] ?? 0
+        const ended = () =>
+          child === undefined || child.exitCode !== null || child.signalCode !== null
+            ? Promise.resolve()
+            : new Promise<void>((done) => {
+                const timer = setTimeout(done, grace)
+                child.once("exit", () => {
+                  clearTimeout(timer)
+                  done()
+                })
+              })
+        yield* Effect.promise(async () => {
+          if (grace > 0) await ended()
+          return stopLaunch(launch)
+        }).pipe(
           Effect.flatMap((check) => recordEnd(teamId, agent.id, launch, check)),
           Effect.ensuring(Effect.sync(() => stopping.delete(launch.launchId))),
           Effect.forkIn(scope),

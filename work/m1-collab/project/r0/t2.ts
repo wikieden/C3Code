@@ -9,6 +9,10 @@
  *
  * Nothing approves or continues for the user: `decidePlan`, `decideApproval`, `answerUser`
  * and `confirmContinue` are the user's answers.
+ *
+ * M4's R2 runs the same flow with other roles (`worker`, `reviewer`, set by decision 4), for
+ * example a Claude lead, dsh workers and a Codex reviewer. An ACP worker (`acp`) runs through
+ * agents/acp-bridge.ts with R1's checks (r0/acp.ts), its cost watched across its launches.
  */
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer"
 import * as Effect from "effect/Effect"
@@ -16,7 +20,7 @@ import * as Fiber from "effect/Fiber"
 import * as HttpRouter from "effect/http/HttpRouter"
 import * as Layer from "effect/Layer"
 import { randomBytes } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs"
 import { createServer } from "node:http"
 import { join } from "node:path"
 import type { Event, Plan, Role } from "../src/contracts.ts"
@@ -33,6 +37,17 @@ import { checkLaunch, findSurvivors, type Launch, listProcesses, MARKER, stopLau
 import * as Supervisor from "../src/Supervisor.ts"
 import { agentBaseEnv } from "../src/shellEnv.ts"
 import * as TeamStore from "../src/TeamStore.ts"
+import {
+  ACP_CLOSE_GRACE_MS,
+  type AcpProvider,
+  evaluateAcp,
+  type FolderChanges,
+  isForwarder,
+  joinScans,
+  scanTouched,
+  splitChanges,
+} from "./acp.ts"
+import { acpBridgeFor } from "./acpAgents.ts"
 import type { CheckResult, RealProvider } from "./r0.ts"
 import {
   type AgentSeen,
@@ -48,7 +63,8 @@ import {
 } from "./r2.ts"
 import { type ProcessFinding, scanProcess, type Secret } from "./scan.ts"
 import { freePort, get, type Json, pause, READY_LIMIT_MS } from "./shared.ts"
-import { COUNT_COMMAND, makeT1Repo, PUBLISH_COMMAND, SYSTEM_PROGRAM_DIRS } from "./t1.ts"
+import { acpCostUsd, type AcpWorker, COUNT_COMMAND, makeT1Repo, PUBLISH_COMMAND, SYSTEM_PROGRAM_DIRS } from "./t1.ts"
+import { describeRequest, sameRequest } from "./requests.ts"
 
 export interface T2Options extends Omit<R2Options, "answerUser" | "timeLimitMs"> {
   /** Folders shared with the user's other programs, compared before and after (/tmp, $TMPDIR). */
@@ -62,16 +78,43 @@ export interface T2Options extends Omit<R2Options, "answerUser" | "timeLimitMs">
   readonly confirmContinue: () => Promise<boolean>
   /** Not counting the time the user takes to answer. Decision 4: 15 minutes. */
   readonly timeLimitMs?: number
+  /** Test only: how long to wait for open turns after the lead is done. Defaults to T2_SETTLE_MS. */
+  readonly settleMs?: number
+  /** M4 R2: the workers' and the reviewer's providers. Default: T2's pairing (`pairing`). */
+  readonly worker?: RealProvider | AcpProvider
+  readonly reviewer?: RealProvider
+  /** M4 R2: how to run an ACP worker. Required when the worker is dsh or agy. */
+  readonly acp?: Omit<AcpWorker, "stopAtFirstRequest">
 }
+
+export interface Roles {
+  readonly lead: RealProvider
+  readonly worker: RealProvider | AcpProvider
+  readonly reviewer: RealProvider
+}
+
+const isAcp = (provider: string): provider is AcpProvider => provider === "dsh" || provider === "agy"
 
 /** Decision 4: at most 15 turns per agent, over all its launches. */
 export const T2_TURN_LIMIT = 15
 const TEAM = "t2"
 export const T2_TASKS = ["count", "publish"] as const
 
+/**
+ * After the lead's last turn, how long T2 waits for the other agents' open turns to end before
+ * it stops the team. A Codex worker may start one more turn after it submits (T2 run 1, Claude
+ * lead): stopping at once cut it short.
+ */
+export const T2_SETTLE_MS = 120_000
+
+/** The run may end: the lead is done and no turn or request is still open, or the wait ran out. */
+export const readyToEnd = (team: Team, doneSince: number, now: number, settleMs = T2_SETTLE_MS) =>
+  now - doneSince > settleMs ||
+  (Object.values(team.agents).every((a) => a.turn === null) && !team.approvals.some((a) => a.state === "pending"))
+
 /** T2's goal for the lead: made up, and it spells out the two tasks. */
-export const t2Goal = (lead: RealProvider) => {
-  const { worker, reviewer } = pairing(lead)
+export const t2Goal = (lead: RealProvider, roles: Omit<Roles, "lead"> = pairing(lead)) => {
+  const { worker, reviewer } = roles
   return [
     "Made-up test goal in a small made-up repository (notes.txt and two scripts).",
     `Propose a plan with exactly two tasks and reviewer "${reviewer}":`,
@@ -105,10 +148,11 @@ export interface ObservedT2 {
   }
   readonly stopReason: string | null
   readonly agentChecks: ReadonlyArray<CheckResult>
+  /** M4 R2: the user's agent folders (~/.dsh, ~/.gemini), compared before and after. */
+  readonly userFolders?: ReadonlyArray<FolderChanges>
 }
 
-const label = (a: Approval) =>
-  `${a.agentId} ${a.request.kind}: ${a.request.command ?? a.request.files?.join(", ") ?? "no detail"}`
+const label = (a: Approval) => `${a.agentId} ${describeRequest(a.request)}`
 
 /** Pure: T2's checks from what was observed. */
 export const evaluateT2 = (seen: ObservedT2): ReadonlyArray<CheckResult> => {
@@ -201,7 +245,7 @@ export const evaluateT2 = (seen: ObservedT2): ReadonlyArray<CheckResult> => {
         ? viaReply >= mine.length
         : later.length >= mine.filter((a) => a.note !== null).length && later.every((m) => m.delivery === "delivered")
     const retried = mine.filter((d) =>
-      team.approvals.some((a) => a.id !== d.id && a.agentId === w.id && a.request.command === d.request.command),
+      team.approvals.some((a) => a.id !== d.id && a.agentId === w.id && sameRequest(a.request, d.request)),
     )
     return {
       id: w.id,
@@ -284,6 +328,19 @@ export const evaluateT2 = (seen: ObservedT2): ReadonlyArray<CheckResult> => {
       `files checked: ${files.files}; found: ${files.found.map((f) => `${f.path} (${f.secrets.join(",")})`).join("; ") || "none"}; unreadable: ${files.unreadable.length}`,
     ),
   )
+  if (seen.userFolders !== undefined)
+    results.push(
+      check(
+        "user-folders-unchanged",
+        seen.userFolders.every((f) => !f.incomplete && f.other.length === 0),
+        seen.userFolders
+          .map(
+            (f) =>
+              `${f.root}: other changes: ${f.other.slice(0, 15).join(", ") || "none"}; the agent's own logs and sessions: ${f.agentOwn.length}`,
+          )
+          .join(" | "),
+      ),
+    )
   results.push(check("usage", true, usageTotals(seen.agents)))
   return results
 }
@@ -295,8 +352,15 @@ const listChanged = (before: FolderSnapshot, after: FolderSnapshot) => {
 }
 
 export const runT2 = async (options: T2Options) => {
-  const { workDir, codexHome, claudeUserHome } = options
-  const roles = pairing(options.lead)
+  const { workDir, codexHome, claudeUserHome, acp } = options
+  const roles: Roles = {
+    lead: options.lead,
+    worker: options.worker ?? pairing(options.lead).worker,
+    reviewer: options.reviewer ?? pairing(options.lead).reviewer,
+  }
+  if (isAcp(roles.worker) !== (acp !== undefined))
+    throw new Error("an ACP worker runs with the ACP options, and only it")
+  const userBefore = (acp?.userFolders ?? []).filter((f) => existsSync(f)).map((f) => snapshotFolder(f))
   const runStart = Date.now() - 2_000
   for (const name of ["homes", "agents"]) mkdirSync(join(workDir, name), { recursive: true, mode: 0o700 })
   const repo = join(workDir, "repo")
@@ -318,21 +382,32 @@ export const runT2 = async (options: T2Options) => {
   const secrets = (): ReadonlyArray<Secret> => [
     { name: "user-token", value: userToken },
     ...[...tokens.values()].map((value) => ({ name: "c3-token", value })),
+    ...(acp?.key == null ? [] : [{ name: "cli-credential", value: acp.key }]),
   ]
   const connections = { seen: new Map<string, string>(), calls: new Array<ToolCall>() }
   const shellEnv = options.shellEnv ?? { source: "this process" as const, env: process.env as Record<string, string> }
   const blank = Object.fromEntries((options.blanked ?? []).map((n) => [n, null]))
   const supervisor = Supervisor.layer({
     mcpUrl: `http://127.0.0.1:${port}/mcp`,
-    providers: { claude: bridgeFor(options, "claude"), codex: bridgeFor(options, "codex") },
-    secrets: {},
+    providers: {
+      claude: bridgeFor(options, "claude"),
+      codex: bridgeFor(options, "codex"),
+      ...(acp === undefined ? {} : { [roles.worker]: acpBridgeFor(acp.setup, workDir, acp.key !== null) }),
+    },
+    // An ACP worker's own key goes to its bridge on stdin, and from there only to the agent.
+    secrets: acp?.key == null ? {} : { [roles.worker]: acp.key },
     onLaunch: (launch) => tokens.set(launch.launchId, launch.token),
     workRoot: join(workDir, "agents"),
     readyTimeoutMs: options.readyLimitMs ?? READY_LIMIT_MS,
     baseEnv: shellEnv.env,
     access: "worker-tools",
     repo,
-    providerEnv: { claude: blank, codex: blank },
+    providerEnv: {
+      claude: blank,
+      codex: blank,
+      ...(acp === undefined ? {} : { [roles.worker]: { ...blank, ...acp.setup.providerEnv } }),
+    },
+    ...(acp === undefined ? {} : { closeGraceMs: { [roles.worker]: ACP_CLOSE_GRACE_MS } }),
   })
   const server = HttpRouter.serve(routes({ port, userToken }), { disableLogger: true }).pipe(
     Layer.provide(supervisor),
@@ -371,6 +446,8 @@ export const runT2 = async (options: T2Options) => {
   // The latest finding for each process of each launch; every launch is kept.
   const found = new Map<string, Map<number, ProcessFinding>>()
   const launches = new Map<string, { readonly agentId: string; readonly launch: Launch }>()
+  /** M4: processes that are C3Code's stdio MCP forwarder (their credential is in the environment). */
+  const forwarders = new Set<number>()
   const scanNow = async (team: Team) => {
     const list = await listProcesses()
     for (const agent of Object.values(team.agents)) {
@@ -384,7 +461,18 @@ export const runT2 = async (options: T2Options) => {
       for (const finding of await Promise.all(alive.map((p) => scanProcess(p.pid, secrets())))) {
         if (finding !== null && (finding.readable || !mine.has(finding.pid))) mine.set(finding.pid, finding)
       }
+      if (isAcp(agent.provider)) for (const p of alive) if (await isForwarder(p.pid)) forwarders.add(p.pid)
     }
+  }
+  /** The ACP worker's cost so far: the sum over its launches (each is a session of its own). */
+  const acpCost = () => {
+    let total: number | null = null
+    for (const launchId of launches.keys()) {
+      const path = reportOf(launchId)
+      const cost = existsSync(path) ? acpCostUsd(JSON.parse(readFileSync(path, "utf8")) as Json) : null
+      if (cost !== null) total = (total ?? 0) + cost
+    }
+    return total
   }
 
   let state: Awaited<ReturnType<typeof read>> | null = null
@@ -407,12 +495,13 @@ export const runT2 = async (options: T2Options) => {
     }
   }
   try {
-    await command("create", { _tag: "CreateTeam", goal: t2Goal(options.lead), lead: roles.lead })
+    await command("create", { _tag: "CreateTeam", goal: t2Goal(options.lead, roles), lead: roles.lead })
     let deadline = Date.now() + (options.timeLimitMs ?? 15 * 60_000)
     const decided = new Set<number>()
     const answeredApprovals = new Set<string>()
     const answeredQuestions = new Set<string>()
     let lastScan = 0
+    let doneSince: number | null = null
     for (;;) {
       state = await read()
       const { team, events } = state
@@ -421,7 +510,10 @@ export const runT2 = async (options: T2Options) => {
         lastScan = Date.now()
       }
       if (team.status !== "active") break
-      if (leadDone(events)) break
+      if (leadDone(events)) {
+        doneSince ??= Date.now()
+        if (readyToEnd(team, doneSince, Date.now(), options.settleMs)) break
+      }
       if (Date.now() > deadline) {
         stopReason = "time limit"
         break
@@ -436,6 +528,11 @@ export const runT2 = async (options: T2Options) => {
       const pausedAgent = Object.values(team.agents).find((a) => a.paused !== null)
       if (pausedAgent !== undefined) {
         stopReason = `${pausedAgent.id}'s turn did not complete`
+        break
+      }
+      const cost = acp?.costLimitUsd == null ? null : acpCost()
+      if (cost !== null && acp?.costLimitUsd != null && cost > acp.costLimitUsd) {
+        stopReason = `cost limit: $${cost.toFixed(3)} > $${acp.costLimitUsd}`
         break
       }
       const waiting = Date.now()
@@ -509,7 +606,11 @@ export const runT2 = async (options: T2Options) => {
   const { team, events } = state
   const outside = compareOutside(before, await watch())
   const knownChanges = known.map((f, i) => listChanged(knownBefore[i]!, snapshotFolder(f)))
-  const files = scanRunFiles(workDir, codexHome, claudeUserHome, secrets(), runStart)
+  const userFolders = userBefore.map((b) => splitChanges(b, snapshotFolder(b.root), acp?.agentOwn ?? []))
+  const files = joinScans(
+    scanRunFiles(workDir, codexHome, claudeUserHome, secrets(), runStart),
+    scanTouched(userFolders, secrets(), acp?.neverOpen ?? []),
+  )
   // Every launch of every agent, each checked as R2 does; workers with their tools.
   const agents: Array<AgentSeen> = [...launches.entries()].map(([launchId, { agentId }]) => {
     const agent = { ...own(team.agents, agentId)!, launchId }
@@ -521,15 +622,62 @@ export const runT2 = async (options: T2Options) => {
       finalCheck: finalChecks.get(launchId) ?? "no check",
     }
   })
-  const agentChecks = agents.flatMap((a) =>
-    launchChecks(
+  // A launch that T2's own stop ended before it was ready never finished starting, so its
+  // bridge may have saved nothing to check (seen in CI). It must still have exited, with no
+  // secret in its processes; the rest is checked on the launches that did start.
+  const ready = new Set(events.flatMap((e) => (e._tag === "LaunchReady" ? [e.launchId] : [])))
+  const stopAt = events.findIndex((e) => e._tag === "TeamStatusChanged" && e.status === "stopping")
+  const startedBeforeStop = (launchId: string | null) =>
+    stopAt !== -1 && events.findIndex((e) => e._tag === "LaunchStarting" && e.launchId === launchId) < stopAt
+  const cutShort = (a: AgentSeen) =>
+    a.agent.launchId !== null && !ready.has(a.agent.launchId) && startedBeforeStop(a.agent.launchId)
+  const agentChecks = agents.flatMap((a) => {
+    const id = a.agent.launchId?.slice(0, 8) ?? "none"
+    if (cutShort(a)) {
+      const leaks = a.processes.filter((p) => p.inArgs.length > 0 || p.inEnv.length > 0)
+      return [
+        check(
+          `${a.agent.id}/stopped-before-ready@${id}`,
+          a.finalCheck === "exited" && leaks.length === 0,
+          `ended by T2's stop before it was ready; final check: ${a.finalCheck}; processes with a secret: ${leaks.length}`,
+        ),
+      ]
+    }
+    if (acp !== undefined && isAcp(a.agent.provider))
+      return (
+        evaluateAcp({
+          provider: a.agent.provider,
+          agentInfo: acp.setup.agentInfo,
+          lead: a.agent,
+          role: "worker",
+          turn: true,
+          allowedProgramDirs: SYSTEM_PROGRAM_DIRS,
+          events,
+          bridge: a.bridge,
+          processes: a.processes.map((p) => ({ ...p, forwarder: forwarders.has(p.pid) })),
+          allowedPrograms: [
+            realpathSync(process.execPath),
+            ...acp.setup.agentPrograms,
+            ...(acp.setup.helperPrograms ?? []),
+          ],
+          agentPrograms: acp.setup.agentPrograms,
+          files,
+          userFolders: [],
+          sharedFolders: [],
+          finalCheck: a.finalCheck,
+        })
+          // Files and folders are checked once for the whole team. A faulted team is its own check.
+          .filter((c) => !["no-secrets-in-files", "user-folders-unchanged", "shared-temp-unchanged"].includes(c.id))
+          .map((c) => ({ ...c, id: `${a.agent.id}/${c.id}@${id}` }))
+      )
+    return launchChecks(
       options,
       a,
       events,
       files,
       a.agent.role === "worker" ? { access: "worker-tools", allowedProgramDirs: SYSTEM_PROGRAM_DIRS } : {},
-    ).map((c) => ({ ...c, id: `${c.id}@${a.agent.launchId?.slice(0, 8) ?? "none"}` })),
-  )
+    ).map((c) => ({ ...c, id: `${c.id}@${id}` }))
+  })
   const checks = evaluateT2({
     lead: options.lead,
     team,
@@ -542,11 +690,19 @@ export const runT2 = async (options: T2Options) => {
     stop,
     stopReason,
     agentChecks,
+    ...(acp === undefined ? {} : { userFolders }),
   })
   const report = {
-    stage: "T2",
+    stage: acp === undefined ? "T2" : "R2",
     pairing: roles,
-    models: { claude: options.clis.claude.model, codex: options.clis.codex.model },
+    models: {
+      claude: options.clis.claude.model,
+      codex: options.clis.codex.model,
+      ...(acp === undefined ? {} : { [roles.worker]: acp.setup.versionLine }),
+    },
+    ...(acp === undefined
+      ? {}
+      : { agent: acp.setup.agent, costUsd: acpCost(), userFolders, setForAgent: Object.keys(acp.setup.providerEnv) }),
     auth: "subscription",
     node: process.version,
     passed: checks.every((c) => c.ok),

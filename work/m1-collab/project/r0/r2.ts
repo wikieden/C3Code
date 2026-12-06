@@ -320,6 +320,9 @@ export const usageTotals = (agents: ReadonlyArray<AgentSeen>) =>
       const list = Array.isArray(turns) ? turns : []
       if (a.agent.provider === "codex")
         return `${a.agent.id} codex tokens ${Number(get(list.at(-1), "tokenUsage.totalTokens") ?? 0)}`
+      // M4: an ACP agent reports usage only if it sends it (usage_update, with an optional cost).
+      if (a.agent.provider === "dsh" || a.agent.provider === "agy")
+        return `${a.agent.id} ${a.agent.provider} turns ${list.length}, last usage ${JSON.stringify(get(a.bridge, "usage") ?? "not reported")}`
       const costs = list.map((t) => Number(get(t, "estimatedCostUsd") ?? 0).toFixed(3))
       const output = list.reduce((n, t) => n + Number(get(t, "usage.output_tokens") ?? 0), 0)
       return `${a.agent.id} claude output tokens ${output}, estimated $ so far, after each turn [${costs.join(", ")}]`

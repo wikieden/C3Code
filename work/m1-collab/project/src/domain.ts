@@ -28,6 +28,9 @@ export const RESUMES_SESSION: Readonly<Record<Provider, boolean>> = {
   "sim-b": true,
   claude: false,
   codex: false,
+  // M4 starts each launch fresh, like the real CLIs, even though both offer session/resume.
+  dsh: false,
+  agy: false,
 }
 
 /**
@@ -40,6 +43,9 @@ export const DENY_NOTE_IN_REPLY: Readonly<Record<Provider, boolean>> = {
   "sim-b": false,
   claude: true,
   codex: false,
+  // ACP's permission outcome has no field for a note.
+  dsh: false,
+  agy: false,
 }
 
 /** Agents besides the lead, including the reviewer. This is not a spending cap. */
