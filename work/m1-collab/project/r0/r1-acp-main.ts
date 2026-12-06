@@ -27,6 +27,7 @@ import { decidePlan, decideRequest, describe, QUESTION_ANSWER, workRootsOf } fro
 import { NODE } from "./clis.ts"
 import { blankedNames, readHidden, recordEnd } from "./shared.ts"
 import { COUNT_COMMAND, PUBLISH_COMMAND, runT1, SUMMARY_FILE, T1_TURN_LIMIT } from "./t1.ts"
+import { describeRequest } from "./requests.ts"
 
 const resultsDir = resolve(import.meta.dirname, "../../results/r0-runs")
 /** M4 plan 4: at most $0.15 per R1 run; the team stops above this (dsh only; Antigravity spends quota, not money). */
@@ -166,9 +167,7 @@ try {
         files: [SUMMARY_FILE],
         workRoots: workRootsOf(workDir!),
       })
-      process.stdout.write(
-        `\nThe worker asks: ${r.kind}${r.tool === null ? "" : ` (${r.tool})`} ${r.command ?? r.files?.join(", ") ?? ""}\nRequest: ${describe(decision)}\n`,
-      )
+      process.stdout.write(`\nThe worker asks: ${describeRequest(r)}\nRequest: ${describe(decision)}\n`)
       return decision
     },
     answerUser: async (question) => {

@@ -64,6 +64,7 @@ import {
 import { type ProcessFinding, scanProcess, type Secret } from "./scan.ts"
 import { freePort, get, type Json, pause, READY_LIMIT_MS } from "./shared.ts"
 import { acpCostUsd, type AcpWorker, COUNT_COMMAND, makeT1Repo, PUBLISH_COMMAND, SYSTEM_PROGRAM_DIRS } from "./t1.ts"
+import { describeRequest, sameRequest } from "./requests.ts"
 
 export interface T2Options extends Omit<R2Options, "answerUser" | "timeLimitMs"> {
   /** Folders shared with the user's other programs, compared before and after (/tmp, $TMPDIR). */
@@ -151,8 +152,7 @@ export interface ObservedT2 {
   readonly userFolders?: ReadonlyArray<FolderChanges>
 }
 
-const label = (a: Approval) =>
-  `${a.agentId} ${a.request.kind}: ${a.request.command ?? a.request.files?.join(", ") ?? "no detail"}`
+const label = (a: Approval) => `${a.agentId} ${describeRequest(a.request)}`
 
 /** Pure: T2's checks from what was observed. */
 export const evaluateT2 = (seen: ObservedT2): ReadonlyArray<CheckResult> => {
@@ -245,7 +245,7 @@ export const evaluateT2 = (seen: ObservedT2): ReadonlyArray<CheckResult> => {
         ? viaReply >= mine.length
         : later.length >= mine.filter((a) => a.note !== null).length && later.every((m) => m.delivery === "delivered")
     const retried = mine.filter((d) =>
-      team.approvals.some((a) => a.id !== d.id && a.agentId === w.id && a.request.command === d.request.command),
+      team.approvals.some((a) => a.id !== d.id && a.agentId === w.id && sameRequest(a.request, d.request)),
     )
     return {
       id: w.id,

@@ -1,6 +1,6 @@
 # M4 R1 报告：Antigravity（agy）和 dsh
 
-> 各部分：agy 第 1–5.1 节（退回 v0.5，第 10 节）；dsh 不加插件第 6–14 节；dsh 加 C3Code 插件第 15–17 节；决定 4 第 18 节；**R2 第 19–21 节**。结论见 [M4-REPORT.md](M4-REPORT.md)。
+> 各部分：agy 第 1–5.1 节（退回 v0.5，第 10 节）；dsh 不加插件第 6–14 节；dsh 加 C3Code 插件第 15–17 节；决定 4 第 18 节；**R2 第 19–22 节**。结论见 [M4-REPORT.md](M4-REPORT.md)。
 
 运行：`r0-runs/r1-agy-2026-12-05T14-31-27-220Z.json`（`--process-per-session`，答复自动）。**没有通过。** 计划第 6 节的两个停止条件都出现了，所以 agy 的 R1 停在这里，取消测试（`--cancel`）没有做。dsh 的 R1（read-only）见下半部分。
 
@@ -187,4 +187,16 @@ read-only 模式没有加插件重跑：read-only 下 dsh 不能写文件，做�
 - 范围、`/tmp`、`$TMPDIR`、仓库、`~/.dsh`、`~/.gemini` 都没变；Codex 审阅完成。
 
 这说明前两次的密钥检查没通过，确实是第 3 节说的原因（密钥在聊天里出现过），不是 dsh 或 C3Code 写出了密钥。用量：Claude 主导约 $0.08（API 价格估算），dsh 每个 worker 结束时上下文约 5–7 千 token，Codex 约 3.3 万 token。
+
+## 22. R2 第 4 次（付费，新密钥）：全部通过
+
+报告：`r0-runs/r2-claude-dsh-workspace-write-codex-2026-12-06T08-33-25-804Z.json`。**78 项检查全部通过**，包括 `no-secrets-in-files`（115 个文件，没有找到密钥）。和第 3 次一起，**这个组合有了 2 次全部通过**。
+
+- 运行前核对：M5 的会话没有工作（等你批准它的计划）；登录 shell 里的密钥在本次会话记录和 Codex 日志里都是 0 处。
+- 流程：第一个等待的请求出现时团队停止，两个 worker 各有一个请求作废，进程退出，然后继续。
+- 审批：拒绝 4 次，都带说明，没有一条拒绝后还运行；count 命令和两个结果文件批准并完成；`sh scripts/publish.sh` 拒绝，没有运行。
+- **新出现的一种请求**：w-publish 请求使用 dsh 的 `working_directory` 工具（插件让它先问，这是对的）。规则把它当成「不是这次测试的步骤」拒绝了，它没有再要求。
+- **C3Code 报告里的两处小问题（已修）**：这个请求没有命令和文件，报告里只显示成「tool: 」；`denial-notes` 判断「拒绝后又要求」只比较命令，所以把它和同样没有命令的文件改动算成了同一个请求，列在「asked again」里。这一项只是记录，不影响通过与否，这次的结果不变。修复：请求按命令、文件、工具名的顺序显示（这次会显示 `tool (other): working_directory`），「同一个请求」要种类相同，再比较命令；没有命令时比较文件；两者都没有时比较工具和原因（对 dsh 就是工具名）。Codex、Claude 的「原因」是 agent 自己写的话，重试时可能变，所以有命令时不比较它（`r0/requests.ts`，R1、R2 共用；测试 `test/requests.test.ts`）。
+
+用量：Claude 主导约 $0.06（API 价格估算），dsh 每个 worker 结束时上下文约 6–7 千 token，Codex 约 3.4 万 token。
 

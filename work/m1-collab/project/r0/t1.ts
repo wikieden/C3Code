@@ -37,7 +37,7 @@ import {
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import type { ApprovalRequest, Event, Plan } from "../src/contracts.ts"
+import type { Event, Plan } from "../src/contracts.ts"
 import { type Approval, hasEnded, own, type Team } from "../src/domain.ts"
 import { McpConnections, routes, type ToolCall } from "../src/http.ts"
 import {
@@ -67,6 +67,7 @@ import type { CheckResult, RealProvider } from "./r0.ts"
 import { type AgentSeen, bridgeFor, check, launchChecks, launchOf, scanRunFiles, usageTotals } from "./r2.ts"
 import { type ProcessFinding, scanProcess, type Secret } from "./scan.ts"
 import { freePort, get, type Json, pause, READY_LIMIT_MS } from "./shared.ts"
+import { describeRequest, sameRequest } from "./requests.ts"
 
 /** M4 R1: the worker is an ACP agent. */
 export interface AcpWorker {
@@ -218,8 +219,7 @@ export interface ObservedT1 {
   readonly agentChecks: ReadonlyArray<CheckResult>
 }
 
-const describe = (r: ApprovalRequest) =>
-  `${r.kind}${r.tool === null ? "" : ` (${r.tool})`}: ${r.command ?? r.files?.join(", ") ?? "no detail"}`
+const describe = describeRequest
 
 /** Pure: T1's checks from what was observed. */
 export const evaluateT1 = (seen: ObservedT1): ReadonlyArray<CheckResult> => {
@@ -274,9 +274,7 @@ export const evaluateT1 = (seen: ObservedT1): ReadonlyArray<CheckResult> => {
       ? viaReply >= denied.length
       : notes.length >= denied.filter((a) => a.note !== null).length && notes.every((m) => m.delivery === "delivered")
   // Asked again for a command the user denied (plan 3.3: recorded, the user decides what to do).
-  const retried = denied.filter((d) =>
-    mine.some((a) => a.id !== d.id && a.request.command !== null && a.request.command === d.request.command),
-  )
+  const retried = denied.filter((d) => mine.some((a) => a.id !== d.id && sameRequest(a.request, d.request)))
   results.push(
     check(
       "denial-and-note",

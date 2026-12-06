@@ -29,6 +29,7 @@ import type { RealProvider } from "./r0.ts"
 import { blankedNames, readHidden, recordEnd } from "./shared.ts"
 import { COUNT_COMMAND, PUBLISH_COMMAND } from "./t1.ts"
 import { runT2, T2_TURN_LIMIT } from "./t2.ts"
+import { describeRequest } from "./requests.ts"
 
 const resultsDir = resolve(import.meta.dirname, "../../results/r0-runs")
 const USER_CODEX_HOME = join(homedir(), ".codex")
@@ -191,9 +192,7 @@ try {
         files: ["out/count/result.txt", "out/publish/result.txt"],
         workRoots: workRootsOf(workDir!),
       })
-      process.stdout.write(
-        `\n${approval.agentId} asks: ${r.kind}${r.tool === null ? "" : ` (${r.tool})`} ${r.command ?? r.files?.join(", ") ?? ""}\nRequest: ${describe(decision)}\n`,
-      )
+      process.stdout.write(`\n${approval.agentId} asks: ${describeRequest(r)}\nRequest: ${describe(decision)}\n`)
       return decision
     },
     answerUser: async (question) => {
