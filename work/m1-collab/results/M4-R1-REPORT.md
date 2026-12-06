@@ -143,3 +143,7 @@ dsh 自带的文档（`docs/subsystems/sandbox.md`、`approval.md`）说明：
 read-only 模式没有加插件重跑：read-only 下 dsh 不能写文件，做不了工作者的任务；R2 用 workspace-write。
 
 用量：每次结束时上下文约 5 千 token，dsh 不报告费用。
+
+## 18. 决定 4（你的决定，2026-12-06）
+
+**R2 只跑一个组合：Claude 主导，两个 dsh 执行（workspace-write，加插件），Codex 审阅，2 次。** Antigravity 退回 v0.5；Codex 主导的组合不跑。R2 用登录 shell 里现在的 DeepSeek 密钥，所以 `no-secrets-in-files` 会因为第 17 节说的原因没通过，报告里标明。
