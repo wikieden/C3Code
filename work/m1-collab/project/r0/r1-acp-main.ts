@@ -13,7 +13,7 @@
  *
  * dsh: THIS COSTS MONEY (DeepSeek API). The key is DEEPSEEK_API_KEY from the login shell
  * (decision 1) if it is set there, otherwise (or with `--paste-key`) typed here without showing. It is kept in memory and
- * goes only to dsh; it is never printed. The team stops if dsh reports more than $0.50.
+ * goes only to dsh; it is never printed. The team stops if dsh reports more than $0.15.
  * Antigravity: runs with `--process-per-session` (R0: then C3Code's MCP goes over HTTP and
  * its credential is not stored in ~/.gemini), with the login it keeps itself and your quota.
  */
@@ -29,8 +29,8 @@ import { blankedNames, readHidden, recordEnd } from "./shared.ts"
 import { COUNT_COMMAND, PUBLISH_COMMAND, runT1, SUMMARY_FILE, T1_TURN_LIMIT } from "./t1.ts"
 
 const resultsDir = resolve(import.meta.dirname, "../../results/r0-runs")
-/** M4 plan 4: the team stops above this (dsh only; Antigravity spends quota, not money). */
-const DSH_COST_LIMIT_USD = 0.5
+/** M4 plan 4: at most $0.15 per R1 run; the team stops above this (dsh only; Antigravity spends quota, not money). */
+const DSH_COST_LIMIT_USD = 0.15
 
 const argv = process.argv.slice(2)
 const option = (name: string) => {
