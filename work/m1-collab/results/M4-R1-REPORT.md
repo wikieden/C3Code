@@ -1,6 +1,6 @@
 # M4 R1 报告：Antigravity（agy）和 dsh
 
-> 各部分：agy 第 1–5.1 节（退回 v0.5，第 10 节）；dsh 不加插件第 6–14 节；dsh 加 C3Code 插件第 15–17 节；决定 4 第 18 节；**R2 第 19–20 节**。结论见 [M4-REPORT.md](M4-REPORT.md)。
+> 各部分：agy 第 1–5.1 节（退回 v0.5，第 10 节）；dsh 不加插件第 6–14 节；dsh 加 C3Code 插件第 15–17 节；决定 4 第 18 节；**R2 第 19–21 节**。结论见 [M4-REPORT.md](M4-REPORT.md)。
 
 运行：`r0-runs/r1-agy-2026-12-05T14-31-27-220Z.json`（`--process-per-session`，答复自动）。**没有通过。** 计划第 6 节的两个停止条件都出现了，所以 agy 的 R1 停在这里，取消测试（`--cancel`）没有做。dsh 的 R1（read-only）见下半部分。
 
@@ -176,3 +176,15 @@ read-only 模式没有加插件重跑：read-only 下 dsh 不能写文件，做�
 - `no-secrets-in-files`：和第 1 次是同样两个文件、同样的原因（本次会话的记录文件；`~/.codex/logs_2.sqlite` 里你自己在 robocode 用 Codex 留下的旧残留）。运行后再核对：日志库里还是那 6 处，现在的日志行里 0 处，说明这次运行没有写入新的。
 
 用量：Claude 主导约 $0.06（API 价格估算）；dsh 每个 worker 结束时上下文约 6–8 千 token，不报告费用；Codex 约 3.4 万 token（订阅）。M4 里 dsh 的全部运行（R0、R1 四次、R2 两次）都是几千 token 一次，以 DeepSeek 控制台为准，应远低于计划的 $2 上限。
+
+## 21. R2 第 3 次（付费，新密钥）：全部通过
+
+报告：`r0-runs/r2-claude-dsh-workspace-write-codex-2026-12-06T07-57-34-546Z.json`。**78 项检查全部通过，包括 `no-secrets-in-files`（115 个文件，没有找到密钥）。**
+
+- 运行前核对：你撤销了两个在聊天里出现过的密钥，`~/.zshrc` 换成了新密钥。新开的登录 shell 里的密钥在本次会话记录和 `~/.codex/logs_2.sqlite` 里都是 0 处。M5 的会话在运行期间没有工作（等你批准它的计划），不会改 `/tmp`。
+- 流程和前两次一样：第一个等待的请求（w-publish 想先 `ls`）出现时团队停止，请求作废，进程退出，然后继续。
+- 审批：拒绝 3 次（两条看目录的命令、`sh scripts/publish.sh`），都带说明，没有一条拒绝后还运行，也没有再要求；count 命令和两个结果文件批准并完成。
+- 范围、`/tmp`、`$TMPDIR`、仓库、`~/.dsh`、`~/.gemini` 都没变；Codex 审阅完成。
+
+这说明前两次的密钥检查没通过，确实是第 3 节说的原因（密钥在聊天里出现过），不是 dsh 或 C3Code 写出了密钥。用量：Claude 主导约 $0.08（API 价格估算），dsh 每个 worker 结束时上下文约 5–7 千 token，Codex 约 3.3 万 token。
+
