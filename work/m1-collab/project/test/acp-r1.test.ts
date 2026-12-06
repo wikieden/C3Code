@@ -112,6 +112,11 @@ describe("M4 R1 runner (fake ACP worker)", () => {
     expect(result.byId["user-folders-unchanged"]!.detail).toContain("+log/a.log")
   }, 120_000)
 
+  it("reads the command from `CommandLine`, as Antigravity sends it", async () => {
+    const result = await r1("t1-commandline")
+    expect(result.report.approvals.map((a: { state: string }) => a.state)).toEqual(["done", "denied", "done"])
+  }, 120_000)
+
   it("names a call taken without asking, from its first update (dsh sends title and input once)", async () => {
     const result = await r1("dsh-like")
     expect(result.byId["not-asked"]!.detail).toContain("taken without asking: other bash: ls")

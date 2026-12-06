@@ -115,9 +115,10 @@ const optionFor = (request: RequestPermissionRequest, allow: boolean) => {
   return null
 }
 
+/** The command in a tool call's input: `command` (ACP's examples, dsh) or `CommandLine` (Antigravity 1.5). */
 const commandOf = (raw: unknown): string | null => {
   if (!isObject(raw)) return null
-  const { command } = raw
+  const command = raw.command ?? raw.CommandLine
   if (typeof command === "string") return command
   if (Array.isArray(command) && command.every((c) => typeof c === "string")) return command.join(" ")
   return null

@@ -21,6 +21,7 @@
  *                  then to write out/summary.txt; does each one approved; submits. A refusal
  *                  note in a later turn is only read.
  *   usage          like t1, and reports a cost of $0.75 before the first request.
+ *   t1-commandline like t1, with each command in `CommandLine`, as Antigravity 1.5 sends it.
  *   dsh-like       as dsh 0.2.2 did in R1: runs `ls` without asking, reported as kind "other"
  *                  with its title and input only in the first update; then submits.
  *   t2             M4 R2 (T2's tasks): for each task in the turn (new, or continued after a
@@ -138,7 +139,12 @@ const app = agent({ name: "fake-acp" })
       await update({ sessionUpdate: "tool_call", toolCallId: id, title: command, kind: "execute", status: "pending" })
       const answer = await client.request("session/request_permission", {
         sessionId: "s1",
-        toolCall: { toolCallId: id, title: command, kind: "execute", rawInput: { command } },
+        toolCall: {
+          toolCallId: id,
+          title: command,
+          kind: "execute",
+          rawInput: mode === "t1-commandline" ? { CommandLine: command } : { command },
+        },
         options: [
           { optionId: "yes", name: "Allow once", kind: "allow_once" },
           { optionId: "always", name: "Always", kind: "allow_always" },
@@ -175,7 +181,8 @@ const app = agent({ name: "fake-acp" })
     const denied = messages.find((m) => m.kind === "approval-denied")
     if (denied !== undefined) {
       log("denied-note", denied.body)
-      if (mode !== "t1" && mode !== "usage" && mode !== "t2") await submit(`Declined: ${JSON.stringify(denied.body)}`)
+      if (!["t1", "t1-commandline", "usage", "t2"].includes(mode))
+        await submit(`Declined: ${JSON.stringify(denied.body)}`)
       return { stopReason: "end_turn" }
     }
     if (mode === "t2") {
@@ -208,6 +215,7 @@ const app = agent({ name: "fake-acp" })
           cost: { amount: 0.75, currency: "USD" },
         })
       // falls through
+      case "t1-commandline":
       case "t1": {
         const counted = await ask("sh scripts/count.sh notes.txt")
         const published = await ask("sh scripts/publish.sh")
