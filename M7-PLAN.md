@@ -1,6 +1,6 @@
 # M7 Web 界面：计划和通过条件
 
-> 日期：2026-12-06。状态：**草稿，等你批准**（第 5 节的通过条件和第 8 节的决定）。对应 [v0.1-plan.md](v0.1-plan.md) 第 8 节。
+> 日期：2026-12-06。状态：**已批准（2026-12-06）**：计划、第 5 节的通过条件和「M6 前 / 等 M6」的划分；第 8 节第 2–9 项都选 A。对应 [v0.1-plan.md](v0.1-plan.md) 第 8 节。
 > 和 M3–M5 一样，**先写通过条件再写代码**。M7 **不运行任何模型**，不花钱：界面先用模拟数据，再接 M5 的 server，server 里只用模拟 agent 和 M5 的回放。
 > 依据：[v0.1-plan.md](v0.1-plan.md) 第 1 节（并行）、第 7 节（M6）、第 8 节、第 10 节；[ui-design.md](ui-design.md) 第 2 节、4.2、4.3、4.3.1、第 5 节、第 8 节（原型检查过和没检查的），以及 6.2 里和界面有关的条目；[ui-prototype.html](ui-prototype.html)；`main` 上的 M5 代码（e54a8e1）：`packages/contracts`（`C3Rpcs`、`TeamView`、`Capabilities`、`ProviderInfo`），`apps/server/src/transport/user.ts`（`Command`、`GetTeam`、`WatchTeam`、`ListTeams`、`ListProviders`），`apps/server/src/security/Security.ts`（启动凭据、会话 cookie、`Host` 和 `Origin` 检查），各适配器的能力声明；[release-plan.md](release-plan.md) 2.1、4.2、4.4、4.5；M0 的网页（`work/m0-spike/project/apps/web`）；[M5 计划](M5-PLAN.md) 和 [M5 报告](M5-REPORT.md)。
 > **写这份计划时没有改代码、没有安装包，也没有启动 agent。** M6（Git 层）在另一个会话里同时计划，这份计划不改 `v0.1-plan.md`。
@@ -230,7 +230,9 @@ ui-design 要求、M5 的 `UserCommand` 里没有的：
 | GitHub Actions 不启动 | 本机照常跑 Node 26 和 24；报告写明 CI 没跑 |
 | 长对话和大量改动的性能没有测过（ui-design 第 8 节） | 第 5 节第 12 条测量；v0.1 不预先加虚拟列表 |
 
-## 8. 你的决定
+## 8. 你的决定（2026-12-06）
+
+> 你的原话：「Approve all」。1 批准，包括第 5 节的通过条件和「M6 前 / 等 M6」的划分；2–9 都选 **A**。第 2、3 项的包按这个决定安装，照常先检查；**Playwright 的浏览器下载仍要单独问你**；第 5.1 节的手动检查由你做。`packages/contracts` 和 `apps/server` 等 M6 的契约改动进了 `main` 再动（第 4 节第 7、10 步）。下面保留原来的内容。
 
 1. **批准这份计划**，包括第 5 节的通过条件和「M6 前 / 等 M6」的划分。
 
