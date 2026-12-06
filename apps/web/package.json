@@ -4,18 +4,16 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node scripts/checkDist.ts",
     "preview": "vite preview",
     "test": "vitest run",
     "e2e": "playwright test"
   },
   "dependencies": {
     "@c3code/contracts": "workspace:*",
-    "@effect/atom-react": "catalog:",
     "effect": "catalog:",
     "react": "catalog:",
-    "react-dom": "catalog:",
-    "scheduler": "catalog:"
+    "react-dom": "catalog:"
   },
   "devDependencies": {
     "@axe-core/playwright": "catalog:",

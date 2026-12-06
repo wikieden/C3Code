@@ -4,7 +4,16 @@
  * (ui-design section 2).
  */
 import type { UserCommand } from "@c3code/contracts"
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import { newRequestId, type CommandOutcome } from "../data/backend.ts"
 import type { GitAction } from "../data/gitShapes.ts"
 import type { ProviderEntry } from "../data/notices.ts"
@@ -25,7 +34,9 @@ export interface AppApi {
   readonly team: TeamState | null
   readonly providers: ReadonlyArray<ProviderEntry>
   /** Sends one user command for the open team. Announces a refusal. */
-  readonly act: (command: UserCommand | { readonly _tag: "RecheckAgent"; readonly agentId: string }) => Promise<CommandOutcome>
+  readonly act: (
+    command: UserCommand | { readonly _tag: "RecheckAgent"; readonly agentId: string },
+  ) => Promise<CommandOutcome>
   readonly create: (teamId: string, command: UserCommand) => Promise<CommandOutcome>
   readonly git: (action: GitAction) => Promise<CommandOutcome>
   readonly openPanel: (view: PanelView, opener?: HTMLElement | null) => void
@@ -49,7 +60,9 @@ const teamFromHash = () => new URLSearchParams(location.hash.slice(1)).get("team
 export function App({ store, scenes }: { readonly store: Store; readonly scenes: ReadonlyArray<string> | null }) {
   const state = useSyncExternalStore(store.subscribe, store.getState)
   const announce = useAnnounce()
-  const [teamId, setTeamId] = useState<string | null>(() => teamFromHash() ?? (scenes === null ? null : initialMockTeam()))
+  const [teamId, setTeamId] = useState<string | null>(
+    () => teamFromHash() ?? (import.meta.env.DEV && scenes !== null ? initialMockTeam() : null),
+  )
   const [panel, setPanel] = useState<PanelView | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set())
@@ -71,11 +84,12 @@ export function App({ store, scenes }: { readonly store: Store; readonly scenes:
   }, [])
 
   const closePanel = useCallback(() => {
-    setPanel(null)
-    // Focus goes back to where the panel was opened from (ui-design section 5).
+    // Focus goes back to where the panel was opened from (ui-design section 5), before the
+    // panel goes, so it is never left on nothing.
     const back = opener.current
     opener.current = null
-    requestAnimationFrame(() => back?.isConnected === true && back.focus())
+    if (back?.isConnected === true) back.focus()
+    setPanel(null)
   }, [])
 
   const api = useMemo<AppApi>(
@@ -157,7 +171,7 @@ export function App({ store, scenes }: { readonly store: Store; readonly scenes:
                 {T.panel.messages}
               </button>
             )}
-            {scenes !== null && <ScenePicker scenes={scenes} />}
+            {import.meta.env.DEV && scenes !== null && <ScenePicker scenes={scenes} />}
           </div>
           <ConnectionNote connection={state.connection} />
           <div className="scroll" id="scroll">
@@ -230,6 +244,6 @@ function ScenePicker({ scenes }: { readonly scenes: ReadonlyArray<string> }) {
 
 const initialMockTeam = (): string | null => {
   const scene = new URLSearchParams(location.search).get("scene")
-  const hook = (window as { __c3mock?: { team: string } }).__c3mock
+  const hook = (window as { c3mock?: { team: string } }).c3mock
   return scene === null || scene === "empty" || hook === undefined ? null : hook.team
 }

@@ -20,6 +20,11 @@ import { Notices } from "./Notices.tsx"
 
 const MAX_HEIGHT = 180
 
+const grow = (t: HTMLTextAreaElement) => {
+  t.style.height = "auto"
+  t.style.height = `${Math.min(t.scrollHeight, MAX_HEIGHT)}px`
+}
+
 export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
   const { team, providers, act, create } = useApp()
   const announce = useAnnounce()
@@ -39,12 +44,9 @@ export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
   const working =
     team !== null &&
     active &&
-    Object.values(team.team.agents).some((a) => a.turn !== null || a.process === "requested" || a.process === "starting")
-
-  const grow = (t: HTMLTextAreaElement) => {
-    t.style.height = "auto"
-    t.style.height = `${Math.min(t.scrollHeight, MAX_HEIGHT)}px`
-  }
+    Object.values(team.team.agents).some(
+      (a) => a.turn !== null || a.process === "requested" || a.process === "starting",
+    )
 
   const send = async (now: boolean) => {
     const value = text.trim()
@@ -164,7 +166,9 @@ export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
           {hint}
         </p>
       )}
-      {team === null && <Notices lines={leadNotices(providers.find((p) => p.provider === chosenLead))} id={`${id}-n`} />}
+      {team === null && (
+        <Notices lines={leadNotices(providers.find((p) => p.provider === chosenLead))} id={`${id}-n`} />
+      )}
       <ConfirmStop
         open={confirming}
         onCancel={() => setConfirming(false)}
@@ -190,11 +194,19 @@ function Queue() {
         return (
           <div className="qmsg" key={m.id} data-delivery={m.delivery}>
             <span className="small">
-              {m.delivery === "queued" || m.delivery === "sending" ? T.queue.queued : m.delivery === "unknown" ? T.queue.unknown : T.queue.unsent}
+              {m.delivery === "queued" || m.delivery === "sending"
+                ? T.queue.queued
+                : m.delivery === "unknown"
+                  ? T.queue.unknown
+                  : T.queue.unsent}
             </span>
             <span className="grow clip">{typeof text === "string" ? text : ""}</span>
             {(m.delivery === "unsent" || m.delivery === "unknown") && (
-              <button className="btn sm" disabled={!canResend} onClick={() => void act({ _tag: "ResendMessage", messageId: m.id })}>
+              <button
+                className="btn sm"
+                disabled={!canResend}
+                onClick={() => void act({ _tag: "ResendMessage", messageId: m.id })}
+              >
                 {T.queue.resend}
               </button>
             )}

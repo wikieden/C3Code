@@ -176,9 +176,6 @@ catalogs:
     '@axe-core/playwright':
       specifier: 4.14.1
       version: 4.14.1
-    '@effect/atom-react':
-      specifier: 4.1.7
-      version: 4.1.7
     '@effect/platform-node':
       specifier: 4.1.7
       version: 4.1.7
@@ -221,9 +218,6 @@ catalogs:
     redis:
       specifier: 6.2.1
       version: 6.2.1
-    scheduler:
-      specifier: 0.28.0
-      version: 0.28.0
     tsdown:
       specifier: 0.23.7
       version: 0.23.7
@@ -324,9 +318,6 @@ importers:
       '@c3code/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@effect/atom-react':
-        specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)(react@19.3.0)(scheduler@0.28.0)
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -336,9 +327,6 @@ importers:
       react-dom:
         specifier: 'catalog:'
         version: 19.3.0(react@19.3.0)
-      scheduler:
-        specifier: 'catalog:'
-        version: 0.28.0
     devDependencies:
       '@axe-core/playwright':
         specifier: 'catalog:'
@@ -424,13 +412,6 @@ packages:
   '@babel/runtime@7.29.16':
     resolution: {integrity: sha512-LKBjGopxrQE0aFucNL69OyyyF143MOWUULEOftU3oCgyD35Sy84UUpVnt/sNvTb7ZmCyALSt7om+fojlW35zYQ==}
     engines: {node: '>=6.9.0'}
-
-  '@effect/atom-react@4.1.7':
-    resolution: {integrity: sha512-DDyKohcd4NsdHygwNW2BPzqoR4axSocMOhwQN2rEHfMYKo6EqpRcAsoFRs+rkyHp7YasFcYI8KyasW2sQhvQDQ==}
-    peerDependencies:
-      effect: ^4.1.7
-      react: '>=19.0.0 <20.0.0'
-      scheduler: '>=0.25.0 <0.29.0'
 
   '@effect/platform-node-shared@4.1.7':
     resolution: {integrity: sha512-EDnlB5zL6EW0ahVAeQAUtpuMHc/0yruMLKBsX3nC4Zn3PuG4McWv2A6Rvdk2OUSFM/OFTCclt3sKWNCvk3pEUw==}
@@ -2222,12 +2203,6 @@ snapshots:
       playwright-core: 1.65.2
 
   '@babel/runtime@7.29.16': {}
-
-  '@effect/atom-react@4.1.7(effect@4.1.7)(react@19.3.0)(scheduler@0.28.0)':
-    dependencies:
-      effect: 4.1.7
-      react: 19.3.0
-      scheduler: 0.28.0
 
   '@effect/platform-node-shared@4.1.7(effect@4.1.7)':
     dependencies:

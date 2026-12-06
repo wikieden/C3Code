@@ -2,19 +2,29 @@ import { describe, expect, it } from "vitest"
 import type { Capabilities } from "@c3code/contracts"
 import { PROVIDERS } from "../fixtures/providers.ts"
 import { TEAM, buildScene } from "../fixtures/scenes.ts"
-import { agentStatus, canSendNow, choices, leadNotices, pendingItems, planNotices, streamItems, stripRows } from "../src/model/team.ts"
+import {
+  agentStatus,
+  canSendNow,
+  choices,
+  leadNotices,
+  pendingItems,
+  planNotices,
+  streamItems,
+  stripRows,
+} from "../src/model/team.ts"
 
 const at = (scene: Parameters<typeof buildScene>[0]) => {
   const world = buildScene(scene)
   return { team: world.snapshot(TEAM).team, entries: world.entries(TEAM), git: world.git(TEAM) }
 }
 
+const row = (scene: Parameters<typeof at>[0], id: string) => {
+  const s = at(scene)
+  return agentStatus(s.team, s.team.agents[id]!, s.git)
+}
+
 describe("agent states (ui-design 4.2)", () => {
   it("maps each scene to the states it should show", () => {
-    const row = (scene: Parameters<typeof at>[0], id: string) => {
-      const s = at(scene)
-      return agentStatus(s.team, s.team.agents[id]!, s.git)
-    }
     expect(row("working", "w-backend")).toBe("working")
     expect(row("needs", "w-backend")).toBe("needs-you")
     expect(row("waiting-lead", "w-tests")).toBe("waiting-lead")
@@ -99,7 +109,11 @@ describe("the conversation", () => {
     const world = buildScene("needs")
     const team = world.snapshot(TEAM).team
     const approval = team.approvals[0]!
-    world.user({ teamId: TEAM, requestId: "r1", command: { _tag: "DecideApproval", approvalId: approval.id, approve: false, note: "先别跑" } })
+    world.user({
+      teamId: TEAM,
+      requestId: "r1",
+      command: { _tag: "DecideApproval", approvalId: approval.id, approve: false, note: "先别跑" },
+    })
     const items = streamItems(world.snapshot(TEAM).team, world.entries(TEAM))
     const decisions = items.filter((i) => i.kind === "decision")
     expect(decisions.map((d) => d.kind === "decision" && d.text)).toEqual(["plan:1:true", "approval:false:w-backend"])

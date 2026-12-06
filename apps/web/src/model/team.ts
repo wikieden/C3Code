@@ -130,7 +130,8 @@ export const pendingItems = (
   for (const [taskId, scope] of Object.entries(team.scopes)) {
     if (scope.outside.length > 0) rest.push({ kind: "outside", id: `outside:${taskId}`, taskId, files: scope.outside })
   }
-  if (git?.conflict != null) rest.push({ kind: "conflict", id: `conflict:${git.conflict.path}`, path: git.conflict.path })
+  if (git?.conflict != null)
+    rest.push({ kind: "conflict", id: `conflict:${git.conflict.path}`, path: git.conflict.path })
   const order = arrival(entries)
   return [...first, ...rest.toSorted((a, b) => order(a.id) - order(b.id))].filter((i) => !dismissed.has(i.id))
 }
@@ -160,7 +161,9 @@ const noticesOf = (entry: ProviderEntry): ReadonlyArray<NoticeLine> => {
  * plan uses as a worker or reviewer, once, in plan order.
  */
 export const planNotices = (plan: Plan, providers: ReadonlyArray<ProviderEntry>): ReadonlyArray<NoticeLine> => {
-  const used = [...new Set<Provider>([...plan.tasks.map((t) => t.provider), ...(plan.reviewer === null ? [] : [plan.reviewer])])]
+  const used = [
+    ...new Set<Provider>([...plan.tasks.map((t) => t.provider), ...(plan.reviewer === null ? [] : [plan.reviewer])]),
+  ]
   return used.flatMap((p) => {
     const entry = providers.find((e) => e.provider === p)
     return entry === undefined ? [] : noticesOf(entry)
@@ -176,7 +179,11 @@ export const choices = (providers: ReadonlyArray<ProviderEntry>, role: "lead" | 
   providers.map((entry) => ({
     entry,
     allowed: entry.available && entry.capabilities.roles.includes(role),
-    why: !entry.available ? ("unavailable" as const) : entry.capabilities.roles.includes(role) ? null : ("role" as const),
+    why: !entry.available
+      ? ("unavailable" as const)
+      : entry.capabilities.roles.includes(role)
+        ? null
+        : ("role" as const),
   }))
 
 // ---- the conversation ------------------------------------------------------------------
@@ -184,9 +191,28 @@ export const choices = (providers: ReadonlyArray<ProviderEntry>, role: "lead" | 
 export type StreamItem =
   | { readonly kind: "goal"; readonly seq: number; readonly text: string }
   | { readonly kind: "user"; readonly seq: number; readonly text: string; readonly delivery: string }
-  | { readonly kind: "plan"; readonly seq: number; readonly version: number; readonly plan: Plan; readonly state: "pending" | "approved" | "rejected" | "old" }
-  | { readonly kind: "decision"; readonly seq: number; readonly at: string | null; readonly text: string; readonly note: string | null; readonly detail: string | null }
-  | { readonly kind: "result"; readonly seq: number; readonly taskId: string; readonly agentId: string | null; readonly summary: string }
+  | {
+      readonly kind: "plan"
+      readonly seq: number
+      readonly version: number
+      readonly plan: Plan
+      readonly state: "pending" | "approved" | "rejected" | "old"
+    }
+  | {
+      readonly kind: "decision"
+      readonly seq: number
+      readonly at: string | null
+      readonly text: string
+      readonly note: string | null
+      readonly detail: string | null
+    }
+  | {
+      readonly kind: "result"
+      readonly seq: number
+      readonly taskId: string
+      readonly agentId: string | null
+      readonly summary: string
+    }
   | { readonly kind: "review"; readonly seq: number; readonly verdict: string; readonly summary: string }
   | { readonly kind: "fault"; readonly seq: number; readonly agentId: string; readonly reason: string }
   | { readonly kind: "team"; readonly seq: number; readonly status: "stopping" | "stopped" | "interrupted" | "active" }
@@ -209,7 +235,8 @@ export const streamItems = (team: Team, entries: ReadonlyArray<Entry>): Readonly
         if (event.kind === "user" && event.to === "lead") {
           const text = (event.body as { text?: unknown } | null)?.text
           const now = team.messages.find((m) => m.id === event.messageId)
-          if (typeof text === "string") items.push({ kind: "user", seq, text, delivery: now?.delivery ?? event.delivery })
+          if (typeof text === "string")
+            items.push({ kind: "user", seq, text, delivery: now?.delivery ?? event.delivery })
         }
         break
       case "PlanProposed": {
@@ -272,13 +299,22 @@ export const streamItems = (team: Team, entries: ReadonlyArray<Entry>): Readonly
         items.push({ kind: "team", seq, status: event.status })
         break
       case "AgentContinued":
-        items.push({ kind: "decision", seq, at: at ?? null, text: `continue:${event.agentId}`, note: null, detail: null })
+        items.push({
+          kind: "decision",
+          seq,
+          at: at ?? null,
+          text: `continue:${event.agentId}`,
+          note: null,
+          detail: null,
+        })
         break
     }
   }
   // A plan the user asked to change shows as such.
   return items.map((item) =>
-    item.kind === "plan" && item.state === "old" && items.some((d) => d.kind === "decision" && d.text === `plan:${item.version}:false`)
+    item.kind === "plan" &&
+    item.state === "old" &&
+    items.some((d) => d.kind === "decision" && d.text === `plan:${item.version}:false`)
       ? { ...item, state: "rejected" as const }
       : item,
   )
@@ -304,7 +340,8 @@ export const agentTitle = (team: Team, agent: Agent): string => {
 }
 
 /** "title（provider）", as the interface names an agent everywhere. */
-export const agentName = (team: Team, agent: Agent): string => `${agentTitle(team, agent)}（${PROVIDER_NAME[agent.provider]}）`
+export const agentName = (team: Team, agent: Agent): string =>
+  `${agentTitle(team, agent)}（${PROVIDER_NAME[agent.provider]}）`
 
 export const taskTitle = (team: Team, taskId: string): string =>
   (team.approved ?? team.pending)?.plan.tasks.find((t) => t.taskId === taskId)?.goal ?? taskId

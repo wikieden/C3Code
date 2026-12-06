@@ -4,6 +4,8 @@ import { EventEntry, StrictParse, TeamSnapshot } from "@c3code/contracts"
 import { SCENE_NAMES, TEAM, buildScene } from "../fixtures/scenes.ts"
 
 /** Every scene must be a state M5 could be in, with data its contracts accept (M7 plan 2.1). */
+const team = (name: (typeof SCENE_NAMES)[number]) => buildScene(name).snapshot(TEAM).team
+
 describe("simulated scenes", () => {
   for (const name of SCENE_NAMES) {
     it(`${name}: builds through M5's rules and decodes strictly`, () => {
@@ -16,8 +18,6 @@ describe("simulated scenes", () => {
       }
     })
   }
-
-  const team = (name: (typeof SCENE_NAMES)[number]) => buildScene(name).snapshot(TEAM).team
 
   it("plan: a plan waits for the user and no worker exists yet", () => {
     const t = team("plan")

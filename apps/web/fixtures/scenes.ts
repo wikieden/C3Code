@@ -209,7 +209,8 @@ export const SCENES = {
       const { team } = w.snapshot(TEAM)
       for (const id of ["lead", "w-tests"]) {
         const launchId = team.agents[id]?.launchId
-        if (launchId != null) w.system(TEAM, { _tag: "RecordEnd", agentId: id, launchId, confirmed: true, detail: NO_PROCESSES })
+        if (launchId != null)
+          w.system(TEAM, { _tag: "RecordEnd", agentId: id, launchId, confirmed: true, detail: NO_PROCESSES })
       }
     },
   },
@@ -251,7 +252,13 @@ export const SCENES = {
       w.runUntilIdle()
       const launchId = w.snapshot(TEAM).team.agents["w-backend"]?.launchId
       if (launchId == null) throw new Error("w-backend has no launch")
-      w.system(TEAM, { _tag: "RecordUnapproved", agentId: "w-backend", launchId, tool: "read", detail: "src/auth/login.ts" })
+      w.system(TEAM, {
+        _tag: "RecordUnapproved",
+        agentId: "w-backend",
+        launchId,
+        tool: "read",
+        detail: "src/auth/login.ts",
+      })
     },
   },
 } satisfies Record<string, Scene>

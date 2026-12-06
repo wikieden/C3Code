@@ -3,7 +3,15 @@ import { useApp } from "../app/App.tsx"
 import { pendingItems } from "../model/team.ts"
 import { PROVIDER_NAME, T } from "../text/zh.ts"
 
-export function Sidebar({ open, current, onClose }: { readonly open: boolean; readonly current: string | null; readonly onClose: () => void }) {
+export function Sidebar({
+  open,
+  current,
+  onClose,
+}: {
+  readonly open: boolean
+  readonly current: string | null
+  readonly onClose: () => void
+}) {
   const { state, openTeam, team } = useApp()
   const rows = [...state.teams.values()]
     .filter((t) => t.team.exists)

@@ -38,7 +38,10 @@ export function Tray({ items }: { readonly items: ReadonlyArray<PendingItem> }) 
   const { team, focusComposer } = useApp()
   const announce = useAnnounce()
   const seen = useRef<{ teamId: string | null; ids: Set<string> } | null>(null)
-  const handled = useRef(false)
+  // The id of the item the user just handled; cleared once it has left the list. The answer
+  // and the snapshot without the item can arrive in either order, so both re-run the check.
+  const handled = useRef<string | null>(null)
+  const [tick, setTick] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
   const teamId = team?.id ?? null
   const first = items[0]
@@ -58,15 +61,17 @@ export function Tray({ items }: { readonly items: ReadonlyArray<PendingItem> }) 
 
   // After the user handled an item: the next one's heading, or back to the message box.
   useEffect(() => {
-    if (!handled.current) return
-    handled.current = false
+    if (handled.current === null || first?.id === handled.current) return
+    handled.current = null
     if (first !== undefined) heading.current?.focus()
     else focusComposer()
-  }, [first?.id, first, focusComposer])
+  }, [tick, first?.id, focusComposer])
 
   if (team === null || first === undefined) return null
+  const handledId = first.id
   const done = () => {
-    handled.current = true
+    handled.current = handledId
+    setTick((t) => t + 1)
     announce(T.live.handled(items.length - 1))
   }
   return (
@@ -88,7 +93,15 @@ export function Tray({ items }: { readonly items: ReadonlyArray<PendingItem> }) 
   )
 }
 
-function Body({ item, team, onDone }: { readonly item: PendingItem; readonly team: Team; readonly onDone: () => void }) {
+function Body({
+  item,
+  team,
+  onDone,
+}: {
+  readonly item: PendingItem
+  readonly team: Team
+  readonly onDone: () => void
+}) {
   const { act, git, openPanel, dismiss } = useApp()
   const [busy, setBusy] = useState(false)
   const run = async (f: () => Promise<{ ok: boolean }>) => {
@@ -110,7 +123,11 @@ function Body({ item, team, onDone }: { readonly item: PendingItem; readonly tea
             {item.agent.detail !== "" && <p className="small">{item.agent.detail}</p>}
           </div>
           <footer>
-            <button className="btn primary" disabled={busy} onClick={() => void run(() => act({ _tag: "RecheckAgent", agentId: item.agent.id }))}>
+            <button
+              className="btn primary"
+              disabled={busy}
+              onClick={() => void run(() => act({ _tag: "RecheckAgent", agentId: item.agent.id }))}
+            >
               {T.tray.recheck}
             </button>
           </footer>
@@ -124,7 +141,11 @@ function Body({ item, team, onDone }: { readonly item: PendingItem; readonly tea
             {blocked(team) && <p className="warnText">{T.tray.resumeBlocked}</p>}
           </div>
           <footer>
-            <button className="btn primary" disabled={busy || blocked(team)} onClick={() => void run(() => act({ _tag: "ResumeTeam" }))}>
+            <button
+              className="btn primary"
+              disabled={busy || blocked(team)}
+              onClick={() => void run(() => act({ _tag: "ResumeTeam" }))}
+            >
               {T.tray.resume}
             </button>
           </footer>
@@ -137,7 +158,11 @@ function Body({ item, team, onDone }: { readonly item: PendingItem; readonly tea
             <p>{T.tray.failedBody}</p>
           </div>
           <footer>
-            <button className="btn primary" disabled={busy} onClick={() => void run(() => act({ _tag: "ContinueAgent", agentId: item.agent.id }))}>
+            <button
+              className="btn primary"
+              disabled={busy}
+              onClick={() => void run(() => act({ _tag: "ContinueAgent", agentId: item.agent.id }))}
+            >
               {T.tray.continueAgent}
             </button>
           </footer>
@@ -211,7 +236,11 @@ function Body({ item, team, onDone }: { readonly item: PendingItem; readonly tea
             <button className="btn" onClick={(e) => openPanel({ kind: "conflict" }, e.currentTarget)}>
               {T.tray.viewConflict}
             </button>
-            <button className="btn primary" disabled={busy} onClick={() => void run(() => git({ _tag: "ConfirmConflictProposal" }))}>
+            <button
+              className="btn primary"
+              disabled={busy}
+              onClick={() => void run(() => git({ _tag: "ConfirmConflictProposal" }))}
+            >
               {T.tray.confirmProposal}
             </button>
           </footer>
@@ -220,7 +249,15 @@ function Body({ item, team, onDone }: { readonly item: PendingItem; readonly tea
   }
 }
 
-function Approval({ item, team, onDone }: { readonly item: Extract<PendingItem, { kind: "approval" }>; readonly team: Team; readonly onDone: () => void }) {
+function Approval({
+  item,
+  team,
+  onDone,
+}: {
+  readonly item: Extract<PendingItem, { kind: "approval" }>
+  readonly team: Team
+  readonly onDone: () => void
+}) {
   const { act } = useApp()
   const [denying, setDenying] = useState(false)
   const [note, setNote] = useState("")
@@ -338,7 +375,15 @@ function Approval({ item, team, onDone }: { readonly item: Extract<PendingItem, 
   )
 }
 
-function Question({ item, team, onDone }: { readonly item: Extract<PendingItem, { kind: "question" }>; readonly team: Team; readonly onDone: () => void }) {
+function Question({
+  item,
+  team,
+  onDone,
+}: {
+  readonly item: Extract<PendingItem, { kind: "question" }>
+  readonly team: Team
+  readonly onDone: () => void
+}) {
   const { act } = useApp()
   const [answer, setAnswer] = useState("")
   const [error, setError] = useState(false)

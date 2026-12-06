@@ -57,7 +57,8 @@ const bodyText = (body: unknown): string => {
   if (typeof body === "string") return body
   if (body !== null && typeof body === "object") {
     const record = body as Record<string, unknown>
-    for (const key of ["text", "summary", "goal", "note"]) if (typeof record[key] === "string") return record[key] as string
+    for (const key of ["text", "summary", "goal", "note"])
+      if (typeof record[key] === "string") return record[key] as string
   }
   return JSON.stringify(body)
 }
@@ -76,7 +77,8 @@ function Messages({ team, only }: { readonly team: Team; readonly only?: string 
           <li key={m.id} className={`msg${m.kind === "question" ? " ask" : ""}`}>
             <b>
               {T.panel.to(name(m.to))} · {m.kind}
-              {m.delivery !== "delivered" && ` · ${m.delivery === "queued" ? T.queue.queued : m.delivery === "unknown" ? T.queue.unknown : m.delivery === "sending" ? T.queue.queued : T.queue.unsent}`}
+              {m.delivery !== "delivered" &&
+                ` · ${m.delivery === "queued" ? T.queue.queued : m.delivery === "unknown" ? T.queue.unknown : m.delivery === "sending" ? T.queue.queued : T.queue.unsent}`}
             </b>
             {/* Agent and user text is shown as text, never as markup. */}
             <span className="pre">{bodyText(m.body)}</span>
@@ -96,10 +98,20 @@ function AgentView({ team, agent }: { readonly team: Team; readonly agent: Agent
   const refs = useRef<Record<string, HTMLButtonElement | null>>({})
   const status = agentStatus(team, agent, state?.git ?? null)
   const task = team.approved?.plan.tasks.find((t) => t.taskId === agent.taskId)
-  const changes = state?.git === null || state?.git === undefined ? null : state.git.changes.filter((c) => c.taskId === agent.taskId)
+  const changes =
+    state?.git === null || state?.git === undefined ? null : state.git.changes.filter((c) => c.taskId === agent.taskId)
   const onKey = (e: KeyboardEvent) => {
     const at = TABS.indexOf(tab)
-    const next = e.key === "ArrowRight" ? (at + 1) % TABS.length : e.key === "ArrowLeft" ? (at + TABS.length - 1) % TABS.length : e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : -1
+    const next =
+      e.key === "ArrowRight"
+        ? (at + 1) % TABS.length
+        : e.key === "ArrowLeft"
+          ? (at + TABS.length - 1) % TABS.length
+          : e.key === "Home"
+            ? 0
+            : e.key === "End"
+              ? TABS.length - 1
+              : -1
     if (next < 0) return
     e.preventDefault()
     setTab(TABS[next]!)
@@ -148,7 +160,12 @@ function AgentView({ team, agent }: { readonly team: Team; readonly agent: Agent
             </dl>
           ))}
         {tab === "messages" && <Messages team={team} only={agent.id} />}
-        {tab === "changes" && (changes === null ? <p className="small">{T.panel.gitLater}</p> : <Changes changes={changes} team={team} bare />)}
+        {tab === "changes" &&
+          (changes === null ? (
+            <p className="small">{T.panel.gitLater}</p>
+          ) : (
+            <Changes changes={changes} team={team} bare />
+          ))}
         {tab === "process" && (
           <>
             <dl className="facts">
@@ -190,7 +207,15 @@ function AgentView({ team, agent }: { readonly team: Team; readonly agent: Agent
   )
 }
 
-function Changes({ changes, team, bare = false }: { readonly changes: ReadonlyArray<FileChange> | null; readonly team: Team; readonly bare?: boolean }) {
+function Changes({
+  changes,
+  team,
+  bare = false,
+}: {
+  readonly changes: ReadonlyArray<FileChange> | null
+  readonly team: Team
+  readonly bare?: boolean
+}) {
   const content =
     changes === null ? (
       <p className="small">{T.panel.gitLater}</p>
@@ -206,7 +231,9 @@ function Changes({ changes, team, bare = false }: { readonly changes: ReadonlyAr
             </summary>
             {c.lines.map((l, i) => (
               <div key={i} className={l.kind === "add" ? "a" : l.kind === "del" ? "d" : ""}>
-                <span aria-label={l.kind === "add" ? "新增" : l.kind === "del" ? "删除" : undefined}>{l.kind === "add" ? "+ " : l.kind === "del" ? "- " : "  "}</span>
+                <span aria-label={l.kind === "add" ? "新增" : l.kind === "del" ? "删除" : undefined}>
+                  {l.kind === "add" ? "+ " : l.kind === "del" ? "- " : "  "}
+                </span>
                 {l.text}
               </div>
             ))}

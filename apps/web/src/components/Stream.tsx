@@ -4,7 +4,7 @@
  * words never call a result verified (M7 plan 2.6).
  */
 import type { Plan, Team } from "@c3code/contracts"
-import { useId, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { useApp } from "../app/App.tsx"
 import { agentName, blocked, planNotices, streamItems, taskTitle, type StreamItem } from "../model/team.ts"
 import { NO_PROCESS_NOTE, PROVIDER_NAME, T } from "../text/zh.ts"
@@ -24,9 +24,18 @@ export function Stream() {
   )
 }
 
-const lastTeamSeq = (_team: Team, items: ReadonlyArray<StreamItem>) => items.findLast((i) => i.kind === "team")?.seq ?? -1
+const lastTeamSeq = (_team: Team, items: ReadonlyArray<StreamItem>) =>
+  items.findLast((i) => i.kind === "team")?.seq ?? -1
 
-function Item({ item, team, items }: { readonly item: StreamItem; readonly team: Team; readonly items: ReadonlyArray<StreamItem> }) {
+function Item({
+  item,
+  team,
+  items,
+}: {
+  readonly item: StreamItem
+  readonly team: Team
+  readonly items: ReadonlyArray<StreamItem>
+}) {
   switch (item.kind) {
     case "goal":
       return (
@@ -40,7 +49,11 @@ function Item({ item, team, items }: { readonly item: StreamItem; readonly team:
           {item.text}
           {item.delivery !== "delivered" && (
             <span className="small block">
-              {item.delivery === "queued" ? T.queue.queued : item.delivery === "unknown" ? T.queue.unknown : T.queue.unsent}
+              {item.delivery === "queued"
+                ? T.queue.queued
+                : item.delivery === "unknown"
+                  ? T.queue.unknown
+                  : T.queue.unsent}
             </span>
           )}
         </div>
@@ -84,7 +97,9 @@ function Item({ item, team, items }: { readonly item: StreamItem; readonly team:
         <section className="lead">
           <h2 className="by">{T.stream.review}</h2>
           <blockquote className="quote" data-source="agent">
-            <span className="by">{T.stream.quote(reviewer === undefined ? "审阅 agent" : agentName(team, reviewer))}</span>
+            <span className="by">
+              {T.stream.quote(reviewer === undefined ? "审阅 agent" : agentName(team, reviewer))}
+            </span>
             <p>{item.summary}</p>
           </blockquote>
           <p className="small">{T.stream.reviewNote}</p>
@@ -96,7 +111,11 @@ function Item({ item, team, items }: { readonly item: StreamItem; readonly team:
       return (
         <p className="record bad" role="note">
           <span aria-hidden="true">■</span>
-          {T.tray.faultTitle}：{T.tray.faultBody(agent === undefined ? item.agentId : agentName(team, agent), T.fault[item.reason as keyof typeof T.fault] ?? item.reason)}
+          {T.tray.faultTitle}：
+          {T.tray.faultBody(
+            agent === undefined ? item.agentId : agentName(team, agent),
+            T.fault[item.reason as keyof typeof T.fault] ?? item.reason,
+          )}
         </p>
       )
     }
@@ -136,13 +155,28 @@ function Decision({ item, team }: { readonly item: Extract<StreamItem, { kind: "
   )
 }
 
-function TeamLine({ status, team, latest }: { readonly status: "stopping" | "stopped" | "interrupted" | "active"; readonly team: Team; readonly latest: boolean }) {
+function TeamLine({
+  status,
+  team,
+  latest,
+}: {
+  readonly status: "stopping" | "stopped" | "interrupted" | "active"
+  readonly team: Team
+  readonly latest: boolean
+}) {
   const { act } = useApp()
+  const line = useRef<HTMLElement>(null)
+  // Stopping removes the button that asked for it. If focus fell to nothing, the newest
+  // team line takes it, so a keyboard or screen-reader user lands next to what happened.
+  useEffect(() => {
+    if (latest && status !== "active" && (document.activeElement === null || document.activeElement === document.body))
+      line.current?.focus()
+  }, [latest, status])
   if (status === "active") return <p className="record">{T.stream.resumed}</p>
   if (status === "stopping") {
     if (!latest || team.status !== "stopping") return <p className="record">{T.stream.stoppedByYou}</p>
     return (
-      <p className="record" data-team-status="stopping">
+      <p className="record" data-team-status="stopping" ref={line as never} tabIndex={-1}>
         <span aria-hidden="true">◌</span>
         <span>
           {T.stream.stopping}
@@ -153,7 +187,7 @@ function TeamLine({ status, team, latest }: { readonly status: "stopping" | "sto
   }
   // A stop or an interruption says only what the check found (ui-design 4.3.1).
   return (
-    <div className="record" data-team-status={status}>
+    <div className="record" data-team-status={status} ref={line as never} tabIndex={latest ? -1 : undefined}>
       <span aria-hidden="true">{status === "stopped" ? "■" : "‖"}</span>
       <span>
         {status === "stopped" ? T.stream.stopped : T.stream.interrupted}。{NO_PROCESS_NOTE}
@@ -325,7 +359,7 @@ function Finish() {
           id={`${id}-b`}
           className="field"
           value={branch}
-          placeholder="c3code/login-limit"
+          placeholder="c3code/…"
           onChange={(e) => setBranch(e.target.value)}
         />
         {stop && <p className="warnText">{T.stream.stopUnknown}</p>}

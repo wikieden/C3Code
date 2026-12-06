@@ -5,7 +5,15 @@
 import { useEffect, useId, useRef } from "react"
 import { T } from "../text/zh.ts"
 
-export function ConfirmStop({ open, onCancel, onConfirm }: { readonly open: boolean; readonly onCancel: () => void; readonly onConfirm: () => void }) {
+export function ConfirmStop({
+  open,
+  onCancel,
+  onConfirm,
+}: {
+  readonly open: boolean
+  readonly onCancel: () => void
+  readonly onConfirm: () => void
+}) {
   const ref = useRef<HTMLDialogElement>(null)
   const back = useRef<HTMLElement | null>(null)
   const id = useId()

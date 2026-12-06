@@ -18,7 +18,7 @@ export function LiveRegion({ children }: { readonly children: ReactNode }) {
     // The same words twice in a row are still a new announcement.
     flip.current = !flip.current
     setText(flip.current ? next : `${next}​`)
-    ;(window as { __c3announced?: Array<string> }).__c3announced?.push(next)
+    ;(window as { c3announced?: Array<string> }).c3announced?.push(next)
   }, [])
   return (
     <LiveContext.Provider value={announce}>

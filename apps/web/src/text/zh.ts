@@ -105,8 +105,7 @@ export const T = {
     confirmed: (v: number) => `已确认的计划（第 ${v} 版）`,
     rejected: (v: number) => `第 ${v} 版计划：你要求修改`,
     noteRequired: "请写下希望怎么修改。",
-    dirty: (n: number) =>
-      `当前有 ${n} 个未提交的改动。agent 只从最新的 commit 开始工作，看不到它们。`,
+    dirty: (n: number) => `当前有 ${n} 个未提交的改动。agent 只从最新的 commit 开始工作，看不到它们。`,
   },
   notice: {
     "cooperative-gate": (name: string) =>
@@ -114,8 +113,7 @@ export const T = {
     "network-not-sandboxed": (name: string) => `${name} 的沙箱不限制网络。`,
     "every-action-asks": (name: string) => `${name} 运行每条命令、每次写文件前都要你批准。`,
     "content-to-deepseek": (name: string) => `${name} 发出的内容会发到 DeepSeek。`,
-    "own-subagents-not-managed": (name: string) =>
-      `${name} 自带的子 agent 或委派关不掉，C3Code 的数量限制管不到它们。`,
+    "own-subagents-not-managed": (name: string) => `${name} 自带的子 agent 或委派关不掉，C3Code 的数量限制管不到它们。`,
     "no-resume": (name: string) => `${name} 重启后恢复：不可用。继续时开新会话，并带上团队的状态。`,
   } satisfies Record<NoticeId | "no-resume", (name: string) => string>,
   gate: {
@@ -191,7 +189,8 @@ export const T = {
   },
   strip: {
     region: "团队",
-    summary: (n: number, waiting: number) => (waiting > 0 ? `团队 · ${n} 个 agent · ${waiting} 个等你处理` : `团队 · ${n} 个 agent`),
+    summary: (n: number, waiting: number) =>
+      waiting > 0 ? `团队 · ${n} 个 agent · ${waiting} 个等你处理` : `团队 · ${n} 个 agent`,
     expand: "展开团队",
     collapse: "收起团队",
     open: (who: string) => `查看 ${who}`,

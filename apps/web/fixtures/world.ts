@@ -219,7 +219,7 @@ export class MockWorld {
 
   release(teamId: string, agentId: string): void {
     this.holding.delete(`${teamId}/${agentId}`)
-    for (let i = 0; i < this.held.length; ) {
+    for (let i = 0; i < this.held.length;) {
       const job = this.held[i]!
       if (job.teamId === teamId && job.agentId === agentId) {
         this.held.splice(i, 1)
@@ -368,7 +368,9 @@ export class MockWorld {
     const record = this.record(teamId)
     const { script } = record
     const agent = record.team.agents[agentId]
-    if (agent === undefined || agent.process !== "running" || agent.turn === null) return
+    // A stopping team refuses agent commands; the simulated agent simply stays quiet.
+    if (record.team.status !== "active" || agent === undefined || agent.process !== "running" || agent.turn === null)
+      return
     const act = (command: AgentCommand) => this.agent(teamId, agentId, command)
     for (const message of messages) {
       const team = this.record(teamId).team
@@ -429,7 +431,12 @@ export class MockWorld {
     if (agent.process !== "running" || agent.turn === null) return
     const taskId = agent.taskId ?? ""
     if (approval.state === "approved") {
-      this.system(teamId, { _tag: "RecordActionDone", agentId: agent.id, launchId: approval.launchId, key: approval.key })
+      this.system(teamId, {
+        _tag: "RecordActionDone",
+        agentId: agent.id,
+        launchId: approval.launchId,
+        key: approval.key,
+      })
       this.agent(teamId, agent.id, { _tag: "SubmitResult", summary: record.script.results[taskId] ?? "已交付。" })
     } else if (approval.state === "denied") {
       this.system(teamId, { _tag: "RecordDenial", agentId: agent.id, launchId: approval.launchId })

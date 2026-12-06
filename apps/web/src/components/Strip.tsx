@@ -36,7 +36,8 @@ export function Strip({ pendingCount }: { readonly pendingCount: number }) {
     if (statuses === last || team === null) return
     const before = new Map(last.split(",").map((s) => s.split(":") as [string, string]))
     for (const row of rows) {
-      if (before.get(row.agent.id) !== row.status) announce(T.live.status(agentName(team.team, row.agent), STATUS[row.status]))
+      if (before.get(row.agent.id) !== row.status)
+        announce(T.live.status(agentName(team.team, row.agent), STATUS[row.status]))
     }
     setLast(statuses)
   }, [statuses, last, rows, team, announce])
@@ -64,7 +65,6 @@ export function Strip({ pendingCount }: { readonly pendingCount: number }) {
             <li key={row.agent.id}>
               <button
                 className="worker"
-                aria-label={`${agentName(team.team, row.agent)}：${STATUS[row.status]}`}
                 onClick={(e) => openPanel({ kind: "agent", agentId: row.agent.id }, e.currentTarget)}
               >
                 <span className="grow">
