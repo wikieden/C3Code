@@ -14,7 +14,7 @@ import * as RpcSerialization from "effect/rpc/RpcSerialization"
 import * as Socket from "effect/socket/Socket"
 import * as Stream from "effect/Stream"
 import { C3Rpcs } from "@c3code/contracts"
-import type { Backend, CommandOutcome, WatchEnd } from "./backend.ts"
+import type { Backend, CommandOutcome, Session, WatchEnd } from "./backend.ts"
 
 type C3Client = RpcClient.FromGroup<typeof C3Rpcs, RpcClientError>
 
@@ -30,20 +30,32 @@ const reason = (error: unknown): string =>
  * refused WebSocket upgrade, so a plain request to the same path tells: 401 means the
  * session is gone (for example after a server restart).
  */
-const sessionGone = async (): Promise<boolean> => {
+const pageSession = async (): Promise<Session> => {
   try {
     const response = await fetch("/rpc", { credentials: "same-origin", cache: "no-store" })
-    return response.status === 401
+    return response.status === 401 ? "gone" : "ok"
   } catch {
-    return false
+    return "unreachable"
   }
 }
 
-export const makeRpcBackend = (location: { readonly protocol: string; readonly host: string }): Backend => {
+/** Only for tests outside a browser, which has no cookie jar and no page address. */
+export interface RpcOptions {
+  /** A WebSocket that carries the session some other way (a header in Node). */
+  readonly webSocket?: Layer.Layer<Socket.WebSocketConstructor>
+  /** Whether the session is still known; by default a request to the page's own `/rpc`. */
+  readonly session?: () => Promise<Session>
+}
+
+export const makeRpcBackend = (
+  location: { readonly protocol: string; readonly host: string },
+  options: RpcOptions = {},
+): Backend => {
   const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/rpc`
+  const session = options.session ?? pageSession
   const protocol = RpcClient.layerProtocolSocket({ retryTransientErrors: true }).pipe(
     Layer.provide(Socket.layerWebSocket(url)),
-    Layer.provide(Socket.layerWebSocketConstructorGlobal),
+    Layer.provide(options.webSocket ?? Socket.layerWebSocketConstructorGlobal),
     Layer.provide(RpcSerialization.layerJson),
   )
   const runtime = ManagedRuntime.make(Layer.effect(Client)(RpcClient.make(C3Rpcs)).pipe(Layer.provide(protocol)))
@@ -55,6 +67,7 @@ export const makeRpcBackend = (location: { readonly protocol: string; readonly h
 
   return {
     kind: "server",
+    session,
     listTeams: () => run((client) => client.ListTeams({})),
     listProviders: () => run((client) => client.ListProviders({})),
     getTeam: (teamId) => run((client) => client.GetTeam({ teamId })),
@@ -75,7 +88,7 @@ export const makeRpcBackend = (location: { readonly protocol: string; readonly h
       fiber.addObserver((exit) => {
         if (stopped) return
         if (exit._tag === "Success") return onEnd({ _tag: "closed" })
-        void sessionGone().then((gone) => onEnd(gone ? { _tag: "session" } : ({ _tag: "error" } satisfies WatchEnd)))
+        void session().then((s) => onEnd(s === "gone" ? { _tag: "session" } : ({ _tag: "error" } satisfies WatchEnd)))
       })
       return () => {
         stopped = true

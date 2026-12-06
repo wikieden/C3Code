@@ -6,7 +6,10 @@
  *     server's rules are never re-implemented here;
  *   - a dropped connection resubscribes from the last event and fetches the once-loaded data
  *     (providers, the team list) again, keeping everything already shown;
- *   - a session the server no longer knows (401) is not retried: the user must open again.
+ *   - before each retry the session is checked outside the RPC connection (which keeps
+ *     retrying a refused upgrade on its own); a session the server no longer knows (401) is
+ *     not retried: the user must open again;
+ *   - a retry that gets no answer within RESUME_TIMEOUT_MS counts as another drop.
  */
 import type { Team } from "@c3code/contracts"
 import type { Backend, CommandOutcome, Entry, Request } from "./backend.ts"
@@ -30,6 +33,16 @@ export interface State {
 }
 
 const RETRY_MS = 1_500
+const RESUME_TIMEOUT_MS = 10_000
+
+const within = <A>(promise: Promise<A>, ms: number): Promise<A> =>
+  new Promise((done, fail) => {
+    const timer = setTimeout(() => fail(new Error("no answer")), ms)
+    promise.then(
+      (value) => (clearTimeout(timer), done(value)),
+      (error: unknown) => (clearTimeout(timer), fail(error)),
+    )
+  })
 
 export class Store {
   private state: State = { connection: "loading", providers: [], teams: new Map() }
@@ -152,8 +165,14 @@ export class Store {
 
   /** After a drop: the once-loaded data again, then every team from its last event. */
   private async resume(): Promise<void> {
+    const session = await this.backend.session()
+    if (session === "gone") return this.lost({ _tag: "session" })
+    if (session === "unreachable") return this.lost({ _tag: "error" })
     try {
-      const [providers, ids] = await Promise.all([this.backend.listProviders(), this.backend.listTeams()])
+      const [providers, ids] = await within(
+        Promise.all([this.backend.listProviders(), this.backend.listTeams()]),
+        RESUME_TIMEOUT_MS,
+      )
       this.set({ providers })
       const all = new Set([...ids, ...this.state.teams.keys()])
       await Promise.all([...all].map((id) => this.follow(id)))

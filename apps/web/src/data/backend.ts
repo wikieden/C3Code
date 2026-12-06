@@ -22,8 +22,12 @@ export type CommandOutcome =
 /** Why a watch ended. "session" means the server no longer knows this browser (401). */
 export type WatchEnd = { readonly _tag: "closed" } | { readonly _tag: "session" } | { readonly _tag: "error" }
 
+/** Whether the server still knows this browser, asked outside the RPC connection. */
+export type Session = "ok" | "gone" | "unreachable"
+
 export interface Backend {
   readonly kind: "server" | "mock"
+  readonly session: () => Promise<Session>
   readonly listTeams: () => Promise<ReadonlyArray<string>>
   readonly listProviders: () => Promise<ReadonlyArray<ProviderEntry>>
   readonly getTeam: (teamId: string) => Promise<TeamSnapshot>

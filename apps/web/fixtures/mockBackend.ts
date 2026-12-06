@@ -57,6 +57,7 @@ export const makeMockBackend = (options: MockOptions): { backend: Backend; world
 
   const backend: Backend = {
     kind: "mock",
+    session: () => Promise.resolve("ok"),
     listTeams: () => later(() => wire(world.teamIds())),
     listProviders: () => later(() => wire(PROVIDERS)),
     getTeam: (teamId) => later(() => wire(checkSnapshot(world.snapshot(teamId)))),
