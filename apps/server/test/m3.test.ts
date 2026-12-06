@@ -122,7 +122,8 @@ describe.each(["sim-a", "sim-b"] as const)("%s", (provider) => {
     expect(done.scopes.api).toEqual({ changed: ["src/api/new.txt", "src/api/out.txt"], outside: [] })
     // The user's own checkout is untouched; the work is on the worker's branch.
     expect(gitIn(repo, "status", "--porcelain")).toBe("")
-    expect(done.worktrees["w-api"]!.branch).toBe("c3code/team/w-api")
+    // M6 decision 7: a detached worktree; C3Code's commits for the task go to this ref (PORTING.md).
+    expect(done.worktrees["w-api"]!.branch).toBe("refs/c3code/team/tasks/api")
     expect(done.unapproved).toEqual([])
   })
 
@@ -357,7 +358,8 @@ describe("F7: outside the worktree (M3 plan 3.1)", () => {
       removed: ["gone.txt"],
       incomplete: false,
     })
-    expect(changes.repo).toEqual({ repo, changed: ["status"], unknown: false })
+    // M6 plan 3: the files' bytes are compared too (PORTING.md).
+    expect(changes.repo).toEqual({ repo, changed: ["status", "files"], unknown: false })
   })
 })
 

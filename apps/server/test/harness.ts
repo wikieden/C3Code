@@ -49,6 +49,9 @@ export interface ServerOptions {
   /** M3: worker tools, a repository for worktrees, and per-provider environment changes. */
   readonly access?: "none" | "worker-tools"
   readonly repo?: string
+  /** M6: the HOME C3Code's git sees, and a log of its git calls. */
+  readonly gitHome?: string
+  readonly gitLog?: string
   readonly providerEnv?: Readonly<Record<string, Readonly<Record<string, string | null>>>>
   /** M4: more providers, such as an ACP bridge with a fake agent. */
   readonly extraProviders?: Readonly<Record<string, { readonly command: string; readonly args: ReadonlyArray<string> }>>
@@ -110,6 +113,8 @@ export class World {
       readyTimeoutMs: options.readyTimeoutMs,
       access: options.access,
       repo: options.repo,
+      gitHome: options.gitHome,
+      gitLog: options.gitLog,
       providerEnv: options.providerEnv,
       capabilityOverrides: options.capabilityOverrides,
       launchCredentialTtlMs: options.launchCredentialTtlMs,
@@ -233,8 +238,19 @@ export class World {
   /** Creates the team and approves its first plan. */
   async begin(lead: "sim-a" | "sim-b" = "sim-a") {
     await this.user({ _tag: "CreateTeam", goal: "build the thing", lead })
-    const { pending } = await this.untilTeam("the plan", (t) => t.pending !== null)
-    return this.user({ _tag: "DecidePlan", version: pending!.version, approve: true, note: null })
+    // M6: with a repository, C3Code checks it for this plan first; the user acknowledges every warning.
+    const { pending, git } = await this.untilTeam(
+      "the plan",
+      (t) => t.pending !== null && (t.git === null || t.git.inspection?.version === t.pending.version),
+    )
+    const acknowledged = [...new Set((git?.inspection?.warnings ?? []).map((w) => w.kind))]
+    return this.user({
+      _tag: "DecidePlan",
+      version: pending!.version,
+      approve: true,
+      note: null,
+      ...(acknowledged.length > 0 ? { acknowledged } : {}),
+    })
   }
 
   /** Every agent token used in this test. */

@@ -24,12 +24,25 @@ import { makeAnswer, redact } from "../approvals/answer.ts"
 import { own } from "../domain/index.ts"
 import { Recheck } from "../http.ts"
 import { makeCheckScope } from "../outbox/checkScope.ts"
+import { makeGitSteps } from "../outbox/gitSteps.ts"
 import { makeOutbox } from "../outbox/runOutbox.ts"
 import { checkLaunch, observeLaunch, stopLaunch } from "../processes.ts"
 import { hide } from "../store/raw.ts"
 import { makeLaunches } from "./launches.ts"
 import { launchOf, makeRuntime, type SupervisorOptions, type Work } from "./runtime.ts"
 export type { SupervisorOptions } from "./runtime.ts"
+
+/** M6 decision 9: Git steps carried out again after a crash (CheckScope records a delivery). */
+const REDONE_AFTER_CRASH: ReadonlyArray<string> = [
+  "InspectRepo",
+  "CheckScope",
+  "MergeTasks",
+  "PrepareRework",
+  "PrepareConflict",
+  "RecordResolution",
+  "PrepareReview",
+  "CheckReview",
+]
 
 export class Supervisor extends Context.Service<Supervisor, { readonly started: true }>()("c3code/Supervisor") {}
 
@@ -41,7 +54,8 @@ export const layer = (options: SupervisorOptions) =>
       const { start, send, stop } = makeLaunches(rt)
       const answer = makeAnswer(rt)
       const checkScope = makeCheckScope(rt)
-      const runOutbox = makeOutbox(rt, { start, send, stop, answer, checkScope })
+      const git = makeGitSteps(rt, { stop })
+      const runOutbox = makeOutbox(rt, { start, send, stop, answer, checkScope, git })
 
       const onSignal = Effect.fnUntraced(function* (
         item: Extract<Work, { readonly type: "line" }>,
@@ -50,14 +64,18 @@ export const layer = (options: SupervisorOptions) =>
         const { teamId, agentId, launchId } = item
         const launch = { agentId, launchId }
         switch (signal.type) {
-          case "ready":
-            return yield* system(teamId, {
+          case "ready": {
+            const ready = yield* system(teamId, {
               _tag: "RecordReady",
               ...launch,
               sessionId: signal.sessionId,
               tools: signal.tools,
               mcpVersion: connections.seen.get(launchId) ?? null,
             })
+            // M6: what the CLI made in its worktree before any work is not part of the task.
+            if (ready !== undefined) yield* git.startupFiles(teamId, agentId)
+            return ready
+          }
           case "started":
             return yield* system(teamId, {
               _tag: "TurnStarted",
@@ -136,8 +154,21 @@ export const layer = (options: SupervisorOptions) =>
       // First, mark everything the previous server left uncertain. Nothing restarts by itself.
       for (const teamId of yield* Effect.orDie(store.teamIds)) {
         // An intent begun before the restart may or may not have happened: never repeated.
+        // M6 decision 9: a Git step reads the repository again before it writes anything, and
+        // writes only what is missing, so it is carried out again. Saving a branch is not:
+        // it becomes uncertain, and the user saves again.
         for (const entry of yield* Effect.orDie(store.outbox(teamId))) {
-          if (entry.status === "started") yield* Effect.orDie(store.markIntent(entry.id, "started", "uncertain"))
+          if (entry.status !== "started") continue
+          const redo = REDONE_AFTER_CRASH.includes(entry.intent._tag)
+          yield* Effect.orDie(store.markIntent(entry.id, "started", redo ? "pending" : "uncertain"))
+          if (entry.intent._tag === "SaveBranch") {
+            yield* system(teamId, {
+              _tag: "RecordSaveFailed",
+              request: entry.intent.request,
+              reason: "the server stopped while saving; look at your branches, then save again",
+              uncertain: true,
+            })
+          }
         }
         yield* system(teamId, { _tag: "Recover" })
         const team = yield* Effect.orDie(store.load(teamId))

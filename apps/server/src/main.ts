@@ -75,8 +75,14 @@ const supervisor = Supervisor.layer({
   crashAt: config.crashAt,
   access: config.access,
   repo: config.repo,
+  gitHome: config.gitHome,
+  gitLog: config.gitLog,
+  capabilities,
   providerEnv: config.providerEnv,
 })
+
+/** M6: with a repository and worker tools, new teams use the Git layer. */
+const gitMode = config.repo !== undefined && config.access === "worker-tools"
 
 const server = HttpRouter.serve(routes, { disableLogger: true }).pipe(
   Layer.provide(supervisor),
@@ -89,7 +95,7 @@ const server = HttpRouter.serve(routes, { disableLogger: true }).pipe(
     }),
   ),
   Layer.provide(Security.layer({ port: config.port, launchCredential, ttlMs: config.launchCredentialTtlMs })),
-  Layer.provide(TeamStore.layerSqlite(paths.dbPath, { capabilities })),
+  Layer.provide(TeamStore.layerSqlite(paths.dbPath, { capabilities, git: gitMode })),
   Layer.provide(NodeHttpServer.layer(createServer, { host: "127.0.0.1", port: config.port })),
 )
 

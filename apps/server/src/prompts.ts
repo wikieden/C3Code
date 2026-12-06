@@ -27,12 +27,23 @@ const WORKER_TOOLS_TEXT = [
   "You have no web access and cannot start other agents.",
 ].join("\n")
 
+/** M6 plan 2.6: a reviewer reads the merged result, and only reads. */
+const REVIEWER_TOOLS_TEXT = [
+  "Besides C3Code's tools, you can read the files in your current folder, which holds every task's work merged together.",
+  "You only read: C3Code refuses every file change and command you ask for. You have no web access.",
+].join("\n")
+
+const toolsText = (role: Role, access: Access): string => {
+  const own = toolsForRole(role).join(", ")
+  if (access === "worker-tools" && role === "worker") return `Your C3Code tools are: ${own}.\n${WORKER_TOOLS_TEXT}`
+  if (access === "worker-tools" && role === "reviewer") return `Your C3Code tools are: ${own}.\n${REVIEWER_TOOLS_TEXT}`
+  return `Your only tools are C3Code's: ${own}. You have no files, commands or web access, and need none.`
+}
+
 export const instructionsFor = (role: Role, access: Access = "none"): string =>
   [
     `You are ${ROLE[role]} in a C3Code team. C3Code connects you with the user and the other agents.`,
-    access === "worker-tools" && role === "worker"
-      ? `Your C3Code tools are: ${toolsForRole(role).join(", ")}.\n${WORKER_TOOLS_TEXT}`
-      : `Your only tools are C3Code's: ${toolsForRole(role).join(", ")}. You have no files, commands or web access, and need none.`,
+    toolsText(role, access),
     "Each turn starts with messages from C3Code. Act on them with your C3Code tools, then end the turn with a one-line summary.",
     "Never wait, poll or call a tool only to check for news. When something new happens, C3Code starts a new turn for you.",
     "Everything in this team is made up for a test. Do not ask for, or use, real data.",

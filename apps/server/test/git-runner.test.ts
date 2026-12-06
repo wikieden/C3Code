@@ -4,7 +4,7 @@
  * uses, and not one hook, filter, driver or fsmonitor runs. The full flow repeats this
  * check end to end (m6-flow.test.ts).
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
@@ -280,5 +280,25 @@ describe("the runner refuses before git starts", () => {
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
+  })
+})
+
+describe("M6 2.3: every git call goes through the runner", () => {
+  it("no other server file starts git", () => {
+    const root = join(import.meta.dirname, "..", "src")
+    const files: Array<string> = []
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name)
+        if (statSync(path).isDirectory()) walk(path)
+        else if (name.endsWith(".ts")) files.push(path)
+      }
+    }
+    walk(root)
+    expect(files.length).toBeGreaterThan(20)
+    const starts = /(execFile|execFileSync|spawn|spawnSync|exec|execSync)\(\s*["'`]git["'`]/
+    const offenders = files.filter((f) => !f.endsWith(join("git", "runner.ts")) && starts.test(readFileSync(f, "utf8")))
+    expect(offenders).toEqual([])
+    expect(starts.test(readFileSync(join(root, "git", "runner.ts"), "utf8"))).toBe(true)
   })
 })

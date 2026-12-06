@@ -237,13 +237,15 @@ const start = async (hello: BridgeHello) => {
   report.set("sdkVersion", sdkVersion())
   // M3: a worker gets its own tools, and Claude Code asks about each use that needs it.
   const builtinTools = hello.access === "worker-tools" ? [...WORKER_TOOLS] : []
+  // M6 plan 2.6: a reviewer reads only. Plan mode, and C3Code refuses its requests anyway.
+  const permissionMode = hello.role === "reviewer" ? "plan" : "default"
   const flagSettings = hello.access === "worker-tools" ? workerSettings : pluginSettings
   report.set("settings", {
     auth,
     homeMode: shared ? "shared" : "own",
     access: hello.access,
     tools: builtinTools,
-    permissionMode: "default",
+    permissionMode,
     settingSources: [],
     strictMcpConfig: true,
     persistSession: false,
@@ -288,7 +290,7 @@ const start = async (hello: BridgeHello) => {
       env,
       tools: builtinTools,
       // Never acceptEdits or bypassPermissions, and no allowedTools: those would skip asking (M3 plan 2.1).
-      permissionMode: "default",
+      permissionMode,
       settingSources: [],
       strictMcpConfig: true,
       persistSession: false,

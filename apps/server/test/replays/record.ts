@@ -25,13 +25,6 @@ interface Row {
   readonly text: string
 }
 
-interface Timed {
-  readonly at: string
-  /** Lines before calls when at the same time: what came in started the call. */
-  readonly order: number
-  readonly step: Step
-}
-
 export interface RecordOptions {
   readonly dbPath: string
   /** The test's folder (World.dir): agents run in `<dir>/agents/team/<agentId>`. */
@@ -70,23 +63,31 @@ const bridgeSteps = (rows: ReadonlyArray<Row>): Array<Step> => {
   return steps
 }
 
-/** ACP level: the tee's lines, with the calls put in by time. */
+/**
+ * ACP level: the tee's lines in the order the tee wrote them, with the calls put in by time.
+ * Lines often share a millisecond, so the tee's own order is kept as it is: sorting them by
+ * time once put an answer after the request that waited for it.
+ */
 const acpSteps = (teeFile: string, rows: ReadonlyArray<Row>): Array<Step> => {
   const lines = readFileSync(teeFile, "utf8")
     .split("\n")
     .filter((l) => l !== "")
     .map((l) => JSON.parse(l) as { at: string; direction: "to" | "from"; text: string })
-  const timed: Array<Timed> = [
-    ...lines.map((l, i) => ({
-      at: l.at,
-      // A line to the agent comes before a call made at the same time; one from it, after.
-      order: l.direction === "to" ? 0 : 2,
-      step: (l.direction === "to" ? { to: JSON.parse(l.text) } : { from: JSON.parse(l.text) }) as Step,
-      i,
-    })),
-    ...calls(rows).map((c, i) => ({ ...c, order: 1, i })),
-  ]
-  return timed.toSorted((a, b) => (a.at === b.at ? a.order - b.order : a.at < b.at ? -1 : 1)).map((t) => t.step)
+  const pending = calls(rows)
+  const steps: Array<Step> = []
+  let call = 0
+  for (const line of lines) {
+    // A line to the agent comes before a call made at the same time; one from it, after.
+    while (
+      call < pending.length &&
+      (pending[call]!.at < line.at || (pending[call]!.at === line.at && line.direction === "from"))
+    ) {
+      steps.push(pending[call++]!.step)
+    }
+    steps.push(line.direction === "to" ? { to: JSON.parse(line.text) } : { from: JSON.parse(line.text) })
+  }
+  for (; call < pending.length; call++) steps.push(pending[call]!.step)
+  return steps
 }
 
 /** Puts placeholders in place of what changes between runs. */

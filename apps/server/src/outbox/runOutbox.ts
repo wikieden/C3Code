@@ -10,6 +10,7 @@ import type { makeLaunches } from "../supervisor/launches.ts"
 import { launchOf, type Runtime } from "../supervisor/runtime.ts"
 import type { OutboxEntry } from "../TeamStore.ts"
 import type { makeCheckScope } from "./checkScope.ts"
+import type { makeGitSteps } from "./gitSteps.ts"
 
 type Launches = ReturnType<typeof makeLaunches>
 
@@ -46,10 +47,11 @@ export const makeOutbox = (
     readonly stop: Launches["stop"]
     readonly answer: ReturnType<typeof makeAnswer>
     readonly checkScope: ReturnType<typeof makeCheckScope>
+    readonly git: ReturnType<typeof makeGitSteps>
   },
 ) => {
   const { store, crash } = rt
-  const { start, send, stop, answer, checkScope } = steps
+  const { start, send, stop, answer, checkScope, git } = steps
 
   /** Carries out one intent. The state is checked again first: its moment may have passed. */
   const carryOut = Effect.fnUntraced(function* (teamId: string, intent: Intent) {
@@ -58,7 +60,26 @@ export const makeOutbox = (
       case "AnswerApproval":
         return yield* answer(teamId, intent.approvalId)
       case "CheckScope":
-        return yield* checkScope(teamId, intent.taskId)
+        // M6: with the Git layer, a delivery is recorded as a commit (plan 2.4).
+        return team.git === null ? yield* checkScope(teamId, intent.taskId) : yield* git.record(teamId, intent.taskId)
+      case "InspectRepo":
+        return yield* git.inspect(teamId, intent.version)
+      case "FinishLaunch":
+        return yield* git.finish(teamId, intent.agentId, intent.launchId)
+      case "MergeTasks":
+        return yield* git.merge(teamId)
+      case "PrepareRework":
+        return yield* git.prepareRework(teamId, intent.taskId)
+      case "PrepareConflict":
+        return yield* git.prepareConflict(teamId)
+      case "RecordResolution":
+        return yield* git.recordResolution(teamId, intent.request)
+      case "PrepareReview":
+        return yield* git.prepareReview(teamId, intent.commit)
+      case "CheckReview":
+        return yield* git.checkReview(teamId, intent.commit)
+      case "SaveBranch":
+        return yield* git.save(teamId, intent.request)
       case "StartLaunch": {
         const agent = own(team.agents, intent.agentId)
         if (team.status !== "active" || agent?.process !== "requested") return false

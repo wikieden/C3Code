@@ -9,8 +9,9 @@ import { createInterface } from "node:readline"
 import { existsSync, mkdirSync } from "node:fs"
 import { join } from "node:path"
 import { type Access, ADAPTERS, makeAdapter } from "../adapters.ts"
-import { type Agent, own } from "../domain/index.ts"
-import { git } from "../git.ts"
+import { type Agent, own, type Team } from "../domain/index.ts"
+import { moveRef, teamRef } from "../git/merge.ts"
+import { makeGit } from "../git/runner.ts"
 import { checkLaunch, type Launch, MARKER, startTimeOf, stopLaunch } from "../processes.ts"
 import { proxyEnv } from "../proxy.ts"
 import { agentBaseEnv } from "../shellEnv.ts"
@@ -21,16 +22,26 @@ import type { Runtime } from "./runtime.ts"
 export const makeLaunches = (rt: Runtime) => {
   const { options, store, work, scope, running, stopping, answered, crash, writeTo, system, recordEnd } = rt
 
-  /** A worktree of the repository, on its own branch. A relaunch reuses it, with the work so far. */
-  const makeWorktree = async (teamId: string, agentId: string, path: string) => {
+  const git = makeGit({ workRoot: options.workRoot, home: options.gitHome, log: options.gitLog })
+
+  /**
+   * A detached worktree of the repository (M6 decision 7). A relaunch reuses it, with the
+   * work so far. With the Git layer, every worktree starts from the team's start commit,
+   * recorded once when the plan was approved; C3Code's ref keeps that commit.
+   */
+  const makeWorktree = async (teamId: string, team: Team, agent: Agent, path: string) => {
     const repo = options.repo!
-    const branch = `c3code/${teamId}/${agentId}`
-    const base = await git(repo, ["rev-parse", "HEAD"])
-    if (base === null) return null
-    if (existsSync(path))
-      return (await git(path, ["rev-parse", "--is-inside-work-tree"])) === "true" ? { path, branch, base } : null
+    const base = team.git === null ? (await git.out(repo, ["rev-parse", "HEAD"]))?.trim() : team.git.base
+    if (base == null || base === "") return null
+    const branch = team.git === null || agent.taskId === null ? "" : teamRef(teamId, `tasks/${agent.taskId}`)
+    if (team.git !== null && !(await moveRef(git, repo, teamRef(teamId, "base"), base, null))) return null
+    if (existsSync(path)) {
+      return (await git.out(path, ["rev-parse", "--is-inside-work-tree"]))?.trim() === "true"
+        ? { path, branch, base }
+        : null
+    }
     mkdirSync(join(path, ".."), { recursive: true, mode: 0o700 })
-    const added = await git(repo, ["worktree", "add", "-b", branch, path, base])
+    const added = await git.out(repo, ["worktree", "add", "--detach", path, base])
     return added === null ? null : { path, branch, base }
   }
   const baseEnv = agentBaseEnv(options.baseEnv ?? process.env).env
@@ -56,15 +67,18 @@ export const makeLaunches = (rt: Runtime) => {
       return
     }
     options.onLaunch?.({ teamId, agentId: agent.id, launchId, token })
-    const access: Access =
-      options.access === "worker-tools" && (options.accessRoles ?? ["worker"]).includes(agent.role)
-        ? "worker-tools"
-        : "none"
-    // Its own folder: a worktree for an M3 worker, otherwise an empty folder.
-    const cwd = join(options.workRoot, teamId, agent.id)
-    const worktree = access === "worker-tools" && options.repo !== undefined
+    const team = yield* Effect.orDie(store.load(teamId))
+    // M6 plan 2.6: with the Git layer, the reviewer reads the merged result too. `decide`
+    // refuses every approval it asks for, so it can only read.
+    const roles = options.accessRoles ?? (team.git === null ? ["worker"] : ["worker", "reviewer"])
+    const access: Access = options.access === "worker-tools" && roles.includes(agent.role) ? "worker-tools" : "none"
+    // Its own folder: a worktree for an M3 worker, the merged result for an M6 reviewer,
+    // otherwise an empty folder.
+    const review = agent.role === "reviewer" ? (team.git?.review ?? null) : null
+    const cwd = review?.path ?? join(options.workRoot, teamId, agent.id)
+    const worktree = review === null && access === "worker-tools" && options.repo !== undefined
     if (worktree) {
-      const made = yield* Effect.promise(() => makeWorktree(teamId, agent.id, cwd))
+      const made = yield* Effect.promise(() => makeWorktree(teamId, team, agent, cwd))
       if (made === null) {
         yield* system(teamId, {
           _tag: "RecordEnd",
@@ -76,7 +90,7 @@ export const makeLaunches = (rt: Runtime) => {
         return
       }
       yield* system(teamId, { _tag: "RecordWorktree", agentId: agent.id, ...made })
-    } else mkdirSync(cwd, { recursive: true, mode: 0o700 })
+    } else if (review === null) mkdirSync(cwd, { recursive: true, mode: 0o700 })
     // Its own process group. The user's environment, without the variables C3Code
     // keeps for itself (src/shellEnv.ts), with this provider's changes. The token goes
     // through stdin, because other programs of this user can read the environment.

@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect"
 import * as Queue from "effect/Queue"
 import type { ChildProcess } from "node:child_process"
 import type { Access, Adapter } from "../adapters.ts"
-import type { Command, Provider } from "@c3code/contracts"
+import type { Capabilities, Command, Provider } from "@c3code/contracts"
 import type { Agent } from "../domain/index.ts"
 import { McpConnections } from "../http.ts"
 import type { Check, Launch } from "../processes.ts"
@@ -57,6 +57,12 @@ export interface SupervisorOptions {
   readonly accessRoles?: ReadonlyArray<Agent["role"]> | undefined
   /** M3: the git repository each worker gets a worktree of. Without it, workers get empty folders. */
   readonly repo?: string | undefined
+  /** Tests only (M6): the HOME C3Code's git sees, with its own global config. */
+  readonly gitHome?: string | undefined
+  /** Tests only (M6): one JSON line per git call C3Code makes. */
+  readonly gitLog?: string | undefined
+  /** The capabilities `decide` uses (tests may override a provider's). Defaults to the adapters'. */
+  readonly capabilities?: ((provider: Provider) => Capabilities) | undefined
   /**
    * Per-provider changes to the environment, as T3 Code allows per provider instance
    * (decision 1): a string sets a variable, null removes it. Only names are ever reported.

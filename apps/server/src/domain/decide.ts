@@ -344,6 +344,9 @@ const unfinished = (team: Team, agent: Agent): boolean =>
   (agent.role === "worker" && agent.taskId !== null && own(team.results, agent.taskId) === undefined) ||
   (agent.role === "reviewer" && team.review === null)
 
+/** M6: why a reviewer's request was refused. */
+export const REVIEWER_READS_ONLY = "The reviewer only reads the merged result; C3Code refuses changes and commands."
+
 /** Told to an agent whose approved actions may or may not have run before a stop. */
 export const UNCERTAIN_NOTE =
   "These actions were approved before the stop, but C3Code did not see them finish, so they may or may not have run. Check before doing them again. Doing one again needs a new approval."
@@ -615,6 +618,10 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
         turnId: agent.turn.id,
         request: command.request,
       })
+      // M6 plan 2.6: the reviewer only reads. Its requests are refused here, not sent to the user.
+      if (team.git !== null && agent.role === "reviewer") {
+        draft.add({ _tag: "ApprovalDecided", approvalId, approve: false, note: REVIEWER_READS_ONLY })
+      }
       return accept(draft.events, { approvalId })
     }
     case "RecordActionDone": {

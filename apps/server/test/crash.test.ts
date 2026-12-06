@@ -78,7 +78,7 @@ const expectNothingAutomatic = async () => {
 const crashAt = async (
   intent: Intent["_tag"],
   drive: () => Promise<unknown>,
-  options: { readonly hang?: boolean; readonly work?: boolean } = {},
+  options: { readonly hang?: boolean; readonly work?: boolean; readonly redone?: boolean } = {},
 ) => {
   const repo = makeRepo()
   world = new World({
@@ -99,9 +99,15 @@ const crashAt = async (
   expect(started.map((e) => e.intent._tag)).toEqual([intent])
   await world.start(settings)
   const after = outbox()
-  // The one that had begun is uncertain; it is never begun again.
-  expect(after.filter((e) => e.status === "uncertain").map((e) => e.intent)).toEqual(started.map((e) => e.intent))
-  expect(after.filter((e) => e.status === "started")).toEqual([])
+  if (options.redone === true) {
+    // M6 decision 9: a Git step is carried out again, never left uncertain.
+    expect(after.filter((e) => e.status === "uncertain")).toEqual([])
+  } else {
+    // The one that had begun is uncertain; it is never begun again.
+    expect(after.filter((e) => e.status === "uncertain").map((e) => e.intent)).toEqual(started.map((e) => e.intent))
+  }
+  // A redone step may be running again already.
+  if (options.redone !== true) expect(after.filter((e) => e.status === "started")).toEqual([])
   return { team: await world.team() }
 }
 
@@ -162,10 +168,13 @@ describe("criterion 7: a crash after an intent has begun", () => {
     expect(await isAlive(pid)).toBe(false)
   })
 
-  it("CheckScope: the scope is not checked again by itself", async () => {
-    const { team } = await crashAt("CheckScope", () => world.begin())
+  // M6 decision 9: recording a delivery reads the worktree again and writes only C3Code's
+  // own ref, so it is carried out again after a crash (it was "uncertain" in M5; PORTING.md).
+  it("CheckScope: recording the delivery is carried out again after the restart", async () => {
+    const { team } = await crashAt("CheckScope", () => world.begin(), { redone: true })
     expect(team.results.api).toBeDefined()
-    await expectNothingAutomatic()
-    expect(await events("ScopeChecked")).toBe(0)
+    const recorded = await world.untilTeam("the record", (t) => t.git?.tasks.api?.record != null)
+    expect(recorded.git!.tasks.api!.record!.attempt).toBe(0)
+    expect(await events("TaskRecorded")).toBe(1)
   })
 })
