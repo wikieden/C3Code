@@ -52,7 +52,14 @@ describe("criterion 6: Codex startup", () => {
       55_000,
     )
     expect(team.agents.lead!.ready).toBe(false)
-    const report = bridges.report(team.agents.lead!.launchId!)
+    // The bridge writes its report as it exits, which can be a moment after the team shows the failure.
+    const report = await world!.until("the bridge's report", () => {
+      try {
+        return bridges.report(team.agents.lead!.launchId!)
+      } catch {
+        return null
+      }
+    })
     expect(report.readyAt).toBeUndefined()
   }, 70_000)
 })
