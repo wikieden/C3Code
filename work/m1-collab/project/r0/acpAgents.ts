@@ -9,13 +9,27 @@
  * `agy acp --disable-telemetry --sandbox --log-file <run folder>` with the login it keeps itself.
  */
 import { execFileSync } from "node:child_process"
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import type { AcpProvider } from "./acp.ts"
 
 export const PATCH = resolve(import.meta.dirname, "../../results/dsh-c3code.patch.yml")
 /** M4 option B: the plugin that makes dsh ask before every action but reads (agents/dsh-ask-plugin.mjs). */
 export const ASK_PLUGIN = resolve(import.meta.dirname, "../agents/dsh-ask-plugin.mjs")
+
+/**
+ * dsh's bundled ripgrep (`@vscode/ripgrep-<platform>/bin/rg` inside dsh's package), which its
+ * `glob` and `grep` tools run. R2 run 1 saw it (M4-R1-REPORT 19).
+ */
+export const dshRipgrep = (binJs: string): ReadonlyArray<string> => {
+  const scope = resolve(binJs, "../../node_modules/@vscode")
+  if (!existsSync(scope)) return []
+  return readdirSync(scope)
+    .filter((name) => name.startsWith("ripgrep"))
+    .map((name) => join(scope, name, "bin", "rg"))
+    .filter((path) => existsSync(path))
+    .map((path) => realpathSync(path))
+}
 /** The patch that loads it: dsh needs the plugin's absolute path, so it is written for each run. */
 export const askPatch = (plugin: string) => `- insert:\n    - id: c3code-ask\n      name: ${JSON.stringify(plugin)}\n`
 /** The versions checked in M2 (ACP-FINDINGS). Another version stops the run. */
@@ -63,6 +77,12 @@ export interface AcpAgentSetup {
   readonly agent: ReadonlyArray<string>
   /** Real paths of the agent's own programs. */
   readonly agentPrograms: ReadonlyArray<string>
+  /**
+   * Real paths of programs shipped inside the agent's own package that it starts itself, such
+   * as dsh's ripgrep for `glob` and `grep`. Allowed to run, but unlike `agentPrograms` they may
+   * not hold the agent's key.
+   */
+  readonly helperPrograms?: ReadonlyArray<string>
   readonly agentInfo: { readonly name: string; readonly version: string }
   readonly versionLine: string
   /** Variables set (a string) or removed (null) for the bridge and the agent. */
@@ -148,6 +168,7 @@ export const findAcpAgent = (
     return {
       agent: [node, binJs, "--profile", "acp", "--patch", PATCH, "--patch", askPatchPath],
       agentPrograms: [realpathSync(node)],
+      helperPrograms: dshRipgrep(binJs),
       agentInfo: expected.agentInfo,
       versionLine: `dsh ${pkg.version} (${binJs}), Node ${nodeVersion} (${realpathSync(node)}), mode ${providerEnv.DSH_PERMISSION_MODE}`,
       providerEnv,

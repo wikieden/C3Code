@@ -716,7 +716,11 @@ export const runT1 = async (options: T1Options) => {
             events,
             bridge: worker.bridge,
             processes: worker.processes.map((p) => ({ ...p, forwarder: forwarders.has(p.pid) })),
-            allowedPrograms: [realpathSync(process.execPath), ...acp.setup.agentPrograms],
+            allowedPrograms: [
+              realpathSync(process.execPath),
+              ...acp.setup.agentPrograms,
+              ...(acp.setup.helperPrograms ?? []),
+            ],
             agentPrograms: acp.setup.agentPrograms,
             files,
             userFolders: [],

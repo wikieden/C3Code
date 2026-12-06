@@ -48,6 +48,8 @@ export interface AcpR0Options {
   readonly makeDirs?: ReadonlyArray<string>
   /** Real paths of the programs that may run in the launch's process group, besides the bridge's Node. */
   readonly agentPrograms: ReadonlyArray<string>
+  /** Programs in the agent's own package that it may start, without its key (dsh's ripgrep). */
+  readonly helperPrograms?: ReadonlyArray<string>
   /** What `initialize` must report. */
   readonly agentInfo: { readonly name: string; readonly version: string }
   /** A new, empty folder for every temporary file. It is deleted at the end. */
@@ -546,7 +548,7 @@ export const runAcpR0 = async (options: AcpR0Options) => {
     events: state?.events ?? [],
     bridge: bridgeData,
     processes: [...found.values()],
-    allowedPrograms: [realpathSync(process.execPath), ...options.agentPrograms],
+    allowedPrograms: [realpathSync(process.execPath), ...options.agentPrograms, ...(options.helperPrograms ?? [])],
     agentPrograms: options.agentPrograms,
     files,
     userFolders,
