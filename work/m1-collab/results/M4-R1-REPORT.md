@@ -1,6 +1,6 @@
 # M4 R1 报告：Antigravity（agy）和 dsh
 
-运行：`r0-runs/r1-agy-2026-12-05T14-31-27-220Z.json`（`--process-per-session`，答复自动）。**没有通过。** 计划第 6 节的两个停止条件都出现了，所以 agy 的 R1 停在这里，取消测试（`--cancel`）没有做。dsh 的 R1 还没有运行（要付费，等你同意）。
+运行：`r0-runs/r1-agy-2026-12-05T14-31-27-220Z.json`（`--process-per-session`，答复自动）。**没有通过。** 计划第 6 节的两个停止条件都出现了，所以 agy 的 R1 停在这里，取消测试（`--cancel`）没有做。dsh 的 R1（read-only）见下半部分。
 
 ## 1. 这一轮什么也没做：你的 Google 额度用完了
 
