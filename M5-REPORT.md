@@ -106,3 +106,13 @@
 | 7 项检查 | 全部通过 | 全部通过 |
 
 跳过的 4 个：3 个是生成回放的测试（只在 `C3_RECORD_REPLAYS=1` 时运行）；1 个只在关掉 SIP 的 Mac 上运行（原型就有）。
+
+## 6. 你的决定（2026-12-06）
+
+**接受三处不一样的地方，开 PR。**
+
+1. 3.1 目录结构：接受。`domain/`、`outbox/`、`approvals/`、`supervisor/` 在 M6 动 Supervisor 时一起拆。
+2. 3.2 `plugin/installed` 仍在 `thread/start` 之前：接受。真实 Codex 开线程后能不能再关掉插件，在 M8 的真实运行里查。
+3. 3.3 回放的来源：接受。标签仍是「rebuilt, not recorded」，M8 的真实运行录下原文后用同一个生成程序替换。
+4. 第 8 条（CI）：按本机通过接受，和 PR #10 一样；GitHub Actions 的账单问题解决后再跑 CI。合并前在本机用 Node 26.13.1 重跑了完整检查：contracts 9 通过，server 240 通过、4 跳过，构建通过。
+
