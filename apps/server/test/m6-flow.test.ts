@@ -1,0 +1,421 @@
+/**
+ * M6 pass criteria 5, 6, 7, 8 and 10 (plan 2.4 to 2.8): out of scope, the ACP exit check,
+ * conflicts, review and rework, and saving. Simulated agents, real git.
+ */
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { REVIEWER_READS_ONLY } from "../src/domain/decide.ts"
+import { pause, type World } from "./harness.ts"
+import {
+  autoApprove,
+  cooperative,
+  fakePs,
+  filesAt,
+  getChanges,
+  gitIn,
+  gitTask,
+  makeRepo,
+  startGitWorld,
+  untilTeam,
+  writes,
+} from "./m6World.ts"
+
+// Each runs a whole team with real git; reviews and reworks take a while.
+vi.setConfig({ testTimeout: 120_000 })
+
+let world: World | undefined
+const dirs: Array<string> = []
+const stops: Array<() => Promise<void>> = []
+afterEach(async () => {
+  for (const stop of stops.splice(0)) await stop()
+  await world?.cleanup()
+  world = undefined
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+const approving = (w: World) => {
+  const approver = autoApprove(w)
+  stops.push(approver.stop)
+  return approver
+}
+
+/** A request with an agent's token to the user's API: never accepted. */
+const asAgent = async (w: World, command: unknown) => {
+  const token = w.tokens()[0]!
+  const response = await fetch(w.url("/user/command"), {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ teamId: "team", requestId: "from-an-agent", command }),
+  })
+  return response.status
+}
+
+/** The worker's launch ended, as C3Code ends it after each delivery (decision 2). */
+const ended = (t: { readonly agents: Readonly<Record<string, { readonly process: string }>> }) =>
+  ["stopped", "finished"].includes(t.agents["w-api"]?.process ?? "")
+
+const merged = (w: World) => untilTeam(w, "the merged result", (t) => t.git?.merge.commit ?? null)
+
+describe("M6 criterion 5: files outside the scope", () => {
+  it("lists them and merges only after the user accepts them; an agent cannot accept them", async () => {
+    const repo = makeRepo(dirs)
+    world = await startGitWorld({
+      repo,
+      tasks: [gitTask("api")],
+      behavior: { api: writes({ "src/api/a.txt": "by api\n", "docs/out.txt": "outside\n" }) },
+    })
+    approving(world)
+    const record = await untilTeam(world, "the record", (t) => t.git?.tasks.api?.record ?? null)
+    expect(record.outside).toEqual(["docs/out.txt"])
+    await pause(1_000)
+    expect((await world.team()).git!.merge.commit).toBeNull()
+
+    expect(await asAgent(world, { _tag: "AcceptOutOfScope", taskId: "api" })).toBe(401)
+    expect(world.calls().some((c) => /accept/i.test(c.data.name))).toBe(false)
+    expect((await world.user({ _tag: "AcceptOutOfScope", taskId: "api" })).status).toBe(200)
+    const commit = await merged(world)
+    expect(filesAt(repo, commit)).toMatchObject({ "docs/out.txt": "outside", "src/api/a.txt": "by api" })
+  })
+
+  it("asking for rework instead counts as one of the team's reworks", async () => {
+    const repo = makeRepo(dirs)
+    world = await startGitWorld({
+      repo,
+      tasks: [gitTask("api")],
+      behavior: {
+        api: {
+          ...writes({ "docs/out.txt": "outside\n" }),
+          rework: [{ kind: "file", path: "src/api/a.txt", content: "reworked\n" }],
+        },
+      },
+    })
+    approving(world)
+    await untilTeam(world, "the record", (t) => t.git?.tasks.api?.record ?? null)
+    const asked = await world.user({ _tag: "ReworkTask", taskId: "api", note: "stay inside src/api" })
+    expect(asked.status).toBe(200)
+    const again = await untilTeam(world, "the second record", (t) =>
+      t.git?.tasks.api?.record?.attempt === 1 ? t : null,
+    )
+    expect(again.git!.reworks).toBe(1)
+    const reworked = world.log().filter((e) => e.role === "worker" && e.event === "turn")
+    expect(JSON.stringify(reworked.at(-1)?.data)).toContain("stay inside src/api")
+  })
+})
+
+describe("M6 criterion 6: the exit check for a CLI that only cooperates", () => {
+  it("lists files changed without a matching approval, with the approved commands, and waits for the user", async () => {
+    const repo = makeRepo(dirs)
+    world = await startGitWorld({
+      repo,
+      tasks: [gitTask("api")],
+      capabilityOverrides: cooperative(),
+      behavior: {
+        api: {
+          work: [
+            { kind: "file", path: "src/api/asked.txt", content: "asked\n" },
+            { kind: "silent", path: "src/api/quiet.txt", content: "not asked\n" },
+            { kind: "command", command: "echo made > src/api/by-command.txt" },
+          ],
+        },
+      },
+    })
+    approving(world)
+    const record = await untilTeam(world, "the record", (t) => t.git?.tasks.api?.record ?? null)
+    // Decision 4: a file an approved command wrote is still listed; the command is shown with it.
+    expect(record.unapproved).toEqual({
+      files: ["src/api/by-command.txt", "src/api/quiet.txt"],
+      tools: [],
+      commands: ["echo made > src/api/by-command.txt"],
+    })
+    await pause(1_000)
+    expect((await world.team()).git!.merge.commit).toBeNull()
+    expect(await asAgent(world, { _tag: "ConfirmUnapproved", taskId: "api" })).toBe(401)
+    expect((await world.user({ _tag: "ConfirmUnapproved", taskId: "api" })).status).toBe(200)
+    const commit = await merged(world)
+    expect(Object.keys(filesAt(repo, commit))).toEqual(
+      expect.arrayContaining(["src/api/asked.txt", "src/api/quiet.txt", "src/api/by-command.txt"]),
+    )
+  })
+
+  it("a CLI that declares full gating gets no such step", async () => {
+    const repo = makeRepo(dirs)
+    world = await startGitWorld({
+      repo,
+      tasks: [gitTask("api")],
+      behavior: { api: { work: [{ kind: "silent", path: "src/api/quiet.txt", content: "x\n" }] } },
+    })
+    const record = await untilTeam(world, "the record", (t) => t.git?.tasks.api?.record ?? null)
+    expect(record.unapproved).toBeNull()
+    await merged(world)
+  })
+
+  it("checks processes first: when they cannot be checked, the task cannot be confirmed and no files are compared", async () => {
+    const repo = makeRepo(dirs)
+    const ps = fakePs(dirs.at(-1)!)
+    world = await startGitWorld({
+      repo,
+      tasks: [gitTask("api")],
+      capabilityOverrides: cooperative(),
+      env: { M1_PS_PATH: ps.path },
+      behavior: { api: { work: [{ kind: "silent", path: "src/api/quiet.txt", content: "x\n" }], delayMs: 1_500 } },
+    })
+    await untilTeam(world, "the worker", (t) => (t.agents["w-api"]?.process === "running" ? t : null))
+    ps.fail()
+    const team = await untilTeam(world, "the worker's end", (t) =>
+      t.agents["w-api"]?.process === "unknown" ? t : null,
+    )
+    ps.normal()
+    await pause(1_000)
+    const after = await world.team()
+    expect(team.git!.tasks.api?.record ?? null).toBeNull()
+    expect(after.git!.tasks.api?.record ?? null).toBeNull()
+    expect(after.git!.merge.commit).toBeNull()
+  })
+})
+
+const conflicting = async () => {
+  const repo = makeRepo(dirs)
+  world = await startGitWorld({
+    repo,
+    tasks: [gitTask("api", "sim-b", ["src"]), gitTask("web", "sim-b", ["src"])],
+    behavior: {
+      lead: { proposeResolution: "Keep both lines." },
+      api: { ...writes({ "src/shared.txt": "one\nAPI\nthree\n" }), rework: [] },
+      web: { ...writes({ "src/shared.txt": "one\nWEB\nthree\n" }), rework: [] },
+    },
+  })
+  approving(world)
+  const team = await untilTeam(world, "the conflict and the lead's proposal", (t) =>
+    t.git?.merge.conflict?.proposal != null ? t : null,
+  )
+  return { repo, team, conflict: team.git!.merge.conflict! }
+}
+
+describe("M6 criterion 7: conflicts", () => {
+  it("stops the merge, keeps both commits, shows three versions, and does nothing until the user decides", async () => {
+    const { repo, team, conflict } = await conflicting()
+    expect(conflict.files).toEqual(["src/shared.txt"])
+    expect(conflict.proposal).toBe("Keep both lines.")
+    const first = team.git!.merge.entries[0]!
+    expect(team.git!.merge.commit).toBe(first.result)
+    expect(gitIn(repo, "rev-parse", "refs/c3code/team/merge")).toBe(first.result)
+    for (const taskId of ["api", "web"]) {
+      expect(gitIn(repo, "rev-parse", `refs/c3code/team/tasks/${taskId}`)).toBe(team.git!.tasks[taskId]!.record!.commit)
+    }
+    const changes = await getChanges(world!)
+    expect(changes.conflict).toEqual([
+      {
+        path: "src/shared.txt",
+        base: { text: "one\ntwo\nthree\n", truncated: false, binary: false },
+        ours: { text: expect.stringMatching(/^one\n(API|WEB)\nthree\n$/), truncated: false, binary: false },
+        theirs: { text: expect.stringMatching(/^one\n(API|WEB)\nthree\n$/), truncated: false, binary: false },
+      },
+    ])
+    await pause(1_500)
+    const later = await world!.team()
+    expect([later.git!.merge.conflict?.by, later.git!.reworks, later.git!.merge.commit]).toEqual([
+      null,
+      0,
+      first.result,
+    ])
+  })
+
+  it("the task's worker resolves it as a rework when the user chooses that", async () => {
+    const { repo } = await conflicting()
+    expect((await world!.user({ _tag: "ResolveConflict", by: "agent" })).status).toBe(200)
+    const team = await untilTeam(world!, "the merged result", (t) =>
+      t.git?.merge.conflict === null && t.git.merge.entries.length === 2 ? t : null,
+    )
+    expect(team.git!.reworks).toBe(1)
+    const shared = filesAt(repo, team.git!.merge.commit!)["src/shared.txt"]!
+    expect(shared).toContain("API")
+    expect(shared).toContain("WEB")
+    expect(shared).not.toMatch(/^(<{7}|={7}|>{7})/m)
+  })
+
+  it("the user resolves it in C3Code's worktree; a file left with markers is refused", async () => {
+    const { repo } = await conflicting()
+    expect((await world!.user({ _tag: "ResolveConflict", by: "user" })).status).toBe(200)
+    const opened = await untilTeam(world!, "the conflict worktree", (t) => t.git?.merge.conflict?.path ?? null)
+    const file = join(opened, "src", "shared.txt")
+    expect(readFileSync(file, "utf8")).toMatch(/^<{7} /m)
+    expect((await world!.user({ _tag: "MarkResolved" })).status).toBe(200)
+    const refused = await untilTeam(world!, "the refusal", (t) =>
+      (t.git?.merge.conflict?.markers.length ?? 0) > 0 ? t : null,
+    )
+    expect(refused.git!.merge.conflict!.markers).toEqual(["src/shared.txt"])
+    writeFileSync(file, "one\nAPI and WEB\nthree\n")
+    expect((await world!.user({ _tag: "MarkResolved" })).status).toBe(200)
+    const team = await untilTeam(world!, "the merged result", (t) =>
+      t.git?.merge.conflict === null && t.git.merge.entries.length === 2 ? t : null,
+    )
+    expect(filesAt(repo, team.git!.merge.commit!)["src/shared.txt"]).toBe("one\nAPI and WEB\nthree")
+    expect(team.git!.reworks).toBe(0)
+  })
+})
+
+describe("M6 criterion 8: review and rework", () => {
+  it("refuses the reviewer's requests, makes the review stale after a rework, and reviews again before saving", async () => {
+    const repo = makeRepo(dirs)
+    world = await startGitWorld({
+      repo,
+      tasks: [gitTask("api")],
+      reviewer: "sim-a",
+      behavior: {
+        lead: { reworkAfterReview: { taskId: "api", note: "use version two" } },
+        api: {
+          ...writes({ "src/api/a.txt": "version one\n" }),
+          rework: [{ kind: "file", path: "src/api/a.txt", content: "version two\n" }],
+        },
+        reviewer: {
+          work: [
+            { kind: "file", path: "src/api/a.txt", content: "the reviewer's edit\n" },
+            { kind: "command", command: "touch reviewer-ran" },
+          ],
+          // Slow enough that the stale review can be seen before the new one.
+          delayMs: 3_000,
+        },
+      },
+    })
+    approving(world)
+    // The lead asks for rework as soon as the first review arrives: the merged result changes,
+    // so that review is stale, and saving waits for a new one.
+    const stale = await untilTeam(world, "the stale review of an earlier result", (t) =>
+      t.git?.review?.status === "stale" && t.git.merge.commit !== null && t.git.review.commit !== t.git.merge.commit
+        ? t
+        : null,
+    )
+    expect(stale.git!.reworks).toBe(1)
+    const early = await world.user({ _tag: "SaveResult", branch: "early", newFiles: stale.git!.merge.newFiles })
+    expect(early.body.rejected).toMatch(/no current review/)
+
+    // The same reviewer looks again, in a new session.
+    const again = await untilTeam(world, "the second review", (t) =>
+      t.git?.review?.status === "current" && t.git.review.commit === t.git.merge.commit && t.git.reworks === 1
+        ? t
+        : null,
+    )
+    const { events } = await world.read()
+    expect(events.filter((e) => e._tag === "ReviewSubmitted")).toHaveLength(2)
+    // A stale review is not checked; the one that counts is.
+    expect(events.flatMap((e) => (e._tag === "ReviewChecked" ? [e.commit] : [])).at(-1)).toBe(again.git!.merge.commit)
+    expect(filesAt(repo, again.git!.merge.commit!)["src/api/a.txt"]).toBe("version two")
+    expect(Object.values(again.agents).filter((a) => a.role === "reviewer")).toHaveLength(1)
+
+    // Both times, its requests were refused by C3Code and never shown to the user.
+    const reviewer = again.approvals.filter((a) => a.agentId === "reviewer")
+    expect(reviewer.map((a) => a.request.kind)).toEqual(["file-change", "command", "file-change", "command"])
+    for (const a of reviewer) expect([a.state, a.note]).toEqual(["denied", REVIEWER_READS_ONLY])
+    expect(existsSync(join(again.git!.review!.path, "reviewer-ran"))).toBe(false)
+  })
+
+  it("voids a review whose worktree changed during it", async () => {
+    const repo = makeRepo(dirs)
+    world = await startGitWorld({
+      repo,
+      tasks: [gitTask("api")],
+      reviewer: "sim-b",
+      behavior: {
+        api: writes({ "src/api/a.txt": "by api\n" }),
+        reviewer: { work: [{ kind: "silent", path: "src/api/a.txt", content: "changed by the reviewer\n" }] },
+      },
+    })
+    approving(world)
+    const team = await untilTeam(world, "the voided review", (t) => (t.git?.review?.status === "voided" ? t : null))
+    expect(team.git!.review!.changed).toEqual(["src/api/a.txt"])
+    const save = await world.user({ _tag: "SaveResult", branch: "voided", newFiles: [] })
+    expect(save.body.rejected).toMatch(/review/)
+  })
+
+  it("refuses a third rework, and the count survives a restart", async () => {
+    const repo = makeRepo(dirs)
+    world = await startGitWorld({
+      repo,
+      tasks: [gitTask("api")],
+      behavior: { api: { ...writes({ "src/api/a.txt": "one\n" }), rework: [] } },
+    })
+    approving(world)
+    for (const n of [1, 2]) {
+      await untilTeam(world, `record ${n}`, (t) => (t.git?.tasks.api?.record?.attempt === n - 1 && ended(t) ? t : null))
+      expect((await world.user({ _tag: "ReworkTask", taskId: "api", note: `again ${n}` })).status).toBe(200)
+    }
+    await untilTeam(world, "the last record", (t) => (t.git?.tasks.api?.record?.attempt === 2 && ended(t) ? t : null))
+    const third = await world.user({ _tag: "ReworkTask", taskId: "api", note: "a third time" })
+    expect(third.body.rejected).toMatch(/2 reworks/)
+    await world.killServer()
+    await world.start({ access: "worker-tools", repo })
+    const team = await world.team()
+    expect(team.git!.reworks).toBe(2)
+    expect((await world.user({ _tag: "ResumeTeam" })).status).toBe(200)
+    expect((await world.user({ _tag: "ReworkTask", taskId: "api", note: "after the restart" })).body.rejected).toMatch(
+      /2 reworks/,
+    )
+  })
+})
+
+const ready = async () => {
+  const repo = makeRepo(dirs)
+  const origin = makeRepo(dirs, { commit: false })
+  gitIn(repo, "remote", "add", "origin", origin)
+  world = await startGitWorld({
+    repo,
+    tasks: [gitTask("api")],
+    behavior: { api: writes({ "src/api/a.txt": "by api\n", "src/api/new.txt": "new\n" }) },
+  })
+  approving(world)
+  const team = await untilTeam(world, "the merged result", (t) => (t.git?.merge.commit != null ? t : null))
+  return { repo, origin, git: team.git! }
+}
+
+describe("M6 criterion 10: saving", () => {
+  it("writes a new branch at the merged result, marked unverified, and pushes nothing", async () => {
+    const { repo, origin, git } = await ready()
+    expect(git.merge.newFiles).toEqual(["src/api/new.txt"])
+    // What the user reads first: each changed file with the tasks that changed it, and the diff.
+    const changes = await getChanges(world!)
+    expect([changes.base, changes.commit, changes.truncated, changes.conflict]).toEqual([
+      git.base,
+      git.merge.commit,
+      false,
+      null,
+    ])
+    expect(changes.files).toEqual([
+      { path: "src/api/a.txt", status: "M", tasks: ["api"] },
+      { path: "src/api/new.txt", status: "A", tasks: ["api"] },
+    ])
+    expect(changes.diff).toContain("+by api")
+    const head = gitIn(repo, "rev-parse", "HEAD")
+    expect(await asAgent(world!, { _tag: "SaveResult", branch: "mine", newFiles: git.merge.newFiles })).toBe(401)
+    expect((await world!.user({ _tag: "SaveResult", branch: "c3/result", newFiles: git.merge.newFiles })).status).toBe(
+      200,
+    )
+    const saved = await untilTeam(world!, "the save", (t) => (t.git?.save?.status === "saved" ? t.git.save : null))
+    expect([saved.branch, saved.commit, saved.label]).toEqual(["c3/result", git.merge.commit, "unverified"])
+    expect(gitIn(repo, "rev-parse", "refs/heads/c3/result")).toBe(git.merge.commit)
+    expect(gitIn(repo, "rev-parse", "HEAD")).toBe(head)
+    expect(gitIn(repo, "symbolic-ref", "HEAD")).toBe("refs/heads/main")
+    expect(gitIn(origin, "for-each-ref")).toBe("")
+  })
+
+  it("refuses a branch that exists, without changing it", async () => {
+    const { repo, git } = await ready()
+    gitIn(repo, "branch", "taken")
+    const before = gitIn(repo, "rev-parse", "refs/heads/taken")
+    expect((await world!.user({ _tag: "SaveResult", branch: "taken", newFiles: git.merge.newFiles })).status).toBe(200)
+    const failed = await untilTeam(world!, "the failure", (t) => (t.git?.save?.status === "failed" ? t.git.save : null))
+    expect(failed.detail).toMatch(/already exists/)
+    expect(gitIn(repo, "rev-parse", "refs/heads/taken")).toBe(before)
+  })
+
+  it("refuses an invalid name and a list of new files that does not match", async () => {
+    const { git } = await ready()
+    const mismatch = await world!.user({ _tag: "SaveResult", branch: "ok", newFiles: [] })
+    expect(mismatch.body.rejected).toMatch(/do not match/)
+    expect((await world!.user({ _tag: "SaveResult", branch: "bad.lock", newFiles: git.merge.newFiles })).status).toBe(
+      200,
+    )
+    const failed = await untilTeam(world!, "the failure", (t) => (t.git?.save?.status === "failed" ? t.git.save : null))
+    expect(failed.detail).toMatch(/not a valid branch name/)
+  })
+})

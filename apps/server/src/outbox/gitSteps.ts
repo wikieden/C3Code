@@ -6,11 +6,12 @@
 import * as Effect from "effect/Effect"
 import { existsSync, mkdirSync } from "node:fs"
 import { join, relative, resolve } from "node:path"
-import type { Team, Unapproved } from "@c3code/contracts"
+import { Rejected, type Team, type Unapproved } from "@c3code/contracts"
 import { capabilitiesOf } from "../adapters.ts"
 import { hasEnded, own } from "../domain/index.ts"
 import { mergeable, taskGit, wantedMerge, workerOf } from "../domain/git.ts"
 import { outsideScope } from "../git.ts"
+import { changesView } from "../git/changes.ts"
 import { mergeAll, mergeCommit, mergeTree, moveRef, teamRef } from "../git/merge.ts"
 import {
   changedBetween,
@@ -420,11 +421,16 @@ export const makeGitSteps = (rt: Runtime, steps: { readonly stop: Launches["stop
       git.run({ cwd: repo, args: ["update-ref", `refs/heads/${wanted.branch}`, commit, ""] }),
     )
     if (written.code !== 0) {
-      const exists = (yield* refValue(`refs/heads/${wanted.branch}`)) !== null
-      yield* fail(
-        exists ? `a branch named "${wanted.branch}" already exists; it was not changed` : "could not write the branch",
-      )
-      return true
+      const existing = yield* refValue(`refs/heads/${wanted.branch}`)
+      // Decision 9: a save cut short by a crash may have written it already. Recognized, not written twice.
+      if (existing !== commit) {
+        yield* fail(
+          existing !== null
+            ? `a branch named "${wanted.branch}" already exists; it was not changed`
+            : "could not write the branch",
+        )
+        return true
+      }
     }
     yield* system(teamId, { _tag: "RecordSave", request, branch: wanted.branch, commit, moved: head !== g.base })
     return true
@@ -445,8 +451,19 @@ export const makeGitSteps = (rt: Runtime, steps: { readonly stop: Launches["stop
     yield* system(teamId, { _tag: "RecordStartupFiles", agentId, files })
   })
 
+  /** The GetChanges RPC: what the user reads about the merged result. */
+  const changes = (teamId: string) =>
+    Effect.gen(function* () {
+      const team = yield* store.load(teamId).pipe(Effect.orElseSucceed(() => null))
+      if (team === null || repo === undefined) return yield* new Rejected({ reason: "no such team with a repository" })
+      const view = yield* promise(() => changesView(git, repo, team))
+      if (typeof view === "string") return yield* new Rejected({ reason: view })
+      return view
+    })
+
   return {
     git,
+    changes,
     inspect,
     finish,
     record,

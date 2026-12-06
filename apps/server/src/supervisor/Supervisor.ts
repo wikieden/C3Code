@@ -22,7 +22,7 @@ import type { AgentSignal } from "../adapters.ts"
 import { Rejected } from "@c3code/contracts"
 import { makeAnswer, redact } from "../approvals/answer.ts"
 import { own } from "../domain/index.ts"
-import { Recheck } from "../http.ts"
+import { Changes, Recheck } from "../http.ts"
 import { makeCheckScope } from "../outbox/checkScope.ts"
 import { makeGitSteps } from "../outbox/gitSteps.ts"
 import { makeOutbox } from "../outbox/runOutbox.ts"
@@ -205,6 +205,9 @@ export const layer = (options: SupervisorOptions) =>
         return { check }
       })
 
-      return Context.make(Supervisor, { started: true as const }).pipe(Context.add(Recheck, { agent: recheck }))
+      return Context.make(Supervisor, { started: true as const }).pipe(
+        Context.add(Recheck, { agent: recheck }),
+        Context.add(Changes, { get: git.changes }),
+      )
     }),
   )

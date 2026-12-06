@@ -142,6 +142,12 @@ describe("A4: a change made without a request", () => {
     expect(team.unapproved.map((u) => [u.agentId, u.tool])).toEqual([["w-api", "edit"]])
     expect(team.faults).toEqual([])
     expect(readFileSync(join(worktreeOf(team), "src/api/sneak.txt"), "utf8")).toBe("x\n")
+    // M6 criterion 6: the exit check lists the file and the unrecorded tool call, for the user to confirm.
+    const recorded = await world.untilTeam("the record", (t) => t.git?.tasks.api?.record != null)
+    const unapproved = recorded.git!.tasks.api!.record!.unapproved!
+    expect(unapproved.files).toContain("src/api/sneak.txt")
+    expect(unapproved.tools.map((u) => u.tool)).toEqual(["edit"])
+    expect(recorded.git!.merge.commit).toBeNull()
   })
 })
 

@@ -147,7 +147,14 @@ export const inspectRepo = async (
     ...[...used.merge].filter((n) => configured.merge.has(n)).map((n) => `merge driver ${n}`),
     ...[...used.diff].filter((n) => configured.diff.has(n)).map((n) => `diff driver ${n}`),
   ]
-  const fsmonitor = (await read(["config", "--get", "core.fsmonitor"]))?.trim()
+  // C3Code's own `-c core.fsmonitor=false` would hide the user's setting: read only theirs.
+  const fsmonitor = ((await read(["config", "--show-scope", "--get-all", "core.fsmonitor"])) ?? "")
+    .split("\n")
+    .flatMap((line) => {
+      const [scope = "", ...value] = line.split("\t")
+      return scope === "" || scope === "command" ? [] : [value.join("\t").trim()]
+    })
+    .at(-1)
   if (fsmonitor !== undefined && fsmonitor !== "" && fsmonitor !== "false") replaced.push("core.fsmonitor")
   if (replaced.length > 0) {
     warnings.push({

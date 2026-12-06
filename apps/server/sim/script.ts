@@ -44,6 +44,12 @@ export interface Behavior {
   readonly work?: ReadonlyArray<WorkStep>
   /** Log whether each of these variables is set in the agent's environment (M3 F8). */
   readonly envNames?: ReadonlyArray<string>
+  /** M6, worker: steps for a rework turn instead of `work`. A conflict rework also resolves the conflict's files. */
+  readonly rework?: ReadonlyArray<WorkStep>
+  /** M6, lead: proposes this resolution when told about a merge conflict. */
+  readonly proposeResolution?: string
+  /** M6, lead: asks once for this task to be reworked when the review arrives. */
+  readonly reworkAfterReview?: { readonly taskId: string; readonly note: string }
 }
 
 export type WorkStep =
@@ -51,6 +57,10 @@ export type WorkStep =
   | { readonly kind: "file"; readonly path: string; readonly content: string }
   | { readonly kind: "read"; readonly path: string }
   | { readonly kind: "sneak"; readonly path: string; readonly content: string }
+  /** M6: writes without asking and without saying so, as a CLI that only cooperates might (gate "cooperative"). */
+  | { readonly kind: "silent"; readonly path: string; readonly content: string }
+  /** M6: asks to change a file with conflict markers, then keeps both sides without the markers. */
+  | { readonly kind: "resolve"; readonly path: string }
 
 export interface Script {
   readonly log: string
