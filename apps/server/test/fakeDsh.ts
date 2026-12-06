@@ -56,7 +56,9 @@ export const fakeDsh = (dir: string, options: FakeDshOptions) => {
             `await import(${JSON.stringify(PLAYER)})`,
           ]
         : options.tee !== undefined
-          ? [`await import(${JSON.stringify(TEE)}).then((m) => m.tee(${JSON.stringify(options.tee)}, [${JSON.stringify(FAKE_ACP)}, ${JSON.stringify(options.mode)}, ${JSON.stringify(options.log)}]))`]
+          ? [
+              `await import(${JSON.stringify(TEE)}).then((m) => m.tee(${JSON.stringify(options.tee)}, [${JSON.stringify(FAKE_ACP)}, ${JSON.stringify(options.mode)}, ${JSON.stringify(options.log)}]))`,
+            ]
           : [
               `process.argv = [process.argv[0], ${JSON.stringify(FAKE_ACP)}, ${JSON.stringify(options.mode)}, ${JSON.stringify(options.log)}]`,
               `await import(${JSON.stringify(FAKE_ACP)})`,
