@@ -23,7 +23,7 @@ import {
   TOOL_COMMANDS,
   type ToolName,
 } from "@c3code/contracts"
-import { own } from "../domain.ts"
+import { own } from "../domain/index.ts"
 import { bearer } from "../security/Security.ts"
 import { type AgentIdentity, TeamStore } from "../TeamStore.ts"
 

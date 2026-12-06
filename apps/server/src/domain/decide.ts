@@ -1,263 +1,28 @@
 /**
- * Collaboration rules as pure functions: `decide` turns a command into events and the
- * side effects they ask for (outbox intents), and `evolve` applies events. No I/O, clocks
- * or random values. The store calls `decide` inside its transaction, so every check here
- * holds at commit time, and the events and intents are saved together.
- *
- * The rules never look at a provider's name. What differs between agents comes from the
- * capabilities its adapter declared, saved on the agent when it was requested.
+ * Turns a command into events and the outbox intents they ask for. No I/O, clocks or
+ * random values.
  */
 import {
   type Actor,
   type Agent,
   type AgentCommand,
-  type Capabilities,
   type Command,
   type Event,
   type FaultReason,
   type Intent,
   type Message,
   type Plan,
-  type Provider,
   ROLE_COMMANDS,
   SUPPORTED_MCP,
   type TaskContract,
   type Team,
   toolsForRole,
 } from "@c3code/contracts"
-
-export type { Agent, Approval, Message, ProcessStatus, Question, Team } from "@c3code/contracts"
-import type { Approval, Question } from "@c3code/contracts"
-export { ROLE_COMMANDS, SUPPORTED_MCP, TOOL_COMMANDS, toolsForRole } from "@c3code/contracts"
-
-/** What `decide` needs from outside: the capabilities each provider's adapter declares. */
-export interface DecideContext {
-  readonly capabilities: (provider: Provider) => Capabilities
-}
-
-/** Agents besides the lead, including the reviewer. This is not a spending cap. */
-export const MAX_AGENTS = 3
+import { evolve } from "./evolve.ts"
+import { intentsFor } from "./intents.ts"
+import { type DecideContext, hasEnded, isCurrentAgent, MAX_AGENTS, own } from "./team.ts"
 
 type ProcessStatus = Agent["process"]
-
-export const emptyTeam: Team = {
-  exists: false,
-  goal: "",
-  status: "active",
-  planVersion: 0,
-  pending: null,
-  approved: null,
-  agents: {},
-  questions: [],
-  results: {},
-  review: null,
-  messages: [],
-  faults: [],
-  approvals: [],
-  unapproved: [],
-  worktrees: {},
-  scopes: {},
-}
-
-/** Looks up saved entries only. `record["constructor"]` would find a built-in instead. */
-export const own = <A>(record: Readonly<Record<string, A>>, key: string): A | undefined =>
-  Object.hasOwn(record, key) ? record[key] : undefined
-
-// ---- evolve ----------------------------------------------------------------
-
-const patchAgent = (team: Team, id: string, patch: Partial<Agent>): Team => {
-  const agent = own(team.agents, id)
-  if (agent === undefined) throw new Error(`event refers to unknown agent ${id}`)
-  return { ...team, agents: { ...team.agents, [id]: { ...agent, ...patch } } }
-}
-
-const patchQuestion = (team: Team, id: string, patch: Partial<Question>): Team => ({
-  ...team,
-  questions: team.questions.map((q) => (q.id === id ? { ...q, ...patch } : q)),
-})
-
-const patchMessages = (team: Team, ids: ReadonlyArray<string>, patch: Partial<Message>): Team => ({
-  ...team,
-  messages: team.messages.map((m) => (ids.includes(m.id) ? { ...m, ...patch } : m)),
-})
-
-const patchApproval = (team: Team, id: string, patch: Partial<Approval>): Team => ({
-  ...team,
-  approvals: team.approvals.map((a) => (a.id === id ? { ...a, ...patch } : a)),
-})
-
-export const evolve = (team: Team, event: Event): Team => {
-  switch (event._tag) {
-    case "TeamCreated":
-      return { ...team, exists: true, goal: event.goal }
-    case "AgentRequested":
-      return {
-        ...team,
-        agents: {
-          ...team.agents,
-          [event.agentId]: {
-            id: event.agentId,
-            role: event.role,
-            provider: event.provider,
-            taskId: event.taskId,
-            process: "requested",
-            launchId: null,
-            pid: null,
-            startTime: null,
-            ready: false,
-            sessionId: null,
-            mcpVersion: null,
-            turn: null,
-            paused: null,
-            detail: "",
-            capabilities: event.capabilities,
-          },
-        },
-      }
-    case "AgentRelaunchRequested":
-      return patchAgent(team, event.agentId, {
-        // A new session for a provider that does not resume, so its new id is expected.
-        ...(own(team.agents, event.agentId)?.capabilities.resumesSession === true ? {} : { sessionId: null }),
-        process: "requested",
-        launchId: null,
-        pid: null,
-        startTime: null,
-        ready: false,
-        mcpVersion: null,
-        turn: null,
-        paused: null,
-        detail: "",
-      })
-    case "LaunchStarting":
-      return patchAgent(team, event.agentId, { process: "starting", launchId: event.launchId })
-    case "LaunchRunning":
-      return patchAgent(team, event.agentId, { process: "running", pid: event.pid, startTime: event.startTime })
-    case "AgentEnded":
-      return patchAgent(team, event.agentId, { process: event.outcome, turn: null, detail: event.detail })
-    case "PlanProposed":
-      return { ...team, planVersion: event.version, pending: { version: event.version, plan: event.plan } }
-    case "PlanDecided":
-      return { ...team, pending: null, approved: event.approved ? team.pending : team.approved }
-    case "QuestionAsked":
-      return {
-        ...team,
-        questions: [
-          ...team.questions,
-          {
-            id: event.questionId,
-            agentId: event.agentId,
-            text: event.text,
-            status: "lead",
-            escalation: null,
-            answer: null,
-          },
-        ],
-      }
-    case "QuestionEscalated":
-      return patchQuestion(team, event.questionId, { status: "user", escalation: event.text })
-    case "QuestionAnswered":
-      return patchQuestion(team, event.questionId, {
-        status: "answered",
-        answer: { by: event.by, text: event.text },
-      })
-    case "ResultSubmitted":
-      return { ...team, results: { ...team.results, [event.taskId]: event.summary } }
-    case "ReviewSubmitted":
-      return { ...team, review: { verdict: event.verdict, summary: event.summary } }
-    case "MessageQueued":
-      return {
-        ...team,
-        messages: [
-          ...team.messages,
-          {
-            id: event.messageId,
-            to: event.to,
-            kind: event.kind,
-            body: event.body,
-            delivery: event.delivery,
-            turnId: null,
-          },
-        ],
-      }
-    case "MessageRequeued":
-      return patchMessages(team, [event.messageId], { delivery: "queued", turnId: null })
-    case "MessagesHeld":
-      return patchMessages(team, event.messageIds, { delivery: event.delivery })
-    case "TurnSending":
-      return patchMessages(
-        patchAgent(team, event.agentId, { turn: { id: event.turnId, phase: "sending", providerTurnId: null } }),
-        event.messageIds,
-        { delivery: "sending", turnId: event.turnId },
-      )
-    case "TurnStarted":
-      return {
-        ...patchAgent(team, event.agentId, {
-          turn: { id: event.turnId, phase: "active", providerTurnId: event.providerTurnId },
-        }),
-        messages: team.messages.map((m) => (m.turnId === event.turnId ? { ...m, delivery: "delivered" as const } : m)),
-      }
-    case "TurnEnded":
-      return patchAgent(team, event.agentId, {
-        turn: null,
-        paused: event.outcome === "completed" ? null : event.outcome,
-      })
-    case "LaunchReady":
-      return patchAgent(team, event.agentId, {
-        ready: true,
-        sessionId: event.sessionId,
-        mcpVersion: event.mcpVersion,
-      })
-    case "AgentContinued":
-      return patchAgent(team, event.agentId, { paused: null })
-    case "ApprovalDenied":
-      return team
-    case "ApprovalRequested":
-      return {
-        ...team,
-        approvals: [
-          ...team.approvals,
-          {
-            id: event.approvalId,
-            agentId: event.agentId,
-            launchId: event.launchId,
-            key: event.key,
-            turnId: event.turnId,
-            request: event.request,
-            state: "pending",
-            note: null,
-          },
-        ],
-      }
-    case "ApprovalDecided":
-      return patchApproval(team, event.approvalId, {
-        state: event.approve ? "approved" : "denied",
-        note: event.note,
-      })
-    case "ApprovalSettled":
-      return patchApproval(team, event.approvalId, { state: event.state })
-    case "ActionUnapproved":
-      return {
-        ...team,
-        unapproved: [
-          ...team.unapproved,
-          { agentId: event.agentId, launchId: event.launchId, tool: event.tool, detail: event.detail },
-        ],
-      }
-    case "WorktreeCreated":
-      return {
-        ...team,
-        worktrees: { ...team.worktrees, [event.agentId]: { path: event.path, branch: event.branch, base: event.base } },
-      }
-    case "ScopeChecked":
-      return { ...team, scopes: { ...team.scopes, [event.taskId]: { changed: event.changed, outside: event.outside } } }
-    case "TeamFaulted":
-      return { ...team, faults: [...team.faults, { agentId: event.agentId, reason: event.reason }] }
-    case "TeamStatusChanged":
-      return { ...team, status: event.status }
-  }
-}
-
-// ---- decide ----------------------------------------------------------------
 
 export type Decision =
   | {
@@ -277,14 +42,7 @@ const accept = (events: ReadonlyArray<Event>, result: unknown = { ok: true }): D
   result,
 })
 
-export const hasEnded = (process: ProcessStatus) => process === "stopped" || process === "interrupted"
 const mayBeAlive = (process: ProcessStatus) => process === "starting" || process === "running" || process === "unknown"
-
-/** The current launch of a running agent in an active team. Nothing else may act. */
-export const isCurrentAgent = (team: Team, agentId: string, launchId: string): boolean => {
-  const agent = own(team.agents, agentId)
-  return team.status === "active" && agent?.process === "running" && agent.launchId === launchId
-}
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -837,66 +595,6 @@ const decideCommand = (team: Team, actor: Actor, command: Command, context: Deci
   }
   if (isAgentCommand(command)) return reject("only an agent can send this command")
   return actor._tag === "User" ? decideUser(team, command, context) : decideSystem(team, command)
-}
-
-// ---- intents ---------------------------------------------------------------
-
-/**
- * The side effects a state asks for, each with a key. `decide` emits an intent when its key
- * appears: something that was not wanted before this command is wanted after it. A wanted
- * effect that is already waiting is not asked for twice, and the executor checks the state
- * again before acting, so an intent whose moment has passed does nothing.
- */
-const wanted = (team: Team): ReadonlyArray<readonly [string, Intent]> => {
-  const out: Array<readonly [string, Intent]> = []
-  // Decisions first, as the prototype did, so an answer is written before anything else.
-  for (const a of team.approvals) {
-    if (a.state === "approved" || a.state === "denied")
-      out.push([`answer:${a.id}`, { _tag: "AnswerApproval", approvalId: a.id }])
-  }
-  for (const agent of Object.values(team.agents)) {
-    const { taskId } = agent
-    if (
-      taskId !== null &&
-      own(team.worktrees, agent.id) !== undefined &&
-      own(team.results, taskId) !== undefined &&
-      own(team.scopes, taskId) === undefined &&
-      agent.turn === null
-    ) {
-      out.push([`scope:${taskId}`, { _tag: "CheckScope", taskId }])
-    }
-  }
-  for (const agent of Object.values(team.agents)) {
-    if (team.status === "stopping") {
-      // Includes "unknown", because the user asked to stop everything.
-      if (!hasEnded(agent.process) && agent.process !== "requested" && agent.launchId !== null) {
-        const { launchId, pid } = agent
-        out.push([`stop:${agent.id}:${launchId}:${pid}`, { _tag: "StopLaunch", agentId: agent.id, launchId, pid }])
-      }
-    } else if (team.status === "active") {
-      if (agent.process === "requested") out.push([`start:${agent.id}`, { _tag: "StartLaunch", agentId: agent.id }])
-      else if (
-        agent.process === "running" &&
-        agent.launchId !== null &&
-        agent.ready &&
-        agent.paused === null &&
-        agent.turn === null &&
-        team.messages.some((m) => m.to === agent.id && m.delivery === "queued")
-      ) {
-        out.push([
-          `send:${agent.id}:${agent.launchId}`,
-          { _tag: "SendTurn", agentId: agent.id, launchId: agent.launchId },
-        ])
-      }
-    }
-  }
-  return out
-}
-
-/** The intents whose keys are wanted after the events and were not wanted before them. */
-export const intentsFor = (before: Team, after: Team): ReadonlyArray<Intent> => {
-  const already = new Set(wanted(before).map(([key]) => key))
-  return wanted(after).flatMap(([key, intent]) => (already.has(key) ? [] : [intent]))
 }
 
 export const decide = (team: Team, actor: Actor, command: Command, context: DecideContext): Decision => {

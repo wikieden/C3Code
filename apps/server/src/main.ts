@@ -14,7 +14,7 @@ import { ADAPTERS, capabilitiesOf } from "./adapters.ts"
 import { McpConnections, Providers, routes } from "./http.ts"
 import { prepareDataDir, UnsafeDataDir, writeSecretFile } from "./security/files.ts"
 import { newSecret, Security } from "./security/Security.ts"
-import * as Supervisor from "./Supervisor.ts"
+import * as Supervisor from "./supervisor/Supervisor.ts"
 import * as TeamStore from "./TeamStore.ts"
 
 interface Config {

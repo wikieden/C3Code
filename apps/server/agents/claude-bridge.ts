@@ -31,7 +31,7 @@ import { dirname, join } from "node:path"
 import { proxyEnv, proxySummary } from "../src/proxy.ts"
 import { agentBaseEnv } from "../src/shellEnv.ts"
 import { fileURLToPath } from "node:url"
-import { toolsForRole } from "../src/domain.ts"
+import { toolsForRole } from "../src/domain/index.ts"
 import { WORKER_TOOLS, WORKER_WRITE_TOOLS } from "../src/adapterKit.ts"
 import type { Role } from "@c3code/contracts"
 import {

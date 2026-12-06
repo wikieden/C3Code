@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
-import type { Team } from "../src/domain.ts"
+import type { Team } from "../src/domain/index.ts"
 import { compareOutside, snapshotFolder, snapshotRepo } from "../src/outsideCheck.ts"
 import type { Behavior, WorkStep } from "../sim/script.ts"
 import { mcpClient, pause, plan, task, World } from "./harness.ts"

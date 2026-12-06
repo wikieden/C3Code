@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
-import type { Team } from "../src/domain.ts"
+import type { Team } from "../src/domain/index.ts"
 import { type FakeDshOptions, fakeDsh } from "./fakeDsh.ts"
 import { isAlive, plan, World } from "./harness.ts"
 
