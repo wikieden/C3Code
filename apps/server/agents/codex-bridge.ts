@@ -521,6 +521,7 @@ const start = async (hello: BridgeHello) => {
   const tools = [...(ours?.tools ?? [])]
   // Not ready until the account has been read (a failure here fails the start).
   await accountRead
+  report.set("readyAt", Date.now())
   report.set("ready", { connected, startupStatus: startup.get(SERVER) ?? null, otherServers: others })
   report.write()
   isReady = connected

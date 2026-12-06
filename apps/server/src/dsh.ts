@@ -44,6 +44,8 @@ const valuesOf = (args: ReadonlyArray<string>, flag: string) =>
 
 /** Why this dsh launch must not start, or null when every safeguard is in place. */
 export const checkDshProgram = (program: ProgramConfig): string | null => {
+  // The checks below read the arguments; they mean something only if Node runs them.
+  if (program.command !== process.execPath) return "dsh's bridge must run with the Node that runs C3Code"
   const [bridge, ...bridgeArgs] = program.args
   if (bridge === undefined || resolve(bridge) !== ACP_BRIDGE) return "dsh must run through C3Code's ACP bridge"
   if (!valuesOf(bridgeArgs, "--require-stderr").some((v) => v.includes(ASK_PLUGIN_LOADED))) {

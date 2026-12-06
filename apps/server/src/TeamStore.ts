@@ -63,7 +63,7 @@ export class TeamStore extends Context.Service<
     /**
      * Finds who owns a token while that launch's processes may still be running, even if the
      * team is stopping. Only for closing its MCP session: an agent that is being stopped
-     * closes the session on its way out, and that must not fail (M1 report 10.4, Codex 401).
+     * closes the session on its way out, and that must not fail (M1 report 10.4: HTTP 401).
      */
     readonly authenticateClosing: (token: string) => Effect.Effect<AgentIdentity | null, SqlError | Schema.SchemaError>
     /** Team ids with new commits. The supervisor is the only reader. */

@@ -125,6 +125,20 @@ const crashPoint = (crashAt: string | undefined) => (point: string, agent: Agent
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0)
   })
 
+/** The agent an intent is about, for crash points. */
+const agentOfIntent = (team: Team, intent: Intent): Agent | undefined => {
+  switch (intent._tag) {
+    case "AnswerApproval": {
+      const approval = team.approvals.find((a) => a.id === intent.approvalId)
+      return approval === undefined ? undefined : own(team.agents, approval.agentId)
+    }
+    case "CheckScope":
+      return Object.values(team.agents).find((a) => a.taskId === intent.taskId)
+    default:
+      return own(team.agents, intent.agentId)
+  }
+}
+
 export const layer = (options: SupervisorOptions) =>
   Layer.effectContext(
     Effect.gen(function* () {
@@ -452,8 +466,7 @@ export const layer = (options: SupervisorOptions) =>
         for (const entry of pending) {
           if (!(yield* Effect.orDie(store.markIntent(entry.id, "pending", "started")))) continue
           const team = yield* Effect.orDie(store.load(teamId))
-          const agentId = "agentId" in entry.intent ? entry.intent.agentId : null
-          yield* crash(`intent:${entry.intent._tag}`, agentId === null ? undefined : own(team.agents, agentId))
+          yield* crash(`intent:${entry.intent._tag}`, agentOfIntent(team, entry.intent))
           const acted = yield* carryOut(teamId, entry.intent)
           yield* Effect.orDie(store.markIntent(entry.id, "started", acted ? "done" : "skipped"))
         }

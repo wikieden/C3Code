@@ -205,5 +205,8 @@ export const mcpRoutes = McpServer.layerHttp({
   version: "0.1.0",
   path: "/mcp",
   protocols: [McpProtocol.v2025_06_18, McpProtocol.v2026_07_28],
+  // Codex ends its 2025-06-18 session with DELETE as it stops. Without this the answer is
+  // 405. AgentAuth has checked the launch's credential first.
+  allowSessionTermination: true,
   registrations: McpServer.toolkit(AgentToolkit).pipe(Layer.provide(RoleTools.layer), Layer.provide(Handlers)),
 }).pipe(Layer.provide(AgentAuth))

@@ -197,6 +197,13 @@ describe("M5 criterion 5: dsh only with C3Code's safeguards", () => {
     expect(events()).toEqual([])
   })
 
+  it("is not started by another program with the right arguments", async () => {
+    const { events } = await setup("ok", { command: "/bin/sh" })
+    const team = await world.untilTeam("the refusal", (t) => t.agents["w-api"]?.process === "interrupted")
+    expect(team.agents["w-api"]!.detail).toContain("must run with the Node that runs C3Code")
+    expect(events()).toEqual([])
+  })
+
   it("stops the team when the plugin does not report that it loaded", async () => {
     await setup("ok", { silentPlugin: true })
     const team = await world.untilTeam("the stop", (t) => t.status === "stopped")

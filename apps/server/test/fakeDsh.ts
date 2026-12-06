@@ -9,6 +9,8 @@ import { join, resolve } from "node:path"
 import { ACP_BRIDGE, ASK_PLUGIN, ASK_PLUGIN_LOADED, askPatch, DSH_PATCH, DSH_TESTED_VERSION } from "../src/dsh.ts"
 
 const FAKE_ACP = resolve(import.meta.dirname, "fixtures/fake-acp.ts")
+const PLAYER = resolve(import.meta.dirname, "../src/replay/player.ts")
+const TEE = resolve(import.meta.dirname, "replays/tee.ts")
 
 export interface FakeDshOptions {
   readonly mode: string
@@ -20,6 +22,12 @@ export interface FakeDshOptions {
   readonly withoutRequireStderr?: boolean
   /** The install does not print the "loaded" line, as when the plugin fails to load. */
   readonly silentPlugin?: boolean
+  /** Record the ACP lines both ways into this folder, for replays (test/replays/record.ts). */
+  readonly tee?: string
+  /** Play replays from `dir` instead of running the fake agent (src/replay/player.ts). */
+  readonly replay?: { readonly dir: string; readonly state: string }
+  /** Another program to run the bridge with, for the check that only Node may. */
+  readonly command?: string
   /** Arguments for the bridge, such as --report. */
   readonly bridgeArgs?: ReadonlyArray<string>
 }
@@ -42,8 +50,17 @@ export const fakeDsh = (dir: string, options: FakeDshOptions) => {
       options.silentPlugin === true
         ? ""
         : `if (loaded) process.stderr.write(${JSON.stringify(`${ASK_PLUGIN_LOADED}\n`)})`,
-      `process.argv = [process.argv[0], ${JSON.stringify(FAKE_ACP)}, ${JSON.stringify(options.mode)}, ${JSON.stringify(options.log)}]`,
-      `await import(${JSON.stringify(FAKE_ACP)})`,
+      ...(options.replay !== undefined
+        ? [
+            `process.argv = [process.argv[0], ${JSON.stringify(PLAYER)}, "--dir", ${JSON.stringify(options.replay.dir)}, "--state", ${JSON.stringify(options.replay.state)}]`,
+            `await import(${JSON.stringify(PLAYER)})`,
+          ]
+        : options.tee !== undefined
+          ? [`await import(${JSON.stringify(TEE)}).then((m) => m.tee(${JSON.stringify(options.tee)}, [${JSON.stringify(FAKE_ACP)}, ${JSON.stringify(options.mode)}, ${JSON.stringify(options.log)}]))`]
+          : [
+              `process.argv = [process.argv[0], ${JSON.stringify(FAKE_ACP)}, ${JSON.stringify(options.mode)}, ${JSON.stringify(options.log)}]`,
+              `await import(${JSON.stringify(FAKE_ACP)})`,
+            ]),
       "",
     ].join("\n"),
   )
@@ -57,7 +74,7 @@ export const fakeDsh = (dir: string, options: FakeDshOptions) => {
     ...(options.withoutAskPatch === true ? [] : ["--patch", askPatchPath]),
   ]
   return {
-    command: process.execPath,
+    command: options.command ?? process.execPath,
     args: [
       ACP_BRIDGE,
       "--agent",

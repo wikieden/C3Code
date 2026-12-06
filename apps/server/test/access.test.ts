@@ -347,6 +347,29 @@ describe.each(["2025-06-18", "2026-07-28"])("E5, C: identity and permissions wit
     }).pipe(Effect.scoped),
   )
 
+  it.live("M5 criterion 6: the MCP session can be closed while the launch ends, and not after", () =>
+    Effect.gen(function* () {
+      const t = yield* setup(version)
+      const lead = yield* t.team("team", plan([task("api")]))
+      const second = mcpClient(`${t.url}/mcp`, lead.token, { version })
+      yield* Effect.promise(second.connect)
+      yield* t.user("team", { _tag: "StopTeam" })
+      // While stopping, the credential works only for closing (2026-07-28 has no session).
+      expect((yield* t.call(lead, "submit_result", { summary: "x" })).status).toBe(401)
+      expect(yield* Effect.promise(lead.client.close)).toBe(version === "2025-06-18" ? 204 : null)
+      const system = { _tag: "System" } as const
+      yield* t.store.execute("team", system, null, {
+        _tag: "RecordEnd",
+        agentId: "lead",
+        launchId: lead.launchId,
+        confirmed: true,
+        detail: "",
+      })
+      // Once the launch has ended, closing is refused too.
+      expect(yield* Effect.promise(second.close)).toBe(version === "2025-06-18" ? 401 : null)
+    }).pipe(Effect.scoped),
+  )
+
   it.live("C6: the transaction rejects a launch that ended after login, even for a repeated request", () =>
     Effect.gen(function* () {
       const t = yield* setup(version)
