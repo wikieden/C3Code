@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs"
 import { createServer } from "node:http"
 import type { Capabilities, Provider } from "@c3code/contracts"
 import { ADAPTERS, capabilitiesOf } from "./adapters.ts"
+import { checkVersion, makeGit } from "./git/runner.ts"
 import { McpConnections, Providers, routes } from "./http.ts"
 import { prepareDataDir, UnsafeDataDir, writeSecretFile } from "./security/files.ts"
 import { newSecret, Security } from "./security/Security.ts"
@@ -27,6 +28,10 @@ interface Config {
   readonly crashAt?: string
   readonly access?: Supervisor.SupervisorOptions["access"]
   readonly repo?: string
+  /** Tests only (M6): the HOME C3Code's git sees, with its own global config. */
+  readonly gitHome?: string
+  /** Tests only (M6): one JSON line per git call C3Code makes. */
+  readonly gitLog?: string
   readonly providerEnv?: Supervisor.SupervisorOptions["providerEnv"]
   /** Tests only: declare other capabilities for a provider. */
   readonly capabilityOverrides?: Readonly<Partial<Record<Provider, Capabilities>>>
@@ -50,6 +55,15 @@ try {
 const launchCredential = newSecret()
 // Only this user can read it. It is never logged or put in a URL.
 writeSecretFile(paths.launchCredentialPath, launchCredential)
+
+// M6 plan 2.3: `merge-tree --write-tree` needs git 2.38.
+if (config.repo !== undefined) {
+  const tooOld = await checkVersion(makeGit({ workRoot: config.workRoot, home: config.gitHome }), config.repo)
+  if (tooOld !== null) {
+    console.error(`refusing to start: ${tooOld}`)
+    process.exit(2)
+  }
+}
 
 const capabilities = capabilitiesOf(config.capabilityOverrides)
 
