@@ -1,0 +1,31 @@
+{
+  "name": "c3code",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "versions": "node scripts/versions.ts",
+    "typecheck": "effect-tsgo tsc -p packages/contracts/tsconfig.json && effect-tsgo tsc -p apps/server/tsconfig.json",
+    "typecheck:plain": "tsc -p packages/contracts/tsconfig.json && tsc -p apps/server/tsconfig.json",
+    "lint": "oxlint --deny-warnings",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
+    "test": "pnpm -r --workspace-concurrency=1 test",
+    "build": "pnpm -r build",
+    "check": "pnpm versions && pnpm typecheck && pnpm typecheck:plain && pnpm lint && pnpm fmt:check && pnpm test && pnpm build"
+  },
+  "devDependencies": {
+    "@effect/tsgo": "0.74.1",
+    "@types/node": "catalog:",
+    "oxfmt": "0.79.0",
+    "oxlint": "1.95.0",
+    "typescript": "7.0.2"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "26.13.1",
+      "onFail": "download"
+    }
+  },
+  "packageManager": "pnpm@12.16.1+sha512.091d1dee7927575661b25dab3c2ae31cafc1c54d6b71ed6a6600cf0c1cb10434a447eae14015f1b23e2e6bedeed79df94a932e2164d2832280dce3fb32f656d1"
+}

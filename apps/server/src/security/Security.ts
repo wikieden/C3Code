@@ -1,0 +1,145 @@
+/**
+ * Local security (release-plan 2.1, M5 plan 2.6).
+ *
+ *   - The server listens on 127.0.0.1 only (main.ts has no option to change that).
+ *   - A one-time launch credential is written to a file only this user can read. A client
+ *     exchanges it once, within five minutes, at POST /auth/session for a session: a
+ *     browser gets an HttpOnly, SameSite=Strict cookie; a client without an Origin header
+ *     also gets the session token to send as `Authorization: Bearer`.
+ *   - Every HTTP request and WebSocket upgrade is checked here first: Host must be
+ *     127.0.0.1:<port> or localhost:<port>; an Origin, when sent, must be that same origin;
+ *     and the caller must be authenticated. /mcp is checked by the agents' own credential
+ *     (transport/mcp.ts) and /auth/session by the launch credential.
+ *   - Sessions are kept in memory: a restart makes a new launch credential.
+ */
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as HttpRouter from "effect/http/HttpRouter"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import * as Layer from "effect/Layer"
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
+
+export const SESSION_COOKIE = "c3code_session"
+export const LAUNCH_CREDENTIAL_TTL_MS = 5 * 60_000
+
+/** Paths that are not checked for a user session; each has its own credential. */
+export const AGENT_PATH = "/mcp"
+export const EXCHANGE_PATH = "/auth/session"
+
+const digest = (text: string) => createHash("sha256").update(text).digest()
+const same = (a: string, b: Buffer) => timingSafeEqual(digest(a), b)
+
+export const newSecret = () => randomBytes(32).toString("base64url")
+
+export class Security extends Context.Service<
+  Security,
+  {
+    readonly port: number
+    /** Uses the launch credential up. Returns a new session token, or null. */
+    readonly exchange: (credential: string) => string | null
+    readonly isSession: (token: string) => boolean
+  }
+>()("c3code/Security") {
+  static readonly layer = (options: {
+    readonly port: number
+    readonly launchCredential: string
+    readonly ttlMs?: number | undefined
+    readonly now?: () => number
+  }) =>
+    Layer.sync(Security, () => {
+      const now = options.now ?? Date.now
+      const deadline = now() + (options.ttlMs ?? LAUNCH_CREDENTIAL_TTL_MS)
+      let launch: Buffer | null = digest(options.launchCredential)
+      // Only hashes are kept, so a memory dump of the map does not give a session away.
+      const sessions = new Set<string>()
+      return {
+        port: options.port,
+        exchange: (credential) => {
+          const expected = launch
+          if (expected === null || !same(credential, expected)) return null
+          // Used once, even when it has expired.
+          launch = null
+          if (now() > deadline) return null
+          const token = newSecret()
+          sessions.add(digest(token).toString("hex"))
+          return token
+        },
+        isSession: (token) => sessions.has(digest(token).toString("hex")),
+      }
+    })
+}
+
+export const bearer = (request: HttpServerRequest.HttpServerRequest): string | null =>
+  /^Bearer ([A-Za-z0-9_-]{20,})$/.exec(request.headers.authorization ?? "")?.[1] ?? null
+
+const cookie = (request: HttpServerRequest.HttpServerRequest): string | null => {
+  for (const part of (request.headers.cookie ?? "").split(";")) {
+    const [name, ...rest] = part.trim().split("=")
+    if (name === SESSION_COOKIE) return rest.join("=")
+  }
+  return null
+}
+
+/** The user's session from the cookie or the Authorization header. */
+export const isUser = (request: HttpServerRequest.HttpServerRequest) =>
+  Effect.map(Security, (security) => {
+    const token = bearer(request) ?? cookie(request)
+    return token !== null && security.isSession(token)
+  })
+
+const status = (code: number) => HttpServerResponse.empty({ status: code })
+
+const pathOf = (url: string) => {
+  try {
+    return new URL(url, "http://127.0.0.1").pathname
+  } catch {
+    return null
+  }
+}
+
+/** True when Host and Origin show the request came to this server from itself. */
+export const isLocal = (request: HttpServerRequest.HttpServerRequest, port: number) => {
+  const { host, origin } = request.headers
+  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return false
+  // A web page on another site, a sandboxed frame ("null") or file:// all send another Origin.
+  return origin === undefined || origin === `http://${host}`
+}
+
+/**
+ * Runs before routing, for every request, including WebSocket upgrades and paths with no
+ * route: Host and Origin first (403), then the user's session (401).
+ */
+export const guard = HttpRouter.middleware(
+  Effect.gen(function* () {
+    const security = yield* Security
+    return (httpEffect) =>
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest
+        if (!isLocal(request, security.port)) return status(403)
+        const path = pathOf(request.url)
+        if (path === null) return status(400)
+        if (path === AGENT_PATH || path === EXCHANGE_PATH) return yield* httpEffect
+        if (!(yield* isUser(request))) return status(401)
+        return yield* httpEffect
+      })
+  }),
+  { global: true },
+)
+
+/** POST /auth/session: the launch credential, once, for a session. */
+export const exchangeRoute = HttpRouter.add(
+  "POST",
+  EXCHANGE_PATH,
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest
+    const security = yield* Security
+    const credential = bearer(request)
+    const token = credential === null ? null : security.exchange(credential)
+    if (token === null) return status(401)
+    const cookieHeader = `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/`
+    // A browser always sends Origin on this POST, and gets only the cookie.
+    const body = request.headers.origin === undefined ? { token } : {}
+    return HttpServerResponse.jsonUnsafe(body, { headers: { "set-cookie": cookieHeader, "cache-control": "no-store" } })
+  }),
+)

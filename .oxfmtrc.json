@@ -1,0 +1,15 @@
+{
+  "printWidth": 120,
+  "semi": false,
+  "ignorePatterns": [
+    ".claude/**",
+    ".github/**",
+    "work/**",
+    "**/*.md",
+    "*.html",
+    "*.js",
+    "pnpm-lock.yaml",
+    "ci/*.yaml",
+    "packages/contracts/schema/**"
+  ]
+}

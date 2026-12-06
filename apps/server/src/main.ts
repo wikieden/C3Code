@@ -1,0 +1,86 @@
+/**
+ * The C3Code server. It listens on 127.0.0.1 only and has no option to change that
+ * (release-plan 2.1). Usage: main.ts <config.json>
+ */
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer"
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
+import * as Effect from "effect/Effect"
+import * as HttpRouter from "effect/http/HttpRouter"
+import * as Layer from "effect/Layer"
+import { readFileSync } from "node:fs"
+import { createServer } from "node:http"
+import type { Capabilities, Provider } from "@c3code/contracts"
+import { ADAPTERS, capabilitiesOf } from "./adapters.ts"
+import { McpConnections, Providers, routes } from "./http.ts"
+import { prepareDataDir, UnsafeDataDir, writeSecretFile } from "./security/files.ts"
+import { newSecret, Security } from "./security/Security.ts"
+import * as Supervisor from "./Supervisor.ts"
+import * as TeamStore from "./TeamStore.ts"
+
+interface Config {
+  readonly port: number
+  /** Holds the database and the launch credential. Must be 0700, or it is created so. */
+  readonly dataDir: string
+  readonly providers: Supervisor.SupervisorOptions["providers"]
+  readonly workRoot: string
+  readonly readyTimeoutMs?: number
+  readonly crashAt?: string
+  readonly access?: Supervisor.SupervisorOptions["access"]
+  readonly repo?: string
+  readonly providerEnv?: Supervisor.SupervisorOptions["providerEnv"]
+  /** Tests only: declare other capabilities for a provider. */
+  readonly capabilityOverrides?: Readonly<Partial<Record<Provider, Capabilities>>>
+  /** Tests only: how long the launch credential can be exchanged. */
+  readonly launchCredentialTtlMs?: number
+}
+
+const configPath = process.argv[2]
+if (configPath === undefined) throw new Error("usage: main.ts <config.json>")
+const config = JSON.parse(readFileSync(configPath, "utf8")) as Config
+
+process.umask(0o077)
+let paths: ReturnType<typeof prepareDataDir>
+try {
+  paths = prepareDataDir(config.dataDir)
+} catch (error) {
+  if (!(error instanceof UnsafeDataDir)) throw error
+  console.error(`refusing to start: ${error.message}`)
+  process.exit(2)
+}
+const launchCredential = newSecret()
+// Only this user can read it. It is never logged or put in a URL.
+writeSecretFile(paths.launchCredentialPath, launchCredential)
+
+const capabilities = capabilitiesOf(config.capabilityOverrides)
+
+const supervisor = Supervisor.layer({
+  mcpUrl: `http://127.0.0.1:${config.port}/mcp`,
+  providers: config.providers,
+  workRoot: config.workRoot,
+  readyTimeoutMs: config.readyTimeoutMs,
+  crashAt: config.crashAt,
+  access: config.access,
+  repo: config.repo,
+  providerEnv: config.providerEnv,
+})
+
+const server = HttpRouter.serve(routes, { disableLogger: true }).pipe(
+  Layer.provide(supervisor),
+  Layer.provide(McpConnections.layer),
+  Layer.provide(
+    Layer.succeed(Providers, {
+      all: Object.keys(ADAPTERS) as ReadonlyArray<Provider>,
+      configured: Object.keys(config.providers),
+      capabilities,
+    }),
+  ),
+  Layer.provide(Security.layer({ port: config.port, launchCredential, ttlMs: config.launchCredentialTtlMs })),
+  Layer.provide(TeamStore.layerSqlite(paths.dbPath, { capabilities })),
+  Layer.provide(NodeHttpServer.layer(createServer, { host: "127.0.0.1", port: config.port })),
+)
+
+NodeRuntime.runMain(
+  Effect.log(
+    `C3Code server on http://127.0.0.1:${config.port}/ (node ${process.version}). The launch credential is in ${paths.launchCredentialPath}`,
+  ).pipe(Effect.andThen(Layer.launch(server))),
+)
