@@ -19,6 +19,10 @@ const chooseBackend = async (): Promise<{ backend: Backend; scenes: ReadonlyArra
     const scenes = await import("../fixtures/scenes.ts")
     const made = mock.makeMockBackend(mock.readOptions(location.search))
     ;(window as { c3mock?: unknown }).c3mock = { world: made.world, team: scenes.TEAM }
+    // For the hands-on checks (M7 plan 5.1): `&arrive=10` lets the held backend worker go
+    // after 10 seconds, so an approval arrives while the tester types.
+    const arrive = Number(new URLSearchParams(location.search).get("arrive") ?? 0)
+    if (arrive > 0) setTimeout(() => made.world.release(scenes.TEAM, "w-backend"), arrive * 1000)
     return { backend: made.backend, scenes: scenes.SCENE_NAMES }
   }
   return { backend: makeRpcBackend(location), scenes: null }

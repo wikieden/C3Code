@@ -104,3 +104,9 @@ test("a real input-method composition in Chromium: Enter commits, does not send"
   await expect(box(page)).toHaveValue("速率")
   await expect(page.locator("[data-delivery]")).toHaveCount(0)
 })
+
+test("the hands-on checklist's timer (&arrive=) brings an approval in", async ({ page }) => {
+  await open(page, "working&arrive=1")
+  await expect(page.locator("#tray")).toHaveCount(0)
+  await expect(page.locator("#tray")).toContainText("第 1 项，共 1 项", { timeout: 5_000 })
+})

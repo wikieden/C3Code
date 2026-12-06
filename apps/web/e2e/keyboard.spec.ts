@@ -36,7 +36,7 @@ test("from a goal to a saved branch, with the keyboard only", async ({ page }) =
   await expect(page.locator("#tray-heading")).toBeFocused()
   expect(await focused(page)).toContain("的问题")
 
-  // Decline-with-a-note is covered in interactions.spec.ts; here the question is answered.
+  // Declining with a note has its own test below; here the question is answered.
   await go(page, "回答")
   await page.keyboard.type("账号和 IP 都计算。")
   await go(page, "发送回答")
@@ -64,6 +64,24 @@ test("from a goal to a saved branch, with the keyboard only", async ({ page }) =
   await page.keyboard.press("Enter")
   await expect(page.getByText("已保存到本地分支 c3code/login-limit。没有推送。")).toBeVisible()
 
+  await expectNoPointer(page)
+  expect(errors).toEqual([])
+})
+
+test("decline an approval with a note, with the keyboard only", async ({ page }) => {
+  const errors = errorsOf(page)
+  await open(page, "needs", 15)
+  await go(page, "拒绝")
+  await page.keyboard.press("Enter")
+  // The note field takes focus; the agent cannot read it in its reply, so it says when it goes.
+  await expect(page.getByRole("textbox", { name: "拒绝说明（可选）" })).toBeFocused()
+  await page.keyboard.type("先不要跑全部测试，只跑登录相关的。")
+  await go(page, "拒绝并发送说明")
+  await page.keyboard.press("Enter")
+  await expect(page.locator("#tray-heading")).toBeFocused()
+  await expect(page.locator("#tray-heading")).toContainText("的问题")
+  await expect(page.locator("[data-record=approval]")).toContainText("拒绝")
+  await expect(page.locator("[data-record=approval]")).toContainText("说明：先不要跑全部测试，只跑登录相关的。")
   await expectNoPointer(page)
   expect(errors).toEqual([])
 })
