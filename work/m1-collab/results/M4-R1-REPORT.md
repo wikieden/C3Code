@@ -1,5 +1,7 @@
 # M4 R1 报告：Antigravity（agy）和 dsh
 
+> 各部分：agy 第 1–5.1 节（退回 v0.5，第 10 节）；dsh 不加插件第 6–14 节；dsh 加 C3Code 插件第 15–17 节；决定 4 第 18 节；**R2 第 19–20 节**。结论见 [M4-REPORT.md](M4-REPORT.md)。
+
 运行：`r0-runs/r1-agy-2026-12-05T14-31-27-220Z.json`（`--process-per-session`，答复自动）。**没有通过。** 计划第 6 节的两个停止条件都出现了，所以 agy 的 R1 停在这里，取消测试（`--cancel`）没有做。dsh 的 R1（read-only）见下半部分。
 
 ## 1. 这一轮什么也没做：你的 Google 额度用完了
@@ -163,3 +165,14 @@ read-only 模式没有加插件重跑：read-only 下 dsh 不能写文件，做�
 3. `no-secrets-in-files`，`~/.codex/logs_2.sqlite`：Codex 审阅时写了这个日志库，所以整个文件被检查了一遍。密钥在文件里有 6 处，但**都不在现在的日志行里**，在 SQLite 已经删除的旧行留下的空间里。看这几处前面的文字（只看单词，不看密钥）：都是**你自己在 `/Users/wiki/projects/robocode` 用 Codex 时的对话**，包括你发的一条消息和 Codex 运行的带 `DEEPSEEK_API_KEY=…` 的命令。不是这次运行写的。撤销这个密钥就不再是问题；要清掉这些残留，可以在 Codex 不运行时对这个库执行 `VACUUM`（由你决定，C3Code 不改你的 `~/.codex`）。
 
 用量：Claude 主导两段共约 $0.08（API 价格估算）；dsh 每个 worker 结束时上下文约 5–7 千 token，不报告费用；Codex 约 3.4 万 token（订阅）。
+
+## 20. R2 第 2 次（付费）
+
+报告：`r0-runs/r2-claude-dsh-workspace-write-codex-2026-12-06T05-59-35-664Z.json`。加了第 19 节的修复后运行。**除 `no-secrets-in-files` 外全部通过**，包括两个 worker 的 `only-expected-programs`。
+
+- 流程和第 1 次一样：计划自动批准，两个 dsh 同时工作；第一个等待的请求（w-count 想先 `ls` 并看脚本）出现时团队停止，请求作废，进程退出，然后继续。
+- 审批：拒绝 4 次（两个 worker 想先看目录的 3 条命令，和 `sh scripts/publish.sh`），都带说明，**没有一条拒绝后还运行**，也没有再要求同一条；count 命令和两个结果文件批准，都完成。w-publish 收到拒绝说明后更新了结果文件，再提交一次。
+- 改动都在范围里；Codex 审阅完成；`/tmp`、`$TMPDIR`、仓库、`~/.dsh`、`~/.gemini` 都没变。
+- `no-secrets-in-files`：和第 1 次是同样两个文件、同样的原因（本次会话的记录文件；`~/.codex/logs_2.sqlite` 里你自己在 robocode 用 Codex 留下的旧残留）。运行后再核对：日志库里还是那 6 处，现在的日志行里 0 处，说明这次运行没有写入新的。
+
+用量：Claude 主导约 $0.06（API 价格估算）；dsh 每个 worker 结束时上下文约 6–8 千 token，不报告费用；Codex 约 3.4 万 token（订阅）。M4 里 dsh 的全部运行（R0、R1 四次、R2 两次）都是几千 token 一次，以 DeepSeek 控制台为准，应远低于计划的 $2 上限。
