@@ -2,6 +2,8 @@
  * Applies events to the team's state. No I/O, clocks or random values.
  */
 import type { Agent, Approval, Event, Message, Question, Team } from "@c3code/contracts"
+import type { Git } from "@c3code/contracts"
+import { emptyGit, patchTask, taskGit } from "./git.ts"
 import { own } from "./team.ts"
 
 const patchAgent = (team: Team, id: string, patch: Partial<Agent>): Team => {
@@ -24,6 +26,18 @@ const patchApproval = (team: Team, id: string, patch: Partial<Approval>): Team =
   ...team,
   approvals: team.approvals.map((a) => (a.id === id ? { ...a, ...patch } : a)),
 })
+
+/** Changes the Git state. Git events only follow GitEnabled, so it is never null here. */
+const patchGit = (team: Team, change: (git: Git) => Git): Team => ({ ...team, git: change(team.git ?? emptyGit) })
+
+/** The merged result changed: a review of an earlier result no longer applies. */
+const staleReview = (git: Git, commit: string | null): Git =>
+  git.review !== null && git.review.commit !== commit && git.review.status !== "voided"
+    ? { ...git, review: { ...git.review, status: "stale" } }
+    : git
+
+const withoutKey = <A>(record: Readonly<Record<string, A>>, key: string): Record<string, A> =>
+  Object.fromEntries(Object.entries(record).filter(([k]) => k !== key))
 
 export const evolve = (team: Team, event: Event): Team => {
   switch (event._tag) {
@@ -193,5 +207,150 @@ export const evolve = (team: Team, event: Event): Team => {
       return { ...team, faults: [...team.faults, { agentId: event.agentId, reason: event.reason }] }
     case "TeamStatusChanged":
       return { ...team, status: event.status }
+    // ---- M6 ----
+    case "GitEnabled":
+      return { ...team, git: emptyGit }
+    case "RepoInspected": {
+      const { version, head, refused, warnings, configHash } = event
+      return patchGit(team, (git) => ({ ...git, inspection: { version, head, refused, warnings, configHash } }))
+    }
+    case "BaseRecorded":
+      return patchGit(team, (git) => ({ ...git, base: event.commit, configHash: event.configHash }))
+    case "StartupFilesRecorded": {
+      const taskId = own(team.agents, event.agentId)?.taskId ?? null
+      if (taskId === null) return team
+      return patchGit(team, (git) =>
+        patchTask(git, taskId, {
+          startupFiles: [...new Set([...taskGit(git, taskId).startupFiles, ...event.files])].toSorted(),
+        }),
+      )
+    }
+    case "TaskRecorded": {
+      const { taskId, attempt, commit, changed, outside, unapproved, ignoredHash, ignoredComplete, markers } = event
+      const record = { attempt, commit, changed, outside, unapproved, ignoredHash, ignoredComplete, markers }
+      return {
+        ...patchGit(team, (git) => patchTask(git, taskId, { record })),
+        scopes: { ...team.scopes, [taskId]: { changed, outside } },
+      }
+    }
+    case "OutOfScopeAccepted":
+      return patchGit(team, (git) => patchTask(git, event.taskId, { outsideAccepted: true }))
+    case "UnapprovedConfirmed":
+      return patchGit(team, (git) => patchTask(git, event.taskId, { unapprovedConfirmed: true }))
+    case "ReworkRequested":
+      return {
+        ...patchGit(team, (git) => {
+          const conflict = event.conflict ? git.merge.conflict : null
+          const reworked = patchTask(git, event.taskId, {
+            attempt: taskGit(git, event.taskId).attempt + 1,
+            record: null,
+            outsideAccepted: false,
+            unapprovedConfirmed: false,
+            prepare: conflict === null ? null : "conflict",
+            conflictBase: conflict?.at ?? null,
+            resolution: null,
+          })
+          const merge = conflict === null ? reworked.merge : { ...reworked.merge, conflict: null }
+          // The result will change, so the review of the current one no longer applies.
+          return staleReview({ ...reworked, merge, reworks: git.reworks + 1 }, null)
+        }),
+        results: withoutKey(team.results, event.taskId),
+        scopes: withoutKey(team.scopes, event.taskId),
+      }
+    case "ReworkPrepared":
+      return patchGit(team, (git) => patchTask(git, event.taskId, { prepare: null }))
+    case "MergeRecorded": {
+      const { entries, commit, newFiles, newFilesComplete } = event
+      return patchGit(team, (git) =>
+        staleReview({ ...git, merge: { entries, commit, newFiles, newFilesComplete, conflict: null } }, commit),
+      )
+    }
+    case "ConflictFound": {
+      const { entries, at, taskId, files } = event
+      const conflict = { taskId, at, files, proposal: null, by: null, path: null, request: 0, markers: [] }
+      return patchGit(team, (git) =>
+        staleReview({ ...git, merge: { ...git.merge, entries, commit: at, newFiles: [], conflict } }, at),
+      )
+    }
+    case "ResolutionProposed":
+      return patchConflict(team, { proposal: event.text })
+    case "ResolutionChosen":
+      return patchConflict(team, { by: event.by })
+    case "ConflictWorktreeCreated":
+      return patchConflict(team, { path: event.path })
+    case "ResolutionSubmitted":
+      return patchConflict(team, { request: event.request, markers: [] })
+    case "ResolutionRejected":
+      return patchConflict(team, { markers: event.markers })
+    case "ConflictResolved":
+      return patchGit(team, (git) => {
+        const resolved = patchTask(git, event.taskId, { resolution: event.commit })
+        return { ...resolved, merge: { ...resolved.merge, conflict: null } }
+      })
+    case "GitBlocked": {
+      const { operation, reason, tasks } = event
+      return patchGit(team, (git) => ({ ...git, blocked: { operation, reason, tasks } }))
+    }
+    case "GitUnblocked":
+      return patchGit(team, (git) => {
+        const tasks = event.rerecord ? (git.blocked?.tasks ?? []) : []
+        // Recorded again: the new record replaces the old one, so its checks start over.
+        const cleared = tasks.reduce(
+          (g, taskId) =>
+            patchTask(g, taskId, {
+              record: null,
+              outsideAccepted: false,
+              unapprovedConfirmed: false,
+              resolution: null,
+            }),
+          git,
+        )
+        return { ...cleared, blocked: null }
+      })
+    case "ReviewRequested":
+      return { ...team, review: null }
+    case "ReviewWorktreeCreated":
+      return patchGit(team, (git) => ({
+        ...git,
+        review: { commit: event.commit, path: event.path, status: "ready", changed: [] },
+      }))
+    case "ReviewChecked":
+      return patchGit(team, (git) => {
+        if (git.review?.commit !== event.commit) return git
+        const status = event.changed.length > 0 ? "voided" : git.merge.commit === event.commit ? "current" : "stale"
+        return { ...git, review: { ...git.review, status, changed: event.changed } }
+      })
+    case "SaveRequested": {
+      const { request, branch, newFiles } = event
+      return patchGit(team, (git) => ({
+        ...git,
+        save: {
+          request,
+          branch,
+          newFiles,
+          status: "requested",
+          commit: null,
+          moved: false,
+          detail: null,
+          label: "unverified",
+        },
+      }))
+    }
+    case "SaveRecorded":
+      return patchSave(team, event.request, { status: "saved", commit: event.commit, moved: event.moved })
+    case "SaveFailed":
+      return patchSave(team, event.request, { status: event.uncertain ? "uncertain" : "failed", detail: event.reason })
   }
 }
+
+type Conflict = NonNullable<Git["merge"]["conflict"]>
+const patchConflict = (team: Team, patch: Partial<Conflict>): Team =>
+  patchGit(team, (git) =>
+    git.merge.conflict === null
+      ? git
+      : { ...git, merge: { ...git.merge, conflict: { ...git.merge.conflict, ...patch } } },
+  )
+
+type Save = NonNullable<Git["save"]>
+const patchSave = (team: Team, request: number, patch: Partial<Save>): Team =>
+  patchGit(team, (git) => (git.save?.request === request ? { ...git, save: { ...git.save, ...patch } } : git))

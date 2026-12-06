@@ -69,7 +69,15 @@ const connect = async () => {
 
 /** What a role's tool list should be, for an agent that claims a connection it never made. */
 const CLAIMED: Readonly<Record<string, ReadonlyArray<string>>> = {
-  lead: ["answer_question", "ask_user", "assign_task", "propose_plan", "start_review"],
+  lead: [
+    "answer_question",
+    "ask_user",
+    "assign_task",
+    "propose_plan",
+    "propose_resolution",
+    "request_rework",
+    "start_review",
+  ],
   worker: ["ask_lead", "submit_result"],
   reviewer: ["submit_review"],
 }

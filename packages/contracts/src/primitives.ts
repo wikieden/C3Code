@@ -29,3 +29,10 @@ export type ApprovalKind = typeof ApprovalKind.Type
  * `onExcessProperty: "error"` (found in M5), so the number of fields is checked too.
  */
 export const NoFields = Schema.Struct({}).check(Schema.isMaxProperties(0))
+
+/** A full git object id (SHA-1 or SHA-256). */
+export const CommitId = Schema.String.check(Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/))
+/** A new local branch's name. The server also checks it with `git check-ref-format --branch`. */
+export const BranchName = Schema.String.check(Schema.isPattern(/^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,100}$/))
+/** A path inside the repository, as git lists it. */
+export const RepoPath = Schema.String.check(Schema.isMaxLength(1000))

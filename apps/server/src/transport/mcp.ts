@@ -53,6 +53,8 @@ export const AgentToolkit = Toolkit.make(
   make("ask_lead"),
   make("submit_result"),
   make("submit_review"),
+  make("request_rework"),
+  make("propose_resolution"),
 )
 
 /**

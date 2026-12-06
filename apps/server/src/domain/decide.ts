@@ -19,6 +19,7 @@ import {
   toolsForRole,
 } from "@c3code/contracts"
 import { evolve } from "./evolve.ts"
+import { allMerged, MAX_REWORKS, reviewCurrent, taskGit, workerOf } from "./git.ts"
 import { intentsFor } from "./intents.ts"
 import { type DecideContext, hasEnded, isCurrentAgent, MAX_AGENTS, own } from "./team.ts"
 
@@ -71,7 +72,7 @@ class Draft {
     })
   }
   /** Ends a launch. Waiting messages are kept but never sent automatically. */
-  end(agent: Agent, outcome: "stopped" | "interrupted" | "unknown", detail: string) {
+  end(agent: Agent, outcome: "stopped" | "interrupted" | "unknown" | "finished", detail: string) {
     const mine = this.team.messages.filter((m) => m.to === agent.id)
     const queued = mine.filter((m) => m.delivery === "queued").map((m) => m.id)
     const sending = mine.filter((m) => m.delivery === "sending").map((m) => m.id)
@@ -234,6 +235,107 @@ const decideAgent = (team: Team, agent: Agent, command: AgentCommand, context: D
       draft.add({ _tag: "ReviewSubmitted", ...review })
       return accept(draft.message("lead", "review", review).events)
     }
+    case "RequestRework":
+      return rework(team, draft, command.taskId, command.note, "lead", false)
+    case "ProposeResolution": {
+      const conflict = team.git?.merge.conflict ?? null
+      if (conflict === null) return reject("there is no merge conflict")
+      if (conflict.proposal === command.text) return accept([])
+      if (conflict.by !== null) return reject("the user has already decided how to resolve it")
+      return accept(draft.add({ _tag: "ResolutionProposed", text: command.text }).events)
+    }
+  }
+}
+
+/**
+ * M6: sends a delivered task back to its worker, in a new session, in the same worktree.
+ * At most MAX_REWORKS per team, by the lead or the user; then the user decides.
+ */
+const rework = (team: Team, draft: Draft, taskId: string, note: string, by: "lead" | "user", conflict: boolean) => {
+  const git = team.git
+  if (git === null) return reject("this team has no repository")
+  if (team.status !== "active") return reject("the team is not active")
+  const contract = team.approved?.plan.tasks.find((t) => t.taskId === taskId)
+  if (contract === undefined) return reject("no such task in the approved plan")
+  if (git.reworks >= MAX_REWORKS)
+    return reject(`this team has had ${MAX_REWORKS} reworks; the user decides what happens next`)
+  if (own(team.results, taskId) === undefined) return reject("this task has not delivered a result")
+  const worker = workerOf(team, taskId)
+  if (worker === undefined || !hasEnded(worker.process)) return reject("its worker has not finished yet")
+  if (git.save?.status === "requested") return reject("a save is in progress")
+  const files = conflict ? (git.merge.conflict?.files ?? []) : []
+  draft.add({ _tag: "ReworkRequested", taskId, note, by, conflict })
+  draft.add({ _tag: "AgentRelaunchRequested", agentId: worker.id })
+  // A "task" message, so the worker starts on it as on its first task.
+  draft.message(worker.id, "task", {
+    ...contract,
+    rework: { number: git.reworks + 1, note, review: team.review, conflictFiles: files },
+  })
+  return accept(draft.events)
+}
+
+/** M6: the user's Git commands. */
+const decideGit = (team: Team, command: Exclude<Command, AgentCommand>): Decision | null => {
+  const draft = new Draft(team)
+  const git = team.git
+  const task = (taskId: string) => (git === null ? null : taskGit(git, taskId))
+  switch (command._tag) {
+    case "AcceptOutOfScope": {
+      const record = task(command.taskId)?.record ?? null
+      if (record === null || record.outside.length === 0) return reject("this task has no files outside its scope")
+      if (task(command.taskId)!.outsideAccepted) return accept([])
+      return accept(draft.add({ _tag: "OutOfScopeAccepted", taskId: command.taskId }).events)
+    }
+    case "ConfirmUnapproved": {
+      const u = task(command.taskId)?.record?.unapproved ?? null
+      if (u === null || u.files.length + u.tools.length === 0)
+        return reject("this task has no changes without approval")
+      if (task(command.taskId)!.unapprovedConfirmed) return accept([])
+      return accept(draft.add({ _tag: "UnapprovedConfirmed", taskId: command.taskId }).events)
+    }
+    case "ReworkTask":
+      return rework(team, draft, command.taskId, command.note, "user", false)
+    case "ResolveConflict": {
+      const conflict = git?.merge.conflict ?? null
+      if (conflict === null) return reject("there is no merge conflict")
+      if (conflict.by === command.by) return accept([])
+      if (conflict.by !== null) return reject("you have already decided how to resolve it")
+      if (command.by === "agent") {
+        if (conflict.proposal === null) return reject("the lead has not proposed a resolution")
+        draft.add({ _tag: "ResolutionChosen", by: "agent" })
+        return rework(team, draft, conflict.taskId, conflict.proposal, "user", true)
+      }
+      return accept(draft.add({ _tag: "ResolutionChosen", by: "user" }).events)
+    }
+    case "MarkResolved": {
+      const conflict = git?.merge.conflict ?? null
+      if (conflict?.by !== "user" || conflict.path === null)
+        return reject("there is no conflict worktree for you to resolve")
+      return accept(draft.add({ _tag: "ResolutionSubmitted", request: conflict.request + 1 }).events)
+    }
+    case "RetryGitStep":
+      if (git?.blocked === null || git === null) return reject("nothing is waiting for you")
+      return accept(draft.add({ _tag: "GitUnblocked", rerecord: command.rerecord }).events)
+    case "SaveResult": {
+      if (git === null || git.base === null) return reject("this team has no repository")
+      if (git.save?.status === "saved" && git.save.branch === command.branch)
+        return accept([], { saved: git.save.commit })
+      if (git.save?.status === "requested") return reject("a save is in progress")
+      if (git.blocked !== null) return reject(`a check failed and is waiting for you: ${git.blocked.reason}`)
+      if (!allMerged(team, git)) return reject("the merged result does not hold every task yet")
+      if (team.approved?.plan.reviewer != null && !reviewCurrent(git)) {
+        return reject("the merged result has no current review")
+      }
+      if (!git.merge.newFilesComplete) return reject("the result adds too many files to list for confirmation")
+      if (!same(command.newFiles.toSorted(), git.merge.newFiles.toSorted())) {
+        return reject("the new files do not match the list C3Code showed; look at them again")
+      }
+      const request = (git.save?.request ?? 0) + 1
+      draft.add({ _tag: "SaveRequested", request, branch: command.branch, newFiles: command.newFiles.toSorted() })
+      return accept(draft.events, { request })
+    }
+    default:
+      return null
   }
 }
 
@@ -303,6 +405,7 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context
     const capabilities = context.capabilities(command.lead)
     if (!capabilities.roles.includes("lead")) return reject(`${command.lead} cannot be the lead`)
     draft.add({ _tag: "TeamCreated", goal: command.goal, lead: command.lead })
+    if (context.git === true) draft.add({ _tag: "GitEnabled" })
     draft.add({
       _tag: "AgentRequested",
       agentId: "lead",
@@ -314,11 +417,23 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context
     return accept(draft.message("lead", "goal", { goal: command.goal }).events)
   }
   if (!team.exists) return reject("no such team")
+  const gitDecision = decideGit(team, command)
+  if (gitDecision !== null) return gitDecision
   switch (command._tag) {
     case "DecidePlan": {
       if (team.status !== "active") return reject("the team is not active")
       if (team.pending === null || team.pending.version !== command.version) {
         return reject("this is not the plan version waiting for approval")
+      }
+      // M6: the repository was checked for this version, and the user saw every warning.
+      if (team.git !== null && command.approve) {
+        const inspection = team.git.inspection
+        if (inspection?.version !== command.version) return reject("C3Code is still checking the repository")
+        if (inspection.refused !== null) return reject(`the repository cannot be used: ${inspection.refused}`)
+        const missing = [...new Set(inspection.warnings.map((w) => w.kind))].filter(
+          (kind) => !(command.acknowledged ?? []).includes(kind),
+        )
+        if (missing.length > 0) return reject(`acknowledge these warnings first: ${missing.join(", ")}`)
       }
       draft.add({
         _tag: "PlanDecided",
@@ -326,6 +441,11 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context
         approved: command.approve,
         note: command.note,
       })
+      // Every worktree starts from what the user saw when approving the first plan.
+      const inspected = team.git?.inspection ?? null
+      if (command.approve && team.git !== null && team.git.base === null && inspected?.head != null) {
+        draft.add({ _tag: "BaseRecorded", commit: inspected.head, configHash: inspected.configHash ?? "" })
+      }
       draft.message("lead", command.approve ? "plan-approved" : "plan-rejected", {
         version: command.version,
         note: command.note,
@@ -426,8 +546,12 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
     const { taskId, changed, outside } = command
     return accept(draft.add({ _tag: "ScopeChecked", taskId, changed, outside }).events)
   }
+  const gitDecision = decideGitSystem(team, command)
+  if (gitDecision !== null) return gitDecision
   // Only the user may continue an agent.
-  if (!("agentId" in command) || command._tag === "ContinueAgent") return reject("not a system command")
+  if (command._tag === "ContinueAgent") return reject("not a system command")
+  if (!("launchId" in command) && command._tag !== "RecordWorktree") return reject("not a system command")
+  if (!("agentId" in command)) return reject("not a system command")
   const agent = own(team.agents, command.agentId)
   if (agent === undefined) return reject("no such agent")
   if (command._tag === "RecordWorktree") {
@@ -571,9 +695,116 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
         if (agent.process === "unknown" && agent.detail === command.detail) return accept([])
         return accept(draft.end(agent, "unknown", command.detail).events)
       }
-      return accept(draft.end(agent, team.status === "stopping" ? "stopped" : "interrupted", command.detail).events)
+      if (team.status === "stopping") return accept(draft.end(agent, "stopped", command.detail).events)
+      // M6: a worker or reviewer that has done its work and was ended has finished, not been interrupted.
+      if (team.git !== null && !unfinished(team, agent))
+        return accept(draft.end(agent, "finished", command.detail).events)
+      return accept(draft.end(agent, "interrupted", command.detail).events)
     default:
       return reject("not a system command")
+  }
+}
+
+/** M6: what the outbox executor found in the repository. */
+const decideGitSystem = (team: Team, command: Exclude<Command, AgentCommand>): Decision | null => {
+  const git = team.git
+  const draft = new Draft(team)
+  switch (command._tag) {
+    case "RecordInspection": {
+      if (git === null || team.pending?.version !== command.version) return reject("this plan is no longer waiting")
+      if (git.inspection?.version === command.version) return accept([])
+      const { version, head, refused, warnings, configHash } = command
+      return accept(draft.add({ _tag: "RepoInspected", version, head, refused, warnings, configHash }).events)
+    }
+    case "RecordStartupFiles": {
+      const agent = own(team.agents, command.agentId)
+      if (git === null || agent?.taskId == null) return reject("no such worker")
+      const known = taskGit(git, agent.taskId).startupFiles
+      const files = command.files.filter((f) => !known.includes(f))
+      if (files.length === 0) return accept([])
+      return accept(draft.add({ _tag: "StartupFilesRecorded", agentId: agent.id, files }).events)
+    }
+    case "RecordTask": {
+      if (git === null) return reject("this team has no repository")
+      const task = taskGit(git, command.taskId)
+      if (task.attempt !== command.attempt) return reject("this is an earlier attempt")
+      if (task.record !== null) return task.record.commit === command.commit ? accept([]) : reject("already recorded")
+      if (own(team.results, command.taskId) === undefined) return reject("this task has no result")
+      const { taskId, attempt, commit, changed, outside, unapproved, ignoredHash, ignoredComplete, markers } = command
+      const recorded = { taskId, attempt, commit, changed, outside, unapproved, ignoredHash, ignoredComplete, markers }
+      draft.add({ _tag: "TaskRecorded", ...recorded })
+      return accept(draft.events)
+    }
+    case "RecordMerge": {
+      if (git === null) return reject("this team has no repository")
+      if (git.merge.commit === command.commit && same(git.merge.entries, command.entries)) return accept([])
+      const { entries, commit, newFiles, newFilesComplete } = command
+      return accept(draft.add({ _tag: "MergeRecorded", entries, commit, newFiles, newFilesComplete }).events)
+    }
+    case "RecordConflict": {
+      if (git === null) return reject("this team has no repository")
+      if (git.merge.conflict?.taskId === command.taskId && git.merge.conflict.at === command.at) return accept([])
+      const { entries, at, taskId, files } = command
+      draft.add({ _tag: "ConflictFound", entries, at, taskId, files })
+      return accept(draft.message("lead", "conflict", { taskId, files }).events)
+    }
+    case "RecordGitBlocked": {
+      if (git === null) return reject("this team has no repository")
+      if (git.blocked !== null) return accept([])
+      const { operation, reason, tasks } = command
+      return accept(draft.add({ _tag: "GitBlocked", operation, reason, tasks }).events)
+    }
+    case "RecordReworkPrepared": {
+      const task = git === null ? null : taskGit(git, command.taskId)
+      if (task?.prepare !== "conflict" || task.attempt !== command.attempt) return accept([])
+      return accept(draft.add({ _tag: "ReworkPrepared", taskId: command.taskId, attempt: command.attempt }).events)
+    }
+    case "RecordReviewWorktree": {
+      if (git === null) return reject("this team has no repository")
+      if (git.review?.commit === command.commit) return accept([])
+      draft.add({ _tag: "ReviewWorktreeCreated", commit: command.commit, path: command.path })
+      const reviewer = own(team.agents, "reviewer")
+      // A new result after a review: the same reviewer looks again, in a new session.
+      if (reviewer !== undefined && hasEnded(reviewer.process)) {
+        draft.add({ _tag: "ReviewRequested" })
+        if (team.status === "active") {
+          draft.add({ _tag: "AgentRelaunchRequested", agentId: reviewer.id })
+          draft.message(reviewer.id, "review-request", { goal: team.goal, results: team.results })
+        }
+      }
+      return accept(draft.events)
+    }
+    case "RecordReviewCheck":
+      if (git?.review?.commit !== command.commit || git.review.status !== "ready") return accept([])
+      return accept(draft.add({ _tag: "ReviewChecked", commit: command.commit, changed: command.changed }).events)
+    case "RecordConflictWorktree": {
+      const conflict = git?.merge.conflict ?? null
+      if (conflict?.at !== command.at || conflict.path !== null) return accept([])
+      return accept(draft.add({ _tag: "ConflictWorktreeCreated", at: command.at, path: command.path }).events)
+    }
+    case "RecordResolution": {
+      const conflict = git?.merge.conflict ?? null
+      if (conflict === null || conflict.request !== command.request) return accept([])
+      if (command.commit === null)
+        return accept(draft.add({ _tag: "ResolutionRejected", markers: command.markers }).events)
+      return accept(draft.add({ _tag: "ConflictResolved", taskId: conflict.taskId, commit: command.commit }).events)
+    }
+    case "RecordSave":
+      if (git?.save?.request !== command.request || git.save.status !== "requested") return accept([])
+      draft.add({
+        _tag: "SaveRecorded",
+        request: command.request,
+        branch: command.branch,
+        commit: command.commit,
+        moved: command.moved,
+      })
+      return accept(draft.events)
+    case "RecordSaveFailed":
+      if (git?.save?.request !== command.request || git.save.status !== "requested") return accept([])
+      draft.add({ _tag: "SaveFailed", request: command.request, reason: command.reason, uncertain: command.uncertain })
+      return accept(draft.events)
+    default:
+      return null
   }
 }
 

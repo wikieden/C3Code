@@ -137,9 +137,20 @@ const ALL_CALLS: Readonly<Record<string, Record<string, unknown>>> = {
   ask_lead: { text: "x" },
   submit_result: { summary: "x" },
   submit_review: { verdict: "no-issues", summary: "x" },
+  request_rework: { taskId: "api", note: "x" },
+  propose_resolution: { text: "x" },
 }
 const ROLE_TOOLS = {
-  lead: ["answer_question", "ask_user", "assign_task", "propose_plan", "start_review"],
+  // M6 adds request_rework and propose_resolution.
+  lead: [
+    "answer_question",
+    "ask_user",
+    "assign_task",
+    "propose_plan",
+    "propose_resolution",
+    "request_rework",
+    "start_review",
+  ],
   worker: ["ask_lead", "submit_result"],
   reviewer: ["submit_review"],
 }

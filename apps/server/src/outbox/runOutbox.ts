@@ -21,9 +21,19 @@ const agentOfIntent = (team: Team, intent: Intent): Agent | undefined => {
       return approval === undefined ? undefined : own(team.agents, approval.agentId)
     }
     case "CheckScope":
+    case "PrepareRework":
       return Object.values(team.agents).find((a) => a.taskId === intent.taskId)
-    default:
+    case "StartLaunch":
+    case "SendTurn":
+    case "StopLaunch":
+    case "FinishLaunch":
       return own(team.agents, intent.agentId)
+    case "PrepareReview":
+    case "CheckReview":
+      return own(team.agents, "reviewer")
+    default:
+      // Team-level Git steps: crash points name the lead.
+      return own(team.agents, "lead")
   }
 }
 

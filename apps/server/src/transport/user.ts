@@ -101,6 +101,8 @@ const RpcHandlers = C3Rpcs.toLayer(
             return Stream.concat(Stream.fromIterable(past), next)
           }),
         ),
+      // M6 step 7 fills this in from the Git layer.
+      GetChanges: () => Effect.fail(new Rejected({ reason: "this team has no merged result yet" })),
       ListTeams: () => Effect.orDie(store.teamIds),
       ListProviders: () =>
         Effect.succeed(
