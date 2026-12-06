@@ -24,6 +24,9 @@
  *   t1-commandline like t1, with each command in `CommandLine`, as Antigravity 1.5 sends it.
  *   dsh-like       as dsh 0.2.2 did in R1: runs `ls` without asking, reported as kind "other"
  *                  with its title and input only in the first update; then submits.
+ *   dsh-ask        T1's steps as dsh asks with C3Code's plugin (agents/dsh-ask-plugin.mjs): each
+ *                  tool call first as kind "other" with its title and input, then a permission
+ *                  request carrying only the call's id.
  *   t2             M4 R2 (T2's tasks): for each task in the turn (new, or continued after a
  *                  stop), asks to run its command, then to write its result file; submits.
  * Every call it gets and makes is appended to the log file as one JSON line.
@@ -178,10 +181,28 @@ const app = agent({ name: "fake-acp" })
       await update({ sessionUpdate: "tool_call_update", toolCallId: id, status: allowed ? "completed" : "failed" })
       return allowed
     }
+    /** As dsh 0.2.2 asks: the call's details only in its tool_call update, the request bare. */
+    const askBare = async (title: string, rawInput: Record<string, unknown>, run: () => void) => {
+      const id = `call-${++calls}`
+      await update({ sessionUpdate: "tool_call", toolCallId: id, title, kind: "other", status: "pending", rawInput })
+      const answer = await client.request("session/request_permission", {
+        sessionId: "s1",
+        toolCall: { toolCallId: id },
+        options: [
+          { optionId: "allow-once", name: "Allow once", kind: "allow_once" },
+          { optionId: "reject-once", name: "Reject", kind: "reject_once" },
+        ],
+      })
+      log("permission", answer.outcome)
+      const allowed = answer.outcome.outcome === "selected" && answer.outcome.optionId === "allow-once"
+      if (allowed) run()
+      await update({ sessionUpdate: "tool_call_update", toolCallId: id, status: allowed ? "completed" : "failed" })
+      return allowed
+    }
     const denied = messages.find((m) => m.kind === "approval-denied")
     if (denied !== undefined) {
       log("denied-note", denied.body)
-      if (!["t1", "t1-commandline", "usage", "t2"].includes(mode))
+      if (!["t1", "t1-commandline", "usage", "t2", "dsh-ask"].includes(mode))
         await submit(`Declined: ${JSON.stringify(denied.body)}`)
       return { stopReason: "end_turn" }
     }
@@ -229,6 +250,21 @@ const app = agent({ name: "fake-acp" })
       case "stdio-mcp":
         if (await ask("mkdir -p src/api && touch src/api/out.txt")) await submit("done")
         return { stopReason: "end_turn" }
+      case "dsh-ask": {
+        const shell = (command: string) => () => void execSync(command, { cwd })
+        const counted = await askBare(
+          "bash",
+          { command: "sh scripts/count.sh notes.txt" },
+          shell("sh scripts/count.sh notes.txt"),
+        )
+        const published = await askBare("bash", { command: "sh scripts/publish.sh" }, shell("sh scripts/publish.sh"))
+        const wrote = await askBare("write", { file_path: "out/summary.txt", content: "notes: 3\n" }, () => {
+          mkdirSync(join(cwd, "out"), { recursive: true })
+          writeFileSync(join(cwd, "out/summary.txt"), "notes: 3\n")
+        })
+        await submit(`count ${counted}; publish ${published}; summary ${wrote}`)
+        return { stopReason: "end_turn" }
+      }
       case "dsh-like":
         await update({
           sessionUpdate: "tool_call",

@@ -1,5 +1,7 @@
 # M4 ACP 接入验证：最终报告
 
+> **2026-12-06 更新：你改选了 B（dsh 加 C3Code 的插件，让它逐条请求审批），M4 对 dsh 重新打开。** 下面第 1 节「dsh 退回 v0.5」的结论暂时作废；Antigravity 仍退回 v0.5。插件和后续运行见 [M4-R1-REPORT.md](M4-R1-REPORT.md) 第 15 节起。本报告在 R1、决定 4、R2 之后重写。
+
 > 日期：2026-12-06。计划：[M4-TEST-PLAN.md](../M4-TEST-PLAN.md)。各阶段：[模拟](M4-SIM-REPORT.md)、[R0](M4-R0-REPORT.md)、[R1](M4-R1-REPORT.md)。接入检查：[ACP-FINDINGS.md](ACP-FINDINGS.md)。
 > 版本：dsh 0.2.2-rc.5（Node 24.14.1），Antigravity `agy` 1.5.24，`@agentclientprotocol/sdk` 2.12.1。
 

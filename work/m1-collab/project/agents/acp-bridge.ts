@@ -27,7 +27,7 @@
  */
 import { type ChildProcess, spawn } from "node:child_process"
 import { mkdirSync, realpathSync } from "node:fs"
-import { join } from "node:path"
+import { isAbsolute, join, resolve } from "node:path"
 import { Readable, Writable } from "node:stream"
 import { client, ndJsonStream, RequestError } from "@agentclientprotocol/sdk"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
@@ -124,6 +124,33 @@ const commandOf = (raw: unknown): string | null => {
   return null
 }
 
+/**
+ * dsh 0.2.2 reports every tool as kind "other" (M4 R1); its tool names say what they do.
+ * Only a kind of "other" (or none) is refined, so an agent's own kind always stands.
+ */
+const KIND_BY_NAME: Readonly<Record<string, string>> = {
+  bash: "execute",
+  pwsh: "execute",
+  write: "edit",
+  edit: "edit",
+  apply_patch: "edit",
+  str_replace_editor: "edit",
+  read: "read",
+  read_image: "read",
+  glob: "search",
+  grep: "search",
+}
+const kindOf = (kind: string | null | undefined, title: string | null | undefined): string =>
+  kind !== undefined && kind !== null && kind !== "other" ? kind : (KIND_BY_NAME[title ?? ""] ?? kind ?? "other")
+
+/** The files a tool call changes: its locations, or (dsh) the `file_path` in its input. */
+const filesOf = (locations: ReadonlyArray<{ readonly path: string }> | null | undefined, raw: unknown) => {
+  const listed = (locations ?? []).map((l) => l.path)
+  if (listed.length > 0 || !isObject(raw)) return listed
+  const path = raw.file_path ?? raw.path
+  return typeof path === "string" && path !== "" ? [isAbsolute(path) ? path : resolve(sessionCwd, path)] : []
+}
+
 /** A short, readable form of a tool call's input: its command, or the start of its JSON. */
 const inputOf = (raw: unknown): string | null => {
   if (raw === undefined || raw === null) return null
@@ -166,7 +193,7 @@ const onPermission = async (request: RequestPermissionRequest): Promise<RequestP
   const raw = toolCall.rawInput ?? toolRaw.get(toolCall.toolCallId)
   const id = `${toolCall.toolCallId}#${askedCalls.size + 1}`
   askedCalls.add(toolCall.toolCallId)
-  const toolKind = toolCall.kind ?? toolKinds.get(toolCall.toolCallId) ?? "other"
+  const toolKind = kindOf(toolCall.kind ?? toolKinds.get(toolCall.toolCallId), toolTitles.get(toolCall.toolCallId))
   const behavior = await new Promise<"allow" | "deny" | "cancel">((answer) => {
     waiting.set(id, answer)
     send({
@@ -175,7 +202,7 @@ const onPermission = async (request: RequestPermissionRequest): Promise<RequestP
       toolKind,
       title: toolCall.title ?? toolTitles.get(toolCall.toolCallId) ?? null,
       command: commandOf(raw),
-      files: (toolCall.locations ?? []).map((l) => l.path),
+      files: filesOf(toolCall.locations, raw),
       cwd: sessionCwd,
     })
   })
@@ -217,7 +244,10 @@ const onUpdate = (notification: SessionNotification) => {
     report.write()
   }
   if (kind !== "tool_call" && kind !== "tool_call_update") return
-  const toolKind = update.kind ?? toolKinds.get(update.toolCallId) ?? "other"
+  const toolKind = kindOf(
+    update.kind ?? toolKinds.get(update.toolCallId),
+    update.title ?? toolTitles.get(update.toolCallId),
+  )
   if (!toolKinds.has(update.toolCallId) && toolCalls.length < 50) {
     toolCalls.push({ id: update.toolCallId, kind: toolKind, title: null, input: null })
   }

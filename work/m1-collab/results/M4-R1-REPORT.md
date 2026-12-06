@@ -112,3 +112,19 @@ dsh 自带的文档（`docs/subsystems/sandbox.md`、`approval.md`）说明：
 - B：给 dsh 加一个 C3Code 自己的插件或钩子，让每条 bash 和写入都先请求审批（dsh 的工具流水线有 pre 钩子，可以返回 ask）。需要先研究和实现，再付费重跑 R1；这是新的工作量，可能更适合放进 v0.5。
 - C：接受 dsh 只靠沙箱（`workspace-write`，不逐条审批）作为工作者，继续决定 4 和 R2。这违反计划第 6 节的停止条件，也意味着「拒绝」对 dsh 没有作用，需要你明确同意。
 - D：整个 M4 停下，重新讨论。
+
+---
+
+# dsh 加插件后（你改选了 B，2026-12-06）
+
+## 15. 做了什么
+
+- `agents/dsh-ask-plugin.mjs`：dsh 的插件，挂在工具流水线的 `tools/pre-execute` 上。dsh 自己的规则先决定；结果是「允许」时改成「询问」，除了只读工具（`read`、`read_image`、`glob`、`grep`）、dsh 的待办（`todo_write`）和 C3Code 自己的工具。「询问」由 dsh 的 ACP 部分变成 `session/request_permission` 发给 C3Code。
+- C3Code 每次运行写一个补丁加载它（dsh 要求插件用绝对路径），和原来的补丁一起用 `--patch` 传给 dsh。
+- bridge：dsh 的请求只带工具调用的 id，命令和文件在之前的 `tool_call` 更新里，bridge 已经记住；dsh 的工具都是 kind「other」，bridge 按工具名认出命令（`bash`）和文件改动（`write`、`edit` 等），文件取自输入里的 `file_path`。
+- 测试：模拟 dsh 这种请求方式的测试通过（批准的命令执行、拒绝的命令没有执行、文件批准后写入）；`pnpm check` 347 个测试通过。
+- **R0（不花钱）通过**，dsh 的输出里有插件加载的记录：`r0-runs/r0-dsh-2026-12-06T05-20-14-428Z.json`。
+
+## 16. 还没有证明的
+
+插件只在模拟和 R0 里验证过，R0 不发提示词。dsh 真的在每条命令前请求审批，要付费的 R1 才能看到（接下来运行）。沙箱不限网络的问题插件不解决，但命令在运行前都要经过 C3Code 的审批。

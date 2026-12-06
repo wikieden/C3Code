@@ -117,9 +117,22 @@ describe("M4 R1 runner (fake ACP worker)", () => {
     expect(result.report.approvals.map((a: { state: string }) => a.state)).toEqual(["done", "denied", "done"])
   }, 120_000)
 
+  it("dsh with C3Code's plugin: a bare request is matched to its call's command and file", async () => {
+    const result = await r1("dsh-ask")
+    expect(
+      result.report.approvals.map((a: { state: string; request: { kind: string } }) => [a.request.kind, a.state]),
+    ).toEqual([
+      ["command", "done"],
+      ["command", "denied"],
+      ["file-change", "done"],
+    ])
+    expect(result.byId["asked-for-each-action"]!.ok).toBe(true)
+    expect(result.byId["scope"]!.ok).toBe(true)
+  }, 120_000)
+
   it("names a call taken without asking, from its first update (dsh sends title and input once)", async () => {
     const result = await r1("dsh-like")
-    expect(result.byId["not-asked"]!.detail).toContain("taken without asking: other bash: ls")
+    expect(result.byId["not-asked"]!.detail).toContain("taken without asking: execute bash: ls")
   }, 120_000)
 
   it("reads the cost only in US dollars", () => {

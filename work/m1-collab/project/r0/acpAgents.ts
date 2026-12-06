@@ -4,15 +4,20 @@
  *
  * dsh is found on the login shell's PATH; its real path (bin.js) is run with the Node in the
  * same folder, with C3Code's patch, its own DSH_HOME, HOME and TMPDIR under the run's
- * temporary folder, and telemetry off. Antigravity runs as
+ * temporary folder, and telemetry off. A second patch loads agents/dsh-ask-plugin.mjs, so dsh
+ * asks before every action but reads (M4 option B). Antigravity runs as
  * `agy acp --disable-telemetry --sandbox --log-file <run folder>` with the login it keeps itself.
  */
 import { execFileSync } from "node:child_process"
-import { existsSync, readFileSync, realpathSync } from "node:fs"
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import type { AcpProvider } from "./acp.ts"
 
 export const PATCH = resolve(import.meta.dirname, "../../results/dsh-c3code.patch.yml")
+/** M4 option B: the plugin that makes dsh ask before every action but reads (agents/dsh-ask-plugin.mjs). */
+export const ASK_PLUGIN = resolve(import.meta.dirname, "../agents/dsh-ask-plugin.mjs")
+/** The patch that loads it: dsh needs the plugin's absolute path, so it is written for each run. */
+export const askPatch = (plugin: string) => `- insert:\n    - id: c3code-ask\n      name: ${JSON.stringify(plugin)}\n`
 /** The versions checked in M2 (ACP-FINDINGS). Another version stops the run. */
 export const ACP_AGENTS = {
   dsh: { package: "0.2.2-rc.5", agentInfo: { name: "deepseek-harness-acp", version: "0.0.1" } },
@@ -126,6 +131,9 @@ export const findAcpAgent = (
     if (pkg.version !== expected.package)
       return { problem: `expected dsh ${expected.package}, found ${String(pkg.version)}` }
     if (!existsSync(PATCH)) return { problem: `C3Code's dsh patch is missing: ${PATCH}` }
+    if (!existsSync(ASK_PLUGIN)) return { problem: `C3Code's dsh plugin is missing: ${ASK_PLUGIN}` }
+    const askPatchPath = workDir === null ? "<run folder>/dsh-ask.patch.yml" : join(workDir, "dsh-ask.patch.yml")
+    if (workDir !== null) writeFileSync(askPatchPath, askPatch(ASK_PLUGIN), { mode: 0o600 })
     const nodeVersion = run(node, ["--version"])
     if (nodeVersion === null) return { problem: `could not run ${node} --version` }
     // Each launch its own folders, made by the bridge (ACP-FINDINGS 2.5).
@@ -138,7 +146,7 @@ export const findAcpAgent = (
     // Removed from what the user's shell passes; the bridge sets it for dsh alone when a key is given.
     providerEnv.DEEPSEEK_API_KEY = null
     return {
-      agent: [node, binJs, "--profile", "acp", "--patch", PATCH],
+      agent: [node, binJs, "--profile", "acp", "--patch", PATCH, "--patch", askPatchPath],
       agentPrograms: [realpathSync(node)],
       agentInfo: expected.agentInfo,
       versionLine: `dsh ${pkg.version} (${binJs}), Node ${nodeVersion} (${realpathSync(node)}), mode ${providerEnv.DSH_PERMISSION_MODE}`,
