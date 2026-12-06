@@ -34,13 +34,23 @@ catalog:
   "@agentclientprotocol/sdk": 2.12.1
   "@anthropic-ai/claude-agent-sdk": 0.3.333
   "@anthropic-ai/sdk": 0.93.0
+  "@axe-core/playwright": 4.14.1
+  "@effect/atom-react": 4.1.7
   "@effect/platform-node": 4.1.7
   "@effect/sql-sqlite-node": 4.1.7
   "@effect/vitest": 4.1.7
   "@modelcontextprotocol/sdk": 1.32.2
+  "@playwright/test": 1.65.2
   "@types/node": 24.12.4
+  "@types/react": 19.3.0
+  "@types/react-dom": 19.3.0
+  "@vitejs/plugin-react": 6.1.2
   effect: 4.1.7
+  playwright-core: 1.65.2
+  react: 19.3.0
+  react-dom: 19.3.0
   redis: 6.2.1
+  scheduler: 0.28.0
   tsdown: 0.23.7
   vite: 8.3.6
   vitest: 5.1.1
