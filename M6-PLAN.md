@@ -1,6 +1,6 @@
 # M6 Git 层：计划和通过条件
 
-> 日期：2026-12-06。状态：**草稿，等你批准**（第 5 节的通过条件和第 8 节的决定）。对应 [v0.1-plan.md](v0.1-plan.md) 第 7 节。
+> 日期：2026-12-06。状态：**已批准（2026-12-06）**：计划、第 5 节的通过条件，第 8 节第 2–9 项都选 A（建议的做法）。对应 [v0.1-plan.md](v0.1-plan.md) 第 7 节。
 > 和 M3、M4、M5 一样，**先写通过条件再写代码**。M6 **不运行任何模型**，不花钱，也不需要录制运行（第 8 节没有要花钱的项）。
 > 依据：[v0.1-plan.md](v0.1-plan.md) 第 5.2 节第 6 步、5.3 决定 4（选 A）、第 7 节、第 10 节 ACP 一行；[ui-design.md](ui-design.md) 3.1、3.2 第 1–8 步、3.3、4.2、4.3.1、4.4、6.2；[M5-PLAN.md](M5-PLAN.md)；[M5-REPORT.md](M5-REPORT.md) 3.1 和第 6 节；`main` 上 M5 的代码（e54a8e1）：`apps/server/src/git.ts`、`outsideCheck.ts`、`Supervisor.ts`、`domain.ts`、`processes.ts`、`acpAdapter.ts`，`packages/contracts`；[M4 报告](work/m1-collab/results/M4-REPORT.md) 第 4 节第 3 条。
 > **写这份计划时没有改代码、没有安装包，也没有启动 agent。** M7（界面）同时在另一个会话里做计划；M6 只改 server 和契约，契约只加字段，见第 7 节。
@@ -203,7 +203,9 @@ apps/server/src/
 | 和 M7 同时开发，契约冲突 | `TeamView` 和 RPC 只加字段；JSON Schema 的变化单独提交；M7 合并时以 `main` 为准 |
 | 大仓库：每个 worktree 是一份完整的检出 | v0.1 最多 3 个执行和审阅 agent，加上审阅 worktree；开始前显示仓库大小 |
 
-## 8. 你的决定
+## 8. 你的决定（2026-12-06）
+
+> 你的原话：「Approve all」。1 批准；2–9 都选 **A**。下面保留原来的内容。
 
 1. **批准这份计划**，包括第 5 节的通过条件。
 
