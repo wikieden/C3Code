@@ -8,7 +8,7 @@
  *   ended       { turnId, stopReason }         the prompt's response
  *   ask         { id, toolKind, title, command, files, cwd }   session/request_permission
  *   done        { id }                         an approved tool call finished
- *   unasked     { toolKind, title }            a tool call that ran without a request
+ *   unasked     { toolKind, title, input }     a tool call that ran without a request
  *   forbidden   { detail }                     a subagent, web fetch or other tool C3Code forbids
  *   self-continue { detail }                   output with no prompt in flight
  *
@@ -117,7 +117,11 @@ export const acp = ({ access }: AdapterOptions = { access: "none" }): Adapter =>
             {
               type: "unapproved",
               tool: typeof value.toolKind === "string" ? value.toolKind : "other",
-              detail: typeof value.title === "string" ? value.title.slice(0, 500) : null,
+              detail:
+                [value.title, value.input]
+                  .filter((v): v is string => typeof v === "string" && v !== "")
+                  .join(": ")
+                  .slice(0, 500) || null,
             },
           ]
         case "forbidden":

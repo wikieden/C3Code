@@ -21,6 +21,8 @@
  *                  then to write out/summary.txt; does each one approved; submits. A refusal
  *                  note in a later turn is only read.
  *   usage          like t1, and reports a cost of $0.75 before the first request.
+ *   dsh-like       as dsh 0.2.2 did in R1: runs `ls` without asking, reported as kind "other"
+ *                  with its title and input only in the first update; then submits.
  *   t2             M4 R2 (T2's tasks): for each task in the turn (new, or continued after a
  *                  stop), asks to run its command, then to write its result file; submits.
  * Every call it gets and makes is appended to the log file as one JSON line.
@@ -218,6 +220,19 @@ const app = agent({ name: "fake-acp" })
       case "ok":
       case "stdio-mcp":
         if (await ask("mkdir -p src/api && touch src/api/out.txt")) await submit("done")
+        return { stopReason: "end_turn" }
+      case "dsh-like":
+        await update({
+          sessionUpdate: "tool_call",
+          toolCallId: "d1",
+          title: "bash",
+          kind: "other",
+          status: "pending",
+          rawInput: { command: "ls" },
+        })
+        execSync("ls", { cwd })
+        await update({ sessionUpdate: "tool_call_update", toolCallId: "d1", status: "completed" })
+        await submit("done")
         return { stopReason: "end_turn" }
       case "unasked-write":
         execSync("mkdir -p src/api && echo x > src/api/sneak.txt", { cwd })

@@ -112,6 +112,11 @@ describe("M4 R1 runner (fake ACP worker)", () => {
     expect(result.byId["user-folders-unchanged"]!.detail).toContain("+log/a.log")
   }, 120_000)
 
+  it("names a call taken without asking, from its first update (dsh sends title and input once)", async () => {
+    const result = await r1("dsh-like")
+    expect(result.byId["not-asked"]!.detail).toContain("taken without asking: other bash: ls")
+  }, 120_000)
+
   it("reads the cost only in US dollars", () => {
     expect(acpCostUsd({ usage: { cost: { amount: 0.2, currency: "USD" } } })).toBe(0.2)
     expect(acpCostUsd({ usage: { cost: { amount: 0.2, currency: "CNY" } } })).toBe(null)

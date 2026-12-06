@@ -1,4 +1,4 @@
-# M4 R1 报告：Antigravity（agy）
+# M4 R1 报告：Antigravity（agy）和 dsh
 
 运行：`r0-runs/r1-agy-2026-12-05T14-31-27-220Z.json`（`--process-per-session`，答复自动）。**没有通过。** 计划第 6 节的两个停止条件都出现了，所以 agy 的 R1 停在这里，取消测试（`--cancel`）没有做。dsh 的 R1 还没有运行（要付费，等你同意）。
 
@@ -29,3 +29,30 @@ agy 在两种模式下都有关不掉的 `schedule`、`swarm` 等功能，并且
 - **A（建议）：M4 只保留 dsh，agy 退回 v0.5。** 继续 dsh 的 R1（付费，每次 ≤ $0.15，每次问你）；决定 4 的组合改为只用 dsh（例如 Claude 负责人 + dsh 工作者 + Codex 审查者，和 Codex 负责人 + dsh 工作者 + Claude 审查者）。
 - B：等额度恢复（约 08:00 后）再跑一次 agy R1，只为看模型会不会用这些功能。停止条件仍然存在，结果改变不了 A 的结论。
 - C：整个 M4 停下，重新讨论。
+
+---
+
+# dsh R1：read-only 模式
+
+运行：`r0-runs/r1-dsh-read-only-2026-12-06T04-04-58-675Z.json`（答复自动，约 25 秒，2 轮）。**没有通过**（4 项没通过）。
+
+## 6. 通过的部分
+
+版本（deepseek-harness-acp 0.0.1）、就绪、HTTP 挂上 C3Code 的两个工作者工具、**没有列出被禁止的命令**、没有被禁止的工具调用、`session/close` 成功并正常退出、进程里没有泄露、只运行了 Node、流程走完（计划批准、任务、提交结果）、拒绝的备注作为下一条消息送达、`/tmp` 和 `$TMPDIR` 没有变化、`~/.dsh` 和 `~/.gemini` 没有变化。
+
+## 7. 没通过的部分
+
+- **dsh 不问就执行命令。** dsh 的工具调用：`read`、`bash`、`bash`、`write`、`write`、`submit_result`。只有 1 次请求审批（没有标题、没有命令、没有文件，C3Code 只能显示「tool (other)」，按规则拒绝了）。另外 5 个调用**没有请求**就执行了，包括两次 `bash`。两次 `write` 没有改动任何文件（`out/summary.txt` 不存在，工作区没有变化），应该是 read-only 模式挡住了。所以 `asked-for-each-action`、`approved-ran`、`scope` 没通过。
+- **dsh 的所有工具都报告为 kind「other」**，只靠标题（`bash`、`write`）区分，标题和输入只在第一次更新里出现。C3Code 当时只在调用结束时记录，所以**不知道这两次 bash 运行了什么**。已修复：bridge 现在记住每个调用的标题和输入，并记录审批请求的字段名（`askShapes`），下次运行能看到具体命令（提交见下）。按 M4 的设计，ACP agent 是「合作式」的：不问就做的事只记录、事后比较工作区，不停止团队；这次工作区没有变化。
+- **`no-secrets-in-files`：密钥出现在本次 Claude Code 会话的记录文件里**（`~/.claude/projects/…/8d10ae00-….jsonl`）。原因是你在聊天里发了这个密钥，不是 dsh 或 C3Code 泄露的。**请在 DeepSeek 控制台撤销这个密钥**，下次运行用新的密钥，这项就能通过。
+
+## 8. 费用
+
+dsh 只报告了 token 数（最后 5304，上下文 1,000,000），**没有报告费用**（`cost: null`）。所以按费用停止的限制对 dsh 不起作用，只有轮数（15）和时间（15 分钟）限制。这次用量很小，按 DeepSeek 的价格应该远低于 $0.01，请以 DeepSeek 控制台为准。
+
+## 9. 接下来
+
+- dsh `workspace-write`（付费，需要你同意）：用修好的 bridge，能看到 dsh 不问就运行的命令。
+- dsh 取消测试（`--cancel`，付费，需要你同意）。
+- agy 等额度恢复后重试（你选的）。
+- 然后是决定 4：dsh 在 read-only 模式下**也会不问就运行 bash**，这关系到能不能让它做工作者，需要你在决定 4 时考虑。

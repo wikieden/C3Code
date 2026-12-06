@@ -91,7 +91,15 @@ const finished = new Set<string>()
 const toolKinds = new Map<string, string>()
 const unsupported: Array<string> = []
 /** Every tool call the agent reported, as first seen (R1 reads them for forbidden tools). */
-const toolCalls: Array<{ id: string; kind: string; title: string | null }> = []
+const toolCalls: Array<{ id: string; kind: string; title: string | null; input: string | null }> = []
+/**
+ * What each tool call is, from whichever update carried it: dsh sends the title and input
+ * only in the first update, and its permission requests may carry neither (M4 R1).
+ */
+const toolTitles = new Map<string, string>()
+const toolRaw = new Map<string, unknown>()
+/** The input of each permission request, by field names only, to learn an agent's shape. */
+const askShapes: Array<{ title: string | null; inputKeys: Array<string> | null; locations: number }> = []
 /** One record per prompt: how it ended, and the usage the agent last reported. */
 const turns: Array<unknown> = []
 const otherNotifications: Array<unknown> = []
@@ -115,6 +123,28 @@ const commandOf = (raw: unknown): string | null => {
   return null
 }
 
+/** A short, readable form of a tool call's input: its command, or the start of its JSON. */
+const inputOf = (raw: unknown): string | null => {
+  if (raw === undefined || raw === null) return null
+  const command = commandOf(raw)
+  if (command !== null) return command.slice(0, 300)
+  try {
+    return JSON.stringify(raw).slice(0, 300)
+  } catch {
+    return null
+  }
+}
+
+const remember = (id: string, title: string | null | undefined, raw: unknown) => {
+  if (typeof title === "string" && title !== "" && !toolTitles.has(id)) toolTitles.set(id, title)
+  if (raw !== undefined && raw !== null && !toolRaw.has(id)) toolRaw.set(id, raw)
+  const entry = toolCalls.find((c) => c.id === id)
+  if (entry !== undefined) {
+    entry.title ??= toolTitles.get(id) ?? null
+    entry.input ??= inputOf(toolRaw.get(id))
+  }
+}
+
 const onPermission = async (request: RequestPermissionRequest): Promise<RequestPermissionResponse> => {
   report.count("request:session/request_permission")
   // Once C3Code has closed, nothing is asked: the turn is being cancelled.
@@ -123,6 +153,16 @@ const onPermission = async (request: RequestPermissionRequest): Promise<RequestP
     return { outcome: { outcome: "cancelled" } }
   }
   const { toolCall } = request
+  remember(toolCall.toolCallId, toolCall.title, toolCall.rawInput)
+  if (askShapes.length < 20) {
+    askShapes.push({
+      title: toolCall.title ?? null,
+      inputKeys: isObject(toolCall.rawInput) ? Object.keys(toolCall.rawInput) : null,
+      locations: toolCall.locations?.length ?? 0,
+    })
+    report.set("askShapes", askShapes)
+  }
+  const raw = toolCall.rawInput ?? toolRaw.get(toolCall.toolCallId)
   const id = `${toolCall.toolCallId}#${askedCalls.size + 1}`
   askedCalls.add(toolCall.toolCallId)
   const toolKind = toolCall.kind ?? toolKinds.get(toolCall.toolCallId) ?? "other"
@@ -132,8 +172,8 @@ const onPermission = async (request: RequestPermissionRequest): Promise<RequestP
       kind: "ask",
       id,
       toolKind,
-      title: toolCall.title ?? null,
-      command: commandOf(toolCall.rawInput),
+      title: toolCall.title ?? toolTitles.get(toolCall.toolCallId) ?? null,
+      command: commandOf(raw),
       files: (toolCall.locations ?? []).map((l) => l.path),
       cwd: sessionCwd,
     })
@@ -178,9 +218,10 @@ const onUpdate = (notification: SessionNotification) => {
   if (kind !== "tool_call" && kind !== "tool_call_update") return
   const toolKind = update.kind ?? toolKinds.get(update.toolCallId) ?? "other"
   if (!toolKinds.has(update.toolCallId) && toolCalls.length < 50) {
-    toolCalls.push({ id: update.toolCallId, kind: toolKind, title: update.title ?? null })
-    report.set("toolCalls", toolCalls)
+    toolCalls.push({ id: update.toolCallId, kind: toolKind, title: null, input: null })
   }
+  remember(update.toolCallId, update.title, update.rawInput)
+  report.set("toolCalls", toolCalls)
   toolKinds.set(update.toolCallId, toolKind)
   report.count(`tool:${toolKind}`)
   if (toolKind === "fetch") return send({ kind: "forbidden", detail: `web fetch: ${update.title ?? ""}` })
@@ -191,7 +232,13 @@ const onUpdate = (notification: SessionNotification) => {
   if (approved !== undefined) return send({ kind: "done", id: approved })
   // Ran without a request. Reads are expected; writes are recorded, and found again
   // afterwards by comparing the worktree. A declined call does not run.
-  if (!askedCalls.has(update.toolCallId)) send({ kind: "unasked", toolKind, title: update.title ?? null })
+  if (!askedCalls.has(update.toolCallId))
+    send({
+      kind: "unasked",
+      toolKind,
+      title: toolTitles.get(update.toolCallId) ?? null,
+      input: inputOf(toolRaw.get(update.toolCallId)),
+    })
 }
 
 const sessionCwd = realpathSync(process.cwd())
