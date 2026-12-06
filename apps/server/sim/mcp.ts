@@ -70,6 +70,23 @@ export const makeMcpClient = (options: McpClientOptions) => {
       const { body } = await post("tools/list")
       return ((body?.result?.tools ?? []) as ReadonlyArray<{ name: string }>).map((tool) => tool.name).toSorted()
     },
+    /**
+     * Ends the MCP session as Codex does when it shuts down: DELETE with the session id.
+     * Returns the HTTP status, or null when there is no session (2026-07-28 has none).
+     */
+    close: async (): Promise<number | null> => {
+      if (stateless || session === null) return null
+      const response = await fetch(options.url, {
+        method: "DELETE",
+        headers: {
+          "mcp-protocol-version": version,
+          "mcp-session-id": session,
+          ...(options.token === null ? {} : { authorization: `Bearer ${options.token}` }),
+        },
+      })
+      await response.text()
+      return response.status
+    },
     call: async (name: string, args: unknown) => {
       const { status, body } = await post("tools/call", { name, arguments: args })
       const result = body?.result

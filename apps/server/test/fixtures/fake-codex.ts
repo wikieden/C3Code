@@ -6,7 +6,7 @@
  * The model name chooses a behavior: fake-ok, fake-chatgpt, fake-leak-file,
  * fake-unknown, fake-approval, fake-extra-server, fake-config-ignored,
  * fake-apikey-account, fake-ignores-disable, fake-extra-instructions, fake-remote-control,
- * fake-plugin-stays-on, fake-slow-extra. With
+ * fake-plugin-stays-on, fake-slow-extra, fake-slow-account. With
  * `forced_login_method = "chatgpt"`, or when started with `-c` settings (a shared
  * ~/.codex), it acts signed in to ChatGPT, unless the mode is fake-apikey-account.
  * `-c` settings override config.toml, as in Codex. It never writes config.toml.
@@ -325,6 +325,8 @@ const handle = async (message: any) => {
         )
         return write({ id, error: { code: -32603, message: "workspace routing discovery failed" } })
       }
+      // M5: as behind a slow proxy, the account is read after the thread could have started.
+      if (mode === "fake-slow-account") await new Promise((done) => setTimeout(done, 2_000))
       return write({
         id,
         result:
@@ -456,5 +458,15 @@ const handle = async (message: any) => {
 
 createInterface({ input: process.stdin })
   .on("line", (text) => void handle(JSON.parse(text)))
-  .on("close", () => process.exit(0))
+  // As Codex does when its input closes: it deletes its MCP session, logging a failure on
+  // stderr (`DELETE returned HTTP 401` in M1 report 10.4), then exits.
+  .on("close", () => {
+    const closing = mcp === null ? Promise.resolve(null) : mcp.close().catch(() => -1)
+    void closing.then((status) => {
+      if (status !== null && status !== 200 && status !== 204) {
+        process.stderr.write(`ERROR rmcp::transport: DELETE returned HTTP ${status}\n`)
+      }
+      process.exit(0)
+    })
+  })
 setTimeout(() => process.exit(9), 120_000).unref()

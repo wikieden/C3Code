@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import type { Actor, Command, Provider } from "@c3code/contracts"
 import { toolsForRole } from "../src/domain.ts"
 import * as TeamStore from "../src/TeamStore.ts"
+import { capabilitiesOf } from "../src/adapters.ts"
 import { get } from "./harness.ts"
 import { plan, task } from "./harness.ts"
 
@@ -57,7 +58,9 @@ const reuseAfterStop = (lead: Provider) => {
     const second = { ...first, launchId: "two" }
     return yield* Effect.result(run(second, "req-1", { _tag: "ProposePlan", plan: plan([task("b")]) }))
   })
-  return Effect.runPromise(program.pipe(Effect.provide(TeamStore.layerSqlite(join(dir, "m1.db")))))
+  return Effect.runPromise(
+    program.pipe(Effect.provide(TeamStore.layerSqlite(join(dir, "m1.db"), { capabilities: capabilitiesOf() }))),
+  )
 }
 
 describe("request ids after a stop and continue", () => {

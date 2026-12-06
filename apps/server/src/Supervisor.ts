@@ -1,10 +1,18 @@
 /**
- * Makes running agents match the saved state. There is no polling: each commit,
- * agent message and process exit adds work to one queue, handled in order.
+ * Carries out the outbox: each commit's intents (start an agent, send a turn, write an
+ * answer, stop a launch, check a scope), in order. There is no polling: each commit, agent
+ * message and process exit adds work to one queue, handled in order.
  *
- * Every outside action is saved BEFORE it happens. After a crash:
- *   "requested"          nothing was started
- *   "starting"/"sending" it may have happened, so it is never repeated automatically
+ * Every outside action is saved BEFORE it happens: the intent is marked started, and the
+ * state says what may have happened. After a crash:
+ *   pending              never begun, so it is carried out after the restart (the state is
+ *                        checked again first, and the restart has ended every launch)
+ *   started              it may have happened, so it is never repeated: the intent becomes
+ *                        "uncertain", and so does the state it left ("starting" -> unknown,
+ *                        "sending" -> unknown), until the user decides
+ *
+ * Every line to and from an agent is saved raw, after its secrets are removed, before it is
+ * decoded (decoding rule 2).
  */
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -15,15 +23,16 @@ import { randomBytes, randomUUID } from "node:crypto"
 import { createInterface } from "node:readline"
 import { existsSync, mkdirSync } from "node:fs"
 import { join } from "node:path"
-import { type Access, type Adapter, type AgentSignal, makeAdapter } from "./adapters.ts"
-import { type ApprovalRequest, type Command, type Provider, Rejected } from "@c3code/contracts"
+import { type Access, ADAPTERS, type Adapter, type AgentSignal, makeAdapter } from "./adapters.ts"
+import { type ApprovalRequest, type Command, type Intent, type Provider, Rejected } from "@c3code/contracts"
 import { changedFiles, git, outsideScope } from "./git.ts"
 import { type Agent, hasEnded, own, type Team } from "./domain.ts"
 import { McpConnections, Recheck } from "./http.ts"
 import { type Check, checkLaunch, type Launch, MARKER, observeLaunch, startTimeOf, stopLaunch } from "./processes.ts"
 import { proxyEnv } from "./proxy.ts"
 import { agentBaseEnv, type Env } from "./shellEnv.ts"
-import { hashToken, TeamStore } from "./TeamStore.ts"
+import { hide } from "./store/raw.ts"
+import { hashToken, type OutboxEntry, TeamStore } from "./TeamStore.ts"
 
 export interface SupervisorOptions {
   readonly mcpUrl: string
@@ -36,8 +45,6 @@ export interface SupervisorOptions {
    * bridge, never into an environment, argument, file or log.
    */
   readonly secrets?: Readonly<Partial<Record<Provider, string>>> | undefined
-  /** R0 only: start agents and check them, but never send them a message. */
-  readonly holdTurns?: boolean | undefined
   /** R0 and tests only: learns each launch's credential, to check it never leaks. */
   readonly onLaunch?:
     | ((launch: {
@@ -77,9 +84,10 @@ export interface SupervisorOptions {
    */
   readonly providerEnv?: Readonly<Partial<Record<Provider, Readonly<Record<string, string | null>>>>> | undefined
   /**
-   * M4: how long a stop waits, after closing the bridge's input, for the bridge to end by
-   * itself before its processes are signalled. An ACP bridge needs this to close the session
-   * (`session/close`) and end its agent. Defaults to 0: signalled at once, as before.
+   * How long a stop waits, after closing the bridge's input, for the bridge to end by itself
+   * before its processes are signalled. Defaults to what each adapter declares: an ACP bridge
+   * closes its session, and Codex closes its MCP session, which needs its credential until
+   * then (M1 report 10.4).
    */
   readonly closeGraceMs?: Readonly<Partial<Record<Provider, number>>> | undefined
 }
@@ -87,16 +95,17 @@ export interface SupervisorOptions {
 type Work =
   | { readonly type: "changed"; readonly teamId: string }
   | {
-      readonly type: "signal"
+      readonly type: "line"
       readonly teamId: string
       readonly agentId: string
       readonly launchId: string
-      readonly signals: ReadonlyArray<AgentSignal>
+      readonly text: string
+      readonly at: string
     }
   | { readonly type: "late"; readonly teamId: string; readonly agentId: string; readonly launchId: string }
   | { readonly type: "ended"; readonly teamId: string; readonly agentId: string; readonly launch: Launch }
 
-export class Supervisor extends Context.Service<Supervisor, { readonly started: true }>()("m1/Supervisor") {}
+export class Supervisor extends Context.Service<Supervisor, { readonly started: true }>()("c3code/Supervisor") {}
 
 const launchOf = (agent: Agent): Launch | null =>
   agent.launchId === null ? null : { launchId: agent.launchId, pid: agent.pid, startTime: agent.startTime }
@@ -107,10 +116,10 @@ const DETAIL: Readonly<Record<Check, string>> = {
   unknown: "could not check this launch's processes",
 }
 
-/** Test only: kills this server at the named point. */
-const crashPoint = (crashAt: string | undefined) => (point: string, agent: Agent) =>
+/** Test only: kills this server at the named point, such as `after-spawn:worker` or `intent:SendTurn:lead`. */
+const crashPoint = (crashAt: string | undefined) => (point: string, agent: Agent | undefined) =>
   Effect.sync(() => {
-    if (crashAt !== `${point}:${agent.role}`) return
+    if (agent === undefined || crashAt !== `${point}:${agent.role}`) return
     process.kill(process.pid, "SIGKILL")
     // Never continue past the crash point while the signal arrives.
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0)
@@ -125,15 +134,52 @@ export const layer = (options: SupervisorOptions) =>
       const connections = yield* McpConnections
       const running = new Map<
         string,
-        { readonly child: ChildProcess; readonly adapter: Adapter; readonly token: string }
+        {
+          readonly child: ChildProcess
+          readonly adapter: Adapter
+          readonly token: string
+          readonly secrets: ReadonlyArray<string>
+          readonly teamId: string
+          readonly agentId: string
+        }
       >()
+      /** Launches being stopped now. */
       const stopping = new Set<string>()
       /** Approvals whose answer was written to the agent. A restart ends every launch, so memory is enough. */
       const answered = new Set<string>()
-      /** Tasks whose scope is being checked now. */
-      const checking = new Set<string>()
 
       const crash = crashPoint(options.crashAt)
+
+      /** Saves what C3Code sends an agent, then sends it. Nothing is sent that was not saved. */
+      const writeTo = (launchId: string, text: string) =>
+        Effect.gen(function* () {
+          const target = running.get(launchId)
+          if (target === undefined) return
+          yield* Effect.orDie(
+            store.saveRaw(
+              [
+                {
+                  teamId: target.teamId,
+                  agentId: target.agentId,
+                  launchId,
+                  direction: "to-agent",
+                  at: new Date().toISOString(),
+                  text: text.replace(/\n$/, ""),
+                },
+              ],
+              target.secrets,
+            ),
+          )
+          // If writing fails, the agent has exited, and its exit is handled separately.
+          yield* Effect.promise(
+            () =>
+              new Promise<void>((resolve) => {
+                const stdin = target.child.stdin
+                if (stdin === null || !stdin.writable) return resolve()
+                stdin.write(text, () => resolve())
+              }),
+          )
+        })
 
       /** A worktree of the repository, on its own branch. A relaunch reuses it, with the work so far. */
       const makeWorktree = async (teamId: string, agentId: string, path: string) => {
@@ -177,15 +223,14 @@ export const layer = (options: SupervisorOptions) =>
         yield* crash("before-spawn", agent)
 
         const provider = options.providers[agent.provider]
-        if (provider === undefined) {
+        // An adapter may refuse a program that lacks its safeguards (dsh without C3Code's plugin).
+        const refused =
+          provider === undefined
+            ? "no program is configured for this provider"
+            : (ADAPTERS[agent.provider].preflight?.(provider) ?? null)
+        if (provider === undefined || refused !== null) {
           // Nothing was started, so nothing can be running.
-          yield* system(teamId, {
-            _tag: "RecordEnd",
-            agentId: agent.id,
-            launchId,
-            confirmed: true,
-            detail: "no program is configured for this provider",
-          })
+          yield* system(teamId, { _tag: "RecordEnd", agentId: agent.id, launchId, confirmed: true, detail: refused! })
           return
         }
         options.onLaunch?.({ teamId, agentId: agent.id, launchId, token })
@@ -244,12 +289,25 @@ export const layer = (options: SupervisorOptions) =>
         }
         const launch: Launch = { launchId, pid, startTime }
         const adapter = makeAdapter(agent.provider, { access })
-        running.set(launchId, { child, adapter, token })
+        const secret = options.secrets?.[agent.provider] ?? null
+        running.set(launchId, {
+          child,
+          adapter,
+          token,
+          secrets: secret === null ? [token] : [token, secret],
+          teamId,
+          agentId: agent.id,
+        })
+        // Each line is saved raw, then decoded, in the order it came (decoding rule 2).
         createInterface({ input: child.stdout }).on("line", (text) => {
-          const signals = adapter.decode(text)
-          if (signals.length > 0) {
-            Queue.offerUnsafe(work, { type: "signal", teamId, agentId: agent.id, launchId, signals })
-          }
+          Queue.offerUnsafe(work, {
+            type: "line",
+            teamId,
+            agentId: agent.id,
+            launchId,
+            text,
+            at: new Date().toISOString(),
+          })
         })
         void exited.then(() => {
           running.delete(launchId)
@@ -257,15 +315,9 @@ export const layer = (options: SupervisorOptions) =>
         })
         // Saved before the agent gets its token, so its first call is already allowed.
         yield* system(teamId, { _tag: "RecordProcess", agentId: agent.id, launchId, pid, startTime })
-        child.stdin.write(
-          adapter.hello({
-            mcpUrl: options.mcpUrl,
-            token,
-            role: agent.role,
-            resume: saved.sessionId,
-            secret: options.secrets?.[agent.provider] ?? null,
-            access,
-          }),
+        yield* writeTo(
+          launchId,
+          adapter.hello({ mcpUrl: options.mcpUrl, token, role: agent.role, resume: saved.sessionId, secret, access }),
         )
         yield* Effect.sleep(options.readyTimeoutMs ?? 30_000).pipe(
           Effect.andThen(Queue.offer(work, { type: "late", teamId, agentId: agent.id, launchId })),
@@ -275,19 +327,19 @@ export const layer = (options: SupervisorOptions) =>
 
       const send = Effect.fnUntraced(function* (teamId: string, agent: Agent, launchId: string) {
         const target = running.get(launchId)
-        if (target === undefined) return
+        if (target === undefined) return false
         const turnId = randomUUID()
         const input = yield* system(teamId, { _tag: "BeginTurn", agentId: agent.id, launchId, turnId })
-        if (input === undefined) return
+        if (input === undefined) return false
         yield* crash("before-send", agent)
-        const text = target.adapter.turn(turnId, input)
         // If writing fails, the agent has exited, and its exit is handled separately.
-        yield* Effect.promise(() => new Promise<void>((resolve) => target.child.stdin?.write(text, () => resolve())))
+        yield* writeTo(launchId, target.adapter.turn(turnId, input))
         yield* crash("after-send", agent)
+        return true
       })
 
       const stop = Effect.fnUntraced(function* (teamId: string, agent: Agent, launch: Launch) {
-        if (stopping.has(launch.launchId)) return
+        if (stopping.has(launch.launchId)) return false
         stopping.add(launch.launchId)
         // Withdraw what nobody answered before closing (M3 plan 3.5). The user can no longer
         // answer them: the team is not active, and they are voided when the launch ends.
@@ -296,13 +348,13 @@ export const layer = (options: SupervisorOptions) =>
         for (const a of team.approvals) {
           if (a.launchId !== launch.launchId || a.state !== "pending" || answered.has(a.id)) continue
           answered.add(a.id)
-          target?.child.stdin?.write(target.adapter.cancel(a.key))
+          if (target !== undefined) yield* writeTo(launch.launchId, target.adapter.cancel(a.key))
         }
         // Close the program, not just its turn. Interrupting alone could let it act on
         // messages it already has. Closing its input means it cannot get any more.
         const child = running.get(launch.launchId)?.child
         child?.stdin?.end()
-        const grace = options.closeGraceMs?.[agent.provider] ?? 0
+        const grace = options.closeGraceMs?.[agent.provider] ?? ADAPTERS[agent.provider].closeGraceMs
         const ended = () =>
           child === undefined || child.exitCode !== null || child.signalCode !== null
             ? Promise.resolve()
@@ -321,76 +373,94 @@ export const layer = (options: SupervisorOptions) =>
           Effect.ensuring(Effect.sync(() => stopping.delete(launch.launchId))),
           Effect.forkIn(scope),
         )
+        return true
       })
 
-      /** Writes each saved decision to the agent that asked, once. */
-      const deliverDecisions = Effect.fnUntraced(function* (teamId: string) {
+      /** Writes one saved decision to the agent that asked, once. */
+      const answer = Effect.fnUntraced(function* (teamId: string, approvalId: string) {
         const team = yield* Effect.orDie(store.load(teamId))
-        for (const a of team.approvals) {
-          if ((a.state !== "approved" && a.state !== "denied") || answered.has(a.id)) continue
-          const target = running.get(a.launchId)
-          if (target === undefined) continue
-          answered.add(a.id)
-          yield* crash("before-answer", own(team.agents, a.agentId)!)
-          target.child.stdin?.write(target.adapter.answer(a.key, a.state === "approved", a.note))
-          yield* crash("after-answer", own(team.agents, a.agentId)!)
-        }
+        const a = team.approvals.find((x) => x.id === approvalId)
+        if (a === undefined || (a.state !== "approved" && a.state !== "denied") || answered.has(a.id)) return false
+        const target = running.get(a.launchId)
+        if (target === undefined) return false
+        answered.add(a.id)
+        const agent = own(team.agents, a.agentId)
+        yield* crash("before-answer", agent)
+        yield* writeTo(a.launchId, target.adapter.answer(a.key, a.state === "approved", a.note))
+        yield* crash("after-answer", agent)
+        return true
       })
 
-      /** Lists each task's changes once its worker has submitted and finished the turn (M3 plan 3.6). */
-      const checkScopes = Effect.fnUntraced(function* (teamId: string) {
+      /** Lists a task's changes once its worker has submitted and finished the turn (M3 plan 3.6). */
+      const checkScope = Effect.fnUntraced(function* (teamId: string, taskId: string) {
         const team = yield* Effect.orDie(store.load(teamId))
-        for (const agent of Object.values(team.agents)) {
-          const worktree = own(team.worktrees, agent.id)
-          const { taskId } = agent
-          if (worktree === undefined || taskId === null || own(team.results, taskId) === undefined) continue
-          if (own(team.scopes, taskId) !== undefined || agent.turn !== null || checking.has(taskId)) continue
-          const contract = team.approved?.plan.tasks.find((t) => t.taskId === taskId)
-          if (contract === undefined) continue
-          checking.add(taskId)
-          const changed = yield* Effect.promise(() => changedFiles(worktree.path, worktree.base))
-          checking.delete(taskId)
-          if (changed === null) continue
-          yield* system(teamId, {
-            _tag: "RecordScope",
-            taskId,
-            changed,
-            outside: outsideScope(changed, contract.scope),
-          })
+        const agent = Object.values(team.agents).find((a) => a.taskId === taskId)
+        const worktree = agent === undefined ? undefined : own(team.worktrees, agent.id)
+        const contract = team.approved?.plan.tasks.find((t) => t.taskId === taskId)
+        if (agent === undefined || worktree === undefined || contract === undefined) return false
+        if (own(team.results, taskId) === undefined || own(team.scopes, taskId) !== undefined || agent.turn !== null) {
+          return false
         }
+        const changed = yield* Effect.promise(() => changedFiles(worktree.path, worktree.base))
+        if (changed === null) return false
+        const saved = yield* system(teamId, {
+          _tag: "RecordScope",
+          taskId,
+          changed,
+          outside: outsideScope(changed, contract.scope),
+        })
+        return saved !== undefined
       })
 
-      const reconcile = Effect.fnUntraced(function* (teamId: string) {
-        yield* deliverDecisions(teamId)
-        yield* checkScopes(teamId)
-        const ids = Object.keys((yield* Effect.orDie(store.load(teamId))).agents)
-        for (const id of ids) {
-          // Load again each time: an earlier step or the user may have changed the team.
-          const team: Team = yield* Effect.orDie(store.load(teamId))
-          const agent = own(team.agents, id)
-          if (agent === undefined) continue
-          const launch = launchOf(agent)
-          if (team.status === "stopping") {
-            // Includes "unknown", because the user asked to stop everything. An unchanged
-            // result saves nothing, so this cannot repeat forever.
-            const alive = !hasEnded(agent.process) && agent.process !== "requested"
-            if (alive && launch !== null) yield* stop(teamId, agent, launch)
-          } else if (team.status === "active") {
-            if (agent.process === "requested") {
-              yield* start(teamId, agent)
-            } else if (agent.process === "running" && agent.turn === null && launch !== null) {
-              // BeginTurn also checks that the agent is ready and not waiting for the user.
-              if (agent.ready && agent.paused === null) {
-                const waiting = team.messages.some((m) => m.to === id && m.delivery === "queued")
-                if (waiting && options.holdTurns !== true) yield* send(teamId, agent, launch.launchId)
-              }
+      /** Carries out one intent. The state is checked again first: its moment may have passed. */
+      const carryOut = Effect.fnUntraced(function* (teamId: string, intent: Intent) {
+        const team: Team = yield* Effect.orDie(store.load(teamId))
+        switch (intent._tag) {
+          case "AnswerApproval":
+            return yield* answer(teamId, intent.approvalId)
+          case "CheckScope":
+            return yield* checkScope(teamId, intent.taskId)
+          case "StartLaunch": {
+            const agent = own(team.agents, intent.agentId)
+            if (team.status !== "active" || agent?.process !== "requested") return false
+            yield* start(teamId, agent)
+            return true
+          }
+          case "SendTurn": {
+            const agent = own(team.agents, intent.agentId)
+            if (team.status !== "active" || agent?.launchId !== intent.launchId || agent.process !== "running") {
+              return false
             }
+            return yield* send(teamId, agent, intent.launchId)
+          }
+          case "StopLaunch": {
+            const agent = own(team.agents, intent.agentId)
+            const launch = agent === undefined ? null : launchOf(agent)
+            if (team.status !== "stopping" || agent === undefined || launch?.launchId !== intent.launchId) return false
+            if (hasEnded(agent.process) || agent.process === "requested") return false
+            return yield* stop(teamId, agent, launch)
           }
         }
       })
 
+      /**
+       * Carries out the team's pending intents in order. Each is marked started before it
+       * begins and done (or skipped) after, so none can run twice, even across a crash.
+       */
+      const runOutbox = Effect.fnUntraced(function* (teamId: string) {
+        const pending: ReadonlyArray<OutboxEntry> = yield* Effect.orDie(store.pendingIntents(teamId))
+        for (const entry of pending) {
+          if (!(yield* Effect.orDie(store.markIntent(entry.id, "pending", "started")))) continue
+          const team = yield* Effect.orDie(store.load(teamId))
+          const agentId = "agentId" in entry.intent ? entry.intent.agentId : null
+          yield* crash(`intent:${entry.intent._tag}`, agentId === null ? undefined : own(team.agents, agentId))
+          const acted = yield* carryOut(teamId, entry.intent)
+          yield* Effect.orDie(store.markIntent(entry.id, "started", acted ? "done" : "skipped"))
+        }
+      })
+
       const onSignal = Effect.fnUntraced(function* (
-        item: Extract<Work, { readonly type: "signal" }>,
+        item: Extract<Work, { readonly type: "line" }>,
         signal: AgentSignal,
       ) {
         const { teamId, agentId, launchId } = item
@@ -426,15 +496,15 @@ export const layer = (options: SupervisorOptions) =>
           case "approval":
             // Save the denial first. If saving fails, the agent gets no reply, and nothing is approved.
             yield* system(teamId, { _tag: "RecordDenial", ...launch })
-            return running.get(launchId)?.child.stdin?.write(signal.reply)
+            return yield* writeTo(launchId, signal.reply)
           case "ask": {
             const target = running.get(launchId)
             if (target === undefined) return
-            // The request is saved and shown to the user, so it must never hold the agent's credential.
-            const request = redact(signal.request, target.token)
+            // The request is saved and shown to the user, so it must never hold a secret.
+            const request = redact(signal.request, target.secrets)
             const saved = yield* system(teamId, { _tag: "RequestApproval", ...launch, key: signal.key, request })
             // Not allowed now (for example, outside a turn): it is declined at once and nothing runs.
-            if (saved === undefined) return target.child.stdin?.write(target.adapter.answer(signal.key, false, null))
+            if (saved === undefined) return yield* writeTo(launchId, target.adapter.answer(signal.key, false, null))
             const agent = own((yield* Effect.orDie(store.load(teamId))).agents, agentId)
             if (agent !== undefined) yield* crash("after-ask", agent)
             return
@@ -442,8 +512,8 @@ export const layer = (options: SupervisorOptions) =>
           case "done":
             return yield* system(teamId, { _tag: "RecordActionDone", ...launch, key: signal.key })
           case "unapproved": {
-            const token = running.get(launchId)?.token ?? ""
-            const detail = signal.detail === null ? null : hide(signal.detail, token).slice(0, 1000)
+            const secrets = running.get(launchId)?.secrets ?? []
+            const detail = signal.detail === null ? null : hide(signal.detail, secrets).slice(0, 1000)
             return yield* system(teamId, { _tag: "RecordUnapproved", ...launch, tool: signal.tool, detail })
           }
           case "fault":
@@ -452,9 +522,17 @@ export const layer = (options: SupervisorOptions) =>
       })
 
       const handle = Effect.fnUntraced(function* (item: Work) {
-        if (item.type === "changed") return yield* reconcile(item.teamId)
-        if (item.type === "signal") {
-          return yield* Effect.forEach(item.signals, (signal) => onSignal(item, signal), { discard: true })
+        if (item.type === "changed") return yield* runOutbox(item.teamId)
+        if (item.type === "line") {
+          const target = running.get(item.launchId)
+          const { teamId, agentId, launchId, text, at } = item
+          yield* Effect.orDie(
+            store.saveRaw([{ teamId, agentId, launchId, direction: "from-agent", at, text }], target?.secrets ?? []),
+          )
+          // A launch that has ended has no adapter any more; its last lines are kept, not acted on.
+          if (target === undefined) return
+          const signals = target.adapter.decode(text)
+          return yield* Effect.forEach(signals, (signal) => onSignal(item, signal), { discard: true })
         }
         if (item.type === "late") {
           const { teamId, agentId, launchId } = item
@@ -473,6 +551,10 @@ export const layer = (options: SupervisorOptions) =>
 
       // First, mark everything the previous server left uncertain. Nothing restarts by itself.
       for (const teamId of yield* Effect.orDie(store.teamIds)) {
+        // An intent begun before the restart may or may not have happened: never repeated.
+        for (const entry of yield* Effect.orDie(store.outbox(teamId))) {
+          if (entry.status === "started") yield* Effect.orDie(store.markIntent(entry.id, "started", "uncertain"))
+        }
         yield* system(teamId, { _tag: "Recover" })
         const team = yield* Effect.orDie(store.load(teamId))
         for (const agent of Object.values(team.agents)) {
@@ -484,6 +566,8 @@ export const layer = (options: SupervisorOptions) =>
         }
       }
 
+      // Intents saved but never begun are carried out now; each checks the state again first.
+      for (const teamId of yield* Effect.orDie(store.teamIds)) Queue.offerUnsafe(work, { type: "changed", teamId })
       yield* Queue.take(store.changes).pipe(
         Effect.tap((teamId) => Queue.offer(work, { type: "changed", teamId })),
         Effect.forever,
@@ -510,17 +594,15 @@ export const layer = (options: SupervisorOptions) =>
     }),
   )
 
-const hide = (text: string, token: string) => (token.length >= 8 ? text.split(token).join("[REDACTED]") : text)
-
-/** Removes the agent's credential from everything it asked, before the request is saved. */
-const redact = (request: ApprovalRequest, token: string): ApprovalRequest => {
-  const clean = (value: string | null) => (value === null ? null : hide(value, token))
+/** Removes the launch's secrets from everything it asked, before the request is saved. */
+const redact = (request: ApprovalRequest, secrets: ReadonlyArray<string>): ApprovalRequest => {
+  const clean = (value: string | null) => (value === null ? null : hide(value, secrets))
   return {
     kind: request.kind,
     tool: clean(request.tool),
     command: clean(request.command),
     cwd: clean(request.cwd),
     reason: clean(request.reason),
-    files: request.files === null ? null : request.files.map((f) => hide(f, token)),
+    files: request.files === null ? null : request.files.map((f) => hide(f, secrets)),
   }
 }

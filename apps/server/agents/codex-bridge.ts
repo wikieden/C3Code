@@ -434,14 +434,25 @@ const start = async (hello: BridgeHello) => {
   report.set("initialize", { userAgent: init.userAgent ?? null, platformOs: init.platformOs ?? null })
   write({ method: "initialized" })
 
-  const account = await requestWithRetry("account/read", { refreshToken: false })
-  const info = isObject(account.account) ? account.account : {}
-  // The type and plan only. The account's email is never recorded.
-  report.set("account", {
-    type: info.type ?? null,
-    planType: typeof info.planType === "string" ? info.planType : null,
-    requiresOpenaiAuth: account.requiresOpenaiAuth ?? null,
+  // M5: these no longer wait for each other (Orca's way; M1 report 10.4). `account/read`
+  // reaches OpenAI and can take many seconds behind a proxy, so it runs while the thread
+  // starts; the agent is reported ready only after it has an answer. `plugin/installed`
+  // runs alongside `config/read`, but `thread/start` still waits for it: the plugins must
+  // be off in the thread's settings, or starting the thread would start their MCP servers.
+  const accountRead = requestWithRetry("account/read", { refreshToken: false }).then((account) => {
+    const info = isObject(account.account) ? account.account : {}
+    // The type and plan only. The account's email is never recorded.
+    report.set("account", {
+      type: info.type ?? null,
+      planType: typeof info.planType === "string" ? info.planType : null,
+      requiresOpenaiAuth: account.requiresOpenaiAuth ?? null,
+    })
+    report.set("accountReadAt", Date.now())
   })
+  // Awaited below; this only stops an early failure from counting as unhandled.
+  accountRead.catch(() => undefined)
+  const pluginsRead = shared ? enabledPlugins() : Promise.resolve<ReadonlyArray<string>>([])
+  pluginsRead.catch(() => undefined)
 
   const config = await request("config/read", { includeLayers: false, cwd: process.cwd() })
   const settings = isObject(config.config) ? pick(config.config) : null
@@ -450,12 +461,13 @@ const start = async (hello: BridgeHello) => {
   // thread. They are found without starting them: listing MCP status before a thread
   // starts every server (seen in the third real R0, including ssh connections).
   const disabledNames = shared ? (settings?.mcpServers ?? []).filter((name) => name !== SERVER) : []
-  const disabledPlugins = shared ? await enabledPlugins() : []
+  const disabledPlugins = await pluginsRead
   const off = disableServers(disabledNames, disabledPlugins)
   report.set("disabledServers", disabledNames)
   report.set("disabledPlugins", disabledPlugins)
   if (off.unaddressable.length > 0) report.set("serversNotDisabled", off.unaddressable)
 
+  report.set("threadStartAt", Date.now())
   const thread = await requestWithRetry("thread/start", {
     cwd: process.cwd(),
     ...(hello.instructions === null ? {} : { developerInstructions: hello.instructions }),
@@ -507,6 +519,8 @@ const start = async (hello: BridgeHello) => {
   const connected =
     startup.get(SERVER) === "ready" && ours !== undefined && ours.toolsError === null && others.length === 0
   const tools = [...(ours?.tools ?? [])]
+  // Not ready until the account has been read (a failure here fails the start).
+  await accountRead
   report.set("ready", { connected, startupStatus: startup.get(SERVER) ?? null, otherServers: others })
   report.write()
   isReady = connected

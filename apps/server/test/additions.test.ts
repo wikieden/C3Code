@@ -361,13 +361,13 @@ describe("E8: credentials", () => {
       .filter((entry) => entry.isFile())
       .map((entry) => join(entry.parentPath, entry.name))
     expect(files.map((f) => f.slice(world.dir.length + 1))).toEqual(
-      expect.arrayContaining(["m1.db", "m1.db-wal", "agents.jsonl", "user-token"]),
+      expect.arrayContaining(["data/c3code.db", "data/c3code.db-wal", "agents.jsonl", "data/launch-credential"]),
     )
-    for (const token of [...agentTokens, world.userToken]) {
+    for (const token of [...agentTokens, world.userToken, world.launchCredential]) {
       const places = { during, after, seen, output: world.output }
       expect(Object.entries(places).flatMap(([name, text]) => (text.includes(token) ? [name] : []))).toEqual([])
       const found = files.filter((file) => readFileSync(file).includes(token))
-      expect(found).toEqual(token === world.userToken ? [world.tokenPath] : [])
+      expect(found).toEqual(token === world.launchCredential ? [world.tokenPath] : [])
     }
 
     // Each role tried to send its own token, and every attempt was refused.

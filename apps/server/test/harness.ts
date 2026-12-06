@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import type { Event, Plan, UserCommand } from "@c3code/contracts"
+import type { Capabilities, Event, Plan, Provider, UserCommand } from "@c3code/contracts"
 import type { Team } from "../src/domain.ts"
 import { listProcesses } from "../src/processes.ts"
 import { makeMcpClient } from "../sim/mcp.ts"
@@ -52,6 +52,11 @@ export interface ServerOptions {
   readonly providerEnv?: Readonly<Record<string, Readonly<Record<string, string | null>>>>
   /** M4: more providers, such as an ACP bridge with a fake agent. */
   readonly extraProviders?: Readonly<Record<string, { readonly command: string; readonly args: ReadonlyArray<string> }>>
+  /** M5: declare other capabilities for a provider. */
+  readonly capabilityOverrides?: Readonly<Partial<Record<Provider, Capabilities>>>
+  readonly launchCredentialTtlMs?: number
+  /** False to leave the launch credential unused. */
+  readonly exchange?: boolean
 }
 
 export class World {
@@ -61,9 +66,14 @@ export class World {
   readonly secretsDir = mkdtempSync(join(tmpdir(), "m1-secrets-"))
   readonly secretsPath = join(this.secretsDir, "tokens")
   readonly logPath = join(this.dir, "agents.jsonl")
-  readonly dbPath = join(this.dir, "m1.db")
-  readonly tokenPath = join(this.dir, "user-token")
+  /** The server's data directory: the database and the launch credential. */
+  readonly dataDir = join(this.dir, "data")
+  readonly dbPath = join(this.dataDir, "c3code.db")
+  readonly tokenPath = join(this.dataDir, "launch-credential")
   port = 0
+  /** The launch credential the server wrote, used up by `start`. */
+  launchCredential = ""
+  /** The user's session, from exchanging the launch credential. Kept only in memory. */
   userToken = ""
   server: ChildProcess | null = null
   output = ""
@@ -93,8 +103,7 @@ export class World {
     })
     const config = {
       port: this.port,
-      dbPath: this.dbPath,
-      userTokenPath: this.tokenPath,
+      dataDir: this.dataDir,
       providers: { "sim-a": agent("sim-a"), "sim-b": agent("sim-b"), ...options.extraProviders },
       crashAt: options.crashAt,
       workRoot: this.workRoot,
@@ -102,6 +111,8 @@ export class World {
       access: options.access,
       repo: options.repo,
       providerEnv: options.providerEnv,
+      capabilityOverrides: options.capabilityOverrides,
+      launchCredentialTtlMs: options.launchCredentialTtlMs,
     }
     writeFileSync(join(this.dir, "config.json"), JSON.stringify(config))
     rmSync(this.tokenPath, { force: true })
@@ -117,8 +128,19 @@ export class World {
       if (child.exitCode !== null) throw new Error(`the server exited:\n${this.output}`)
       return this.output.includes("Listening on")
     })
-    this.userToken = readFileSync(this.tokenPath, "utf8")
+    this.launchCredential = readFileSync(this.tokenPath, "utf8")
+    if (options.exchange !== false) this.userToken = await this.exchange(this.launchCredential)
     return this
+  }
+
+  /** Trades a launch credential for a session token, as a client without a browser does. */
+  async exchange(credential: string) {
+    const response = await fetch(this.url("/auth/session"), {
+      method: "POST",
+      headers: { authorization: `Bearer ${credential}` },
+    })
+    if (response.status !== 200) throw new Error(`exchanging the launch credential returned ${response.status}`)
+    return ((await response.json()) as { token: string }).token
   }
 
   async serverExit() {
@@ -177,7 +199,11 @@ export class World {
       headers: { authorization: `Bearer ${this.userToken}` },
     })
     if (response.status !== 200) throw new Error(`reading the team returned ${response.status}`)
-    return (await response.json()) as { team: Team; events: ReadonlyArray<Event> }
+    const body = (await response.json()) as {
+      team: Team
+      events: ReadonlyArray<{ readonly seq: number; readonly event: Event }>
+    }
+    return { team: body.team, events: body.events.map((e) => e.event) }
   }
 
   async team() {

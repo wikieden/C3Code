@@ -7,12 +7,12 @@
 import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import type { Team } from "../src/domain.ts"
+import { type FakeDshOptions, fakeDsh } from "./fakeDsh.ts"
 import { isAlive, plan, World } from "./harness.ts"
 
-const root = resolve(import.meta.dirname, "..")
 let world: World
 const repos: Array<string> = []
 afterEach(async () => {
@@ -38,31 +38,24 @@ const makeRepo = () => {
   return repo
 }
 
-/** A team whose one worker is the fake ACP agent behind the real bridge, in `mode`. */
-const setup = async (mode: string) => {
+/**
+ * A team whose one worker is the fake ACP agent behind the real bridge, in `mode`, installed
+ * as a stand-in dsh (test/fakeDsh.ts) so the launch passes C3Code's dsh checks.
+ */
+const setup = async (mode: string, install: Omit<FakeDshOptions, "mode" | "log"> = {}) => {
   const repo = makeRepo()
   world = new World({
     plan: plan([{ taskId: "api", goal: "goal of api", scope: ["src/api"], doneWhen: "api works", provider: "dsh" }]),
     behavior: {},
   })
   const agentLog = join(world.dir, "acp.jsonl")
-  const agent = [process.execPath, join(root, "test/fixtures/fake-acp.ts"), mode, agentLog]
-  await world.start({
-    access: "worker-tools",
-    repo,
-    extraProviders: {
-      dsh: {
-        command: process.execPath,
-        args: [
-          join(root, "agents/acp-bridge.ts"),
-          "--agent",
-          JSON.stringify(agent),
-          "--report",
-          join(world.dir, "bridge-{launch}.json"),
-        ],
-      },
-    },
+  const dsh = fakeDsh(join(world.dir, "install"), {
+    ...install,
+    mode,
+    log: agentLog,
+    bridgeArgs: ["--report", join(world.dir, "bridge-{launch}.json")],
   })
+  await world.start({ access: "worker-tools", repo, extraProviders: { dsh } })
   await world.begin()
   const events = () =>
     existsSync(agentLog)
@@ -189,4 +182,25 @@ describe("A8: tools C3Code forbids", () => {
     const team = await world.untilTeam("the stop", (t) => t.status === "stopped")
     expect(team.faults).toEqual([{ agentId: "w-api", reason: "forbidden-action" }])
   })
+})
+
+describe("M5 criterion 5: dsh only with C3Code's safeguards", () => {
+  it.each([
+    ["another dsh version", { version: "0.2.3" }, /not the tested version/],
+    ["no ask plugin patch", { withoutAskPatch: true }, /must load C3Code's ask plugin/],
+    ["no wait for the plugin", { withoutRequireStderr: true }, /wait for the dsh plugin/],
+  ] as const)("is not started with %s", async (_, install, reason) => {
+    const { events } = await setup("ok", install)
+    const team = await world.untilTeam("the refusal", (t) => t.agents["w-api"]?.process === "interrupted")
+    expect(team.agents["w-api"]!.detail).toMatch(reason)
+    expect(team.agents["w-api"]!.pid).toBeNull()
+    expect(events()).toEqual([])
+  })
+
+  it("stops the team when the plugin does not report that it loaded", async () => {
+    await setup("ok", { silentPlugin: true })
+    const team = await world.untilTeam("the stop", (t) => t.status === "stopped")
+    expect(team.faults).toEqual([{ agentId: "w-api", reason: "safeguard-missing" }])
+    expect(team.approvals).toEqual([])
+  }, 30_000)
 })

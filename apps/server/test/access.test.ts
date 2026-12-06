@@ -15,8 +15,10 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Plan, UserCommand } from "@c3code/contracts"
 import { toolsForRole } from "../src/domain.ts"
-import { McpConnections, Recheck, REQUEST_ID_DESCRIPTION, routes } from "../src/http.ts"
+import { McpConnections, Providers, Recheck, REQUEST_ID_DESCRIPTION, RouteTable, routes } from "../src/http.ts"
+import { Security } from "../src/security/Security.ts"
 import * as TeamStore from "../src/TeamStore.ts"
+import { capabilitiesOf } from "../src/adapters.ts"
 import { mcpClient, plan, task } from "./harness.ts"
 
 const freePort = () =>
@@ -31,18 +33,27 @@ const setup = Effect.fnUntraced(function* (version: string = "2025-06-18") {
   const port = yield* Effect.promise(freePort)
   const dir = mkdtempSync(join(tmpdir(), "m1-access-"))
   yield* Effect.addFinalizer(() => Effect.sync(() => rmSync(dir, { recursive: true, force: true })))
-  const userToken = randomBytes(32).toString("base64url")
-  const app = HttpRouter.serve(routes({ port, userToken }), { disableLogger: true }).pipe(
+  const launchCredential = randomBytes(32).toString("base64url")
+  const app = HttpRouter.serve(routes, { disableLogger: true }).pipe(
     Layer.provide(Layer.succeed(Recheck, { agent: () => Effect.succeed({ check: "unknown" }) })),
+    Layer.provide(
+      Layer.succeed(Providers, { all: ["sim-a", "sim-b"], configured: ["sim-a"], capabilities: capabilitiesOf() }),
+    ),
+    Layer.provideMerge(Security.layer({ port, launchCredential })),
     Layer.provideMerge(McpConnections.layer),
-    Layer.provideMerge(TeamStore.layerSqlite(join(dir, "m1.db"))),
+    Layer.provideMerge(TeamStore.layerSqlite(join(dir, "m1.db"), { capabilities: capabilitiesOf() })),
     Layer.provide(NodeHttpServer.layer(createServer, { host: "127.0.0.1", port })),
   )
   const context = yield* Layer.build(app)
   const store = yield* Effect.provide(TeamStore.TeamStore, context)
   const connections = yield* Effect.provide(McpConnections, context)
+  const routeTable = yield* Effect.provide(RouteTable, context)
   const url = `http://127.0.0.1:${port}`
   let requests = 0
+  const exchange = yield* Effect.promise(() =>
+    fetch(`${url}/auth/session`, { method: "POST", headers: { authorization: `Bearer ${launchCredential}` } }),
+  )
+  const userToken = ((yield* Effect.promise(() => exchange.json())) as { token: string }).token
 
   const launch = Effect.fnUntraced(function* (teamId: string, agentId: string) {
     const launchId = randomBytes(8).toString("hex")
@@ -96,7 +107,22 @@ const setup = Effect.fnUntraced(function* (version: string = "2025-06-18") {
     expect((yield* call(lead, "assign_task", { taskId: id })).error).toBeNull()
     return yield* launch(teamId, `w-${id}`)
   })
-  return { port, dir, url, userToken, store, connections, user, launch, call, team, worker, version }
+  return {
+    port,
+    dir,
+    url,
+    userToken,
+    launchCredential,
+    routeTable,
+    store,
+    connections,
+    user,
+    launch,
+    call,
+    team,
+    worker,
+    version,
+  }
 })
 
 const count = (store: TeamStore.TeamStore["Service"], teamId = "team") =>
@@ -362,9 +388,14 @@ describe.each(["2025-06-18", "2026-07-28"])("E5, C: identity and permissions wit
         ["/mcp", lead.token],
         ["/user/command", t.userToken],
       ] as const) {
-        for (const origin of ["http://evil.example", "null", t.url]) {
+        for (const origin of ["http://evil.example", "null", `http://localhost:${t.port}`, "http://127.0.0.1:1"]) {
           expect([path, origin, yield* send(path, token, { origin })]).toEqual([path, origin, 403])
         }
+        // A page served by this server itself may call the user's API. Agents never run in a
+        // browser, so the MCP server refuses every Origin.
+        const sameOrigin = yield* send(path, token, { origin: t.url })
+        if (path === "/mcp") expect(sameOrigin).toBe(403)
+        else expect(sameOrigin).not.toBe(403)
         for (const host of ["evil.example", `evil.example:${t.port}`, "127.0.0.1:1"]) {
           expect([path, host, yield* send(path, token, { host })]).toEqual([path, host, 403])
         }
@@ -513,7 +544,7 @@ describe.each(["2025-06-18", "2026-07-28"])("E5, D1: repeated requests with MCP 
         { concurrency: "unbounded" },
       )
       expect(new Set(different.map((r) => JSON.stringify(r.ok)))).toEqual(new Set(['{"agentId":"w-ui"}']))
-      const requested = (yield* t.store.events("team")).filter((e) => e._tag === "AgentRequested")
+      const requested = (yield* t.store.events("team")).map((e) => e.event).filter((e) => e._tag === "AgentRequested")
       expect(requested.map((e) => e.agentId)).toEqual(["lead", "w-api", "w-ui"])
 
       // A different agent can use the same request id.

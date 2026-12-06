@@ -1,0 +1,3905 @@
+{
+  "dialect": "draft-2020-12",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "UserRequest": {
+        "type": "object",
+        "properties": {
+          "teamId": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "CreateTeam"
+                    ]
+                  },
+                  "goal": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "lead": {
+                    "type": "string",
+                    "enum": [
+                      "sim-a",
+                      "sim-b",
+                      "claude",
+                      "codex",
+                      "dsh"
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "goal",
+                  "lead"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "DecidePlan"
+                    ]
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "approve": {
+                    "type": "boolean"
+                  },
+                  "note": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "version",
+                  "approve",
+                  "note"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "AnswerUserQuestion"
+                    ]
+                  },
+                  "questionId": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "questionId",
+                  "text"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "SendToLead"
+                    ]
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "text"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ResendMessage"
+                    ]
+                  },
+                  "messageId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "messageId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ContinueAgent"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "DecideApproval"
+                    ]
+                  },
+                  "approvalId": {
+                    "type": "string"
+                  },
+                  "approve": {
+                    "type": "boolean"
+                  },
+                  "note": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "approvalId",
+                  "approve",
+                  "note"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "StopTeam"
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ResumeTeam"
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "RecheckAgent"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "required": [
+          "teamId",
+          "requestId",
+          "command"
+        ],
+        "additionalProperties": false
+      },
+      "Event": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "TeamCreated"
+                ]
+              },
+              "goal": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "lead": {
+                "type": "string",
+                "enum": [
+                  "sim-a",
+                  "sim-b",
+                  "claude",
+                  "codex",
+                  "dsh"
+                ]
+              }
+            },
+            "required": [
+              "_tag",
+              "goal",
+              "lead"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "AgentRequested"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "lead",
+                  "worker",
+                  "reviewer"
+                ]
+              },
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "sim-a",
+                  "sim-b",
+                  "claude",
+                  "codex",
+                  "dsh"
+                ]
+              },
+              "taskId": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "capabilities": {
+                "type": "object",
+                "properties": {
+                  "resumesSession": {
+                    "type": "boolean"
+                  },
+                  "midTurnMessages": {
+                    "type": "string",
+                    "enum": [
+                      "unused",
+                      "unsupported"
+                    ]
+                  },
+                  "approvalKinds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "command",
+                        "file-change",
+                        "tool"
+                      ]
+                    }
+                  },
+                  "denyNoteInReply": {
+                    "type": "boolean"
+                  },
+                  "gateStrength": {
+                    "type": "string",
+                    "enum": [
+                      "full",
+                      "cooperative",
+                      "containment"
+                    ]
+                  },
+                  "roles": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "lead",
+                        "worker",
+                        "reviewer"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "resumesSession",
+                  "midTurnMessages",
+                  "approvalKinds",
+                  "denyNoteInReply",
+                  "gateStrength",
+                  "roles"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId",
+              "role",
+              "provider",
+              "taskId",
+              "capabilities"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "AgentRelaunchRequested"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "LaunchStarting"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "launchId": {
+                "type": "string"
+              },
+              "tokenHash": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId",
+              "launchId",
+              "tokenHash"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "LaunchRunning"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "launchId": {
+                "type": "string"
+              },
+              "pid": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "startTime": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId",
+              "launchId",
+              "pid",
+              "startTime"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "AgentEnded"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "launchId": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "stopped",
+                  "interrupted",
+                  "unknown"
+                ]
+              },
+              "detail": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId",
+              "launchId",
+              "outcome",
+              "detail"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "PlanProposed"
+                ]
+              },
+              "version": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "plan": {
+                "type": "object",
+                "properties": {
+                  "tasks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "taskId": {
+                          "type": "string"
+                        },
+                        "goal": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4000
+                        },
+                        "scope": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4000
+                          }
+                        },
+                        "doneWhen": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4000
+                        },
+                        "provider": {
+                          "type": "string",
+                          "enum": [
+                            "sim-a",
+                            "sim-b",
+                            "claude",
+                            "codex",
+                            "dsh"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "taskId",
+                        "goal",
+                        "scope",
+                        "doneWhen",
+                        "provider"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1
+                  },
+                  "reviewer": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "sim-a",
+                          "sim-b",
+                          "claude",
+                          "codex",
+                          "dsh"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "tasks",
+                  "reviewer"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "_tag",
+              "version",
+              "plan"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "PlanDecided"
+                ]
+              },
+              "version": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "approved": {
+                "type": "boolean"
+              },
+              "note": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "_tag",
+              "version",
+              "approved",
+              "note"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "QuestionAsked"
+                ]
+              },
+              "questionId": {
+                "type": "string"
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "_tag",
+              "questionId",
+              "agentId",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "QuestionEscalated"
+                ]
+              },
+              "questionId": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "_tag",
+              "questionId",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "QuestionAnswered"
+                ]
+              },
+              "questionId": {
+                "type": "string"
+              },
+              "by": {
+                "type": "string",
+                "enum": [
+                  "lead",
+                  "user"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "_tag",
+              "questionId",
+              "by",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "ResultSubmitted"
+                ]
+              },
+              "taskId": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "_tag",
+              "taskId",
+              "summary"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "ReviewSubmitted"
+                ]
+              },
+              "verdict": {
+                "type": "string",
+                "enum": [
+                  "no-issues",
+                  "issues"
+                ]
+              },
+              "summary": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "_tag",
+              "verdict",
+              "summary"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "MessageQueued"
+                ]
+              },
+              "messageId": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "goal",
+                  "user",
+                  "plan-approved",
+                  "plan-rejected",
+                  "question",
+                  "answer",
+                  "result",
+                  "review",
+                  "task",
+                  "review-request",
+                  "continue",
+                  "approval-denied"
+                ]
+              },
+              "body": {},
+              "delivery": {
+                "type": "string",
+                "enum": [
+                  "queued",
+                  "unsent"
+                ]
+              }
+            },
+            "required": [
+              "_tag",
+              "messageId",
+              "to",
+              "kind",
+              "body",
+              "delivery"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "MessageRequeued"
+                ]
+              },
+              "messageId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "_tag",
+              "messageId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "MessagesHeld"
+                ]
+              },
+              "messageIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "delivery": {
+                "type": "string",
+                "enum": [
+                  "unsent",
+                  "unknown"
+                ]
+              }
+            },
+            "required": [
+              "_tag",
+              "messageIds",
+              "delivery"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "TurnSending"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "launchId": {
+                "type": "string"
+              },
+              "turnId": {
+                "type": "string"
+              },
+              "messageIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId",
+              "launchId",
+              "turnId",
+              "messageIds"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "LaunchReady"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "launchId": {
+                "type": "string"
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "mcpVersion": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId",
+              "launchId",
+              "sessionId",
+              "mcpVersion"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "TurnStarted"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "launchId": {
+                "type": "string"
+              },
+              "turnId": {
+                "type": "string"
+              },
+              "providerTurnId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId",
+              "launchId",
+              "turnId",
+              "providerTurnId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "TurnEnded"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "launchId": {
+                "type": "string"
+              },
+              "turnId": {
+                "type": "string"
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "completed",
+                  "failed",
+                  "interrupted"
+                ]
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId",
+              "launchId",
+              "turnId",
+              "outcome"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "AgentContinued"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "ApprovalDenied"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "launchId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId",
+              "launchId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "ApprovalRequested"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "launchId": {
+                "type": "string"
+              },
+              "approvalId": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "turnId": {
+                "type": "string"
+              },
+              "request": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "command",
+                      "file-change",
+                      "tool"
+                    ]
+                  },
+                  "tool": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 4000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "command": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 4000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "cwd": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 4000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reason": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 4000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "files": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "maxItems": 50
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "tool",
+                  "command",
+                  "cwd",
+                  "reason",
+                  "files"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId",
+              "launchId",
+              "approvalId",
+              "key",
+              "turnId",
+              "request"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "ApprovalDecided"
+                ]
+              },
+              "approvalId": {
+                "type": "string"
+              },
+              "approve": {
+                "type": "boolean"
+              },
+              "note": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "_tag",
+              "approvalId",
+              "approve",
+              "note"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "ApprovalSettled"
+                ]
+              },
+              "approvalId": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "voided",
+                  "uncertain"
+                ]
+              }
+            },
+            "required": [
+              "_tag",
+              "approvalId",
+              "state"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "ActionUnapproved"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "launchId": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "string"
+              },
+              "detail": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId",
+              "launchId",
+              "tool",
+              "detail"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "WorktreeCreated"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "branch": {
+                "type": "string"
+              },
+              "base": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId",
+              "path",
+              "branch",
+              "base"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "ScopeChecked"
+                ]
+              },
+              "taskId": {
+                "type": "string"
+              },
+              "changed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "outside": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "_tag",
+              "taskId",
+              "changed",
+              "outside"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "TeamFaulted"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "launchId": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "unknown-message",
+                  "unexpected-turn",
+                  "mcp-not-connected",
+                  "wrong-tools",
+                  "wrong-session",
+                  "not-ready-in-time",
+                  "unsupported-request",
+                  "forbidden-action",
+                  "safeguard-missing"
+                ]
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId",
+              "launchId",
+              "reason"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "TeamStatusChanged"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "stopping",
+                  "stopped",
+                  "interrupted"
+                ]
+              }
+            },
+            "required": [
+              "_tag",
+              "status"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "EventEntry": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "event": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "TeamCreated"
+                    ]
+                  },
+                  "goal": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "lead": {
+                    "type": "string",
+                    "enum": [
+                      "sim-a",
+                      "sim-b",
+                      "claude",
+                      "codex",
+                      "dsh"
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "goal",
+                  "lead"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "AgentRequested"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "lead",
+                      "worker",
+                      "reviewer"
+                    ]
+                  },
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "sim-a",
+                      "sim-b",
+                      "claude",
+                      "codex",
+                      "dsh"
+                    ]
+                  },
+                  "taskId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "capabilities": {
+                    "type": "object",
+                    "properties": {
+                      "resumesSession": {
+                        "type": "boolean"
+                      },
+                      "midTurnMessages": {
+                        "type": "string",
+                        "enum": [
+                          "unused",
+                          "unsupported"
+                        ]
+                      },
+                      "approvalKinds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "command",
+                            "file-change",
+                            "tool"
+                          ]
+                        }
+                      },
+                      "denyNoteInReply": {
+                        "type": "boolean"
+                      },
+                      "gateStrength": {
+                        "type": "string",
+                        "enum": [
+                          "full",
+                          "cooperative",
+                          "containment"
+                        ]
+                      },
+                      "roles": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "lead",
+                            "worker",
+                            "reviewer"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "resumesSession",
+                      "midTurnMessages",
+                      "approvalKinds",
+                      "denyNoteInReply",
+                      "gateStrength",
+                      "roles"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId",
+                  "role",
+                  "provider",
+                  "taskId",
+                  "capabilities"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "AgentRelaunchRequested"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "LaunchStarting"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "launchId": {
+                    "type": "string"
+                  },
+                  "tokenHash": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId",
+                  "launchId",
+                  "tokenHash"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "LaunchRunning"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "launchId": {
+                    "type": "string"
+                  },
+                  "pid": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "startTime": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId",
+                  "launchId",
+                  "pid",
+                  "startTime"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "AgentEnded"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "launchId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "enum": [
+                      "stopped",
+                      "interrupted",
+                      "unknown"
+                    ]
+                  },
+                  "detail": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId",
+                  "launchId",
+                  "outcome",
+                  "detail"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "PlanProposed"
+                    ]
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "plan": {
+                    "type": "object",
+                    "properties": {
+                      "tasks": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "taskId": {
+                              "type": "string"
+                            },
+                            "goal": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 4000
+                            },
+                            "scope": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 4000
+                              }
+                            },
+                            "doneWhen": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 4000
+                            },
+                            "provider": {
+                              "type": "string",
+                              "enum": [
+                                "sim-a",
+                                "sim-b",
+                                "claude",
+                                "codex",
+                                "dsh"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "taskId",
+                            "goal",
+                            "scope",
+                            "doneWhen",
+                            "provider"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "minItems": 1
+                      },
+                      "reviewer": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "sim-a",
+                              "sim-b",
+                              "claude",
+                              "codex",
+                              "dsh"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "tasks",
+                      "reviewer"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "version",
+                  "plan"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "PlanDecided"
+                    ]
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "approved": {
+                    "type": "boolean"
+                  },
+                  "note": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "version",
+                  "approved",
+                  "note"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "QuestionAsked"
+                    ]
+                  },
+                  "questionId": {
+                    "type": "string"
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "questionId",
+                  "agentId",
+                  "text"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "QuestionEscalated"
+                    ]
+                  },
+                  "questionId": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "questionId",
+                  "text"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "QuestionAnswered"
+                    ]
+                  },
+                  "questionId": {
+                    "type": "string"
+                  },
+                  "by": {
+                    "type": "string",
+                    "enum": [
+                      "lead",
+                      "user"
+                    ]
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "questionId",
+                  "by",
+                  "text"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ResultSubmitted"
+                    ]
+                  },
+                  "taskId": {
+                    "type": "string"
+                  },
+                  "summary": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "taskId",
+                  "summary"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ReviewSubmitted"
+                    ]
+                  },
+                  "verdict": {
+                    "type": "string",
+                    "enum": [
+                      "no-issues",
+                      "issues"
+                    ]
+                  },
+                  "summary": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "verdict",
+                  "summary"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "MessageQueued"
+                    ]
+                  },
+                  "messageId": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "goal",
+                      "user",
+                      "plan-approved",
+                      "plan-rejected",
+                      "question",
+                      "answer",
+                      "result",
+                      "review",
+                      "task",
+                      "review-request",
+                      "continue",
+                      "approval-denied"
+                    ]
+                  },
+                  "body": {},
+                  "delivery": {
+                    "type": "string",
+                    "enum": [
+                      "queued",
+                      "unsent"
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "messageId",
+                  "to",
+                  "kind",
+                  "body",
+                  "delivery"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "MessageRequeued"
+                    ]
+                  },
+                  "messageId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "messageId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "MessagesHeld"
+                    ]
+                  },
+                  "messageIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "delivery": {
+                    "type": "string",
+                    "enum": [
+                      "unsent",
+                      "unknown"
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "messageIds",
+                  "delivery"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "TurnSending"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "launchId": {
+                    "type": "string"
+                  },
+                  "turnId": {
+                    "type": "string"
+                  },
+                  "messageIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId",
+                  "launchId",
+                  "turnId",
+                  "messageIds"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "LaunchReady"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "launchId": {
+                    "type": "string"
+                  },
+                  "sessionId": {
+                    "type": "string"
+                  },
+                  "mcpVersion": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId",
+                  "launchId",
+                  "sessionId",
+                  "mcpVersion"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "TurnStarted"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "launchId": {
+                    "type": "string"
+                  },
+                  "turnId": {
+                    "type": "string"
+                  },
+                  "providerTurnId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId",
+                  "launchId",
+                  "turnId",
+                  "providerTurnId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "TurnEnded"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "launchId": {
+                    "type": "string"
+                  },
+                  "turnId": {
+                    "type": "string"
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "enum": [
+                      "completed",
+                      "failed",
+                      "interrupted"
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId",
+                  "launchId",
+                  "turnId",
+                  "outcome"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "AgentContinued"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ApprovalDenied"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "launchId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId",
+                  "launchId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ApprovalRequested"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "launchId": {
+                    "type": "string"
+                  },
+                  "approvalId": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "turnId": {
+                    "type": "string"
+                  },
+                  "request": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "command",
+                          "file-change",
+                          "tool"
+                        ]
+                      },
+                      "tool": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 4000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "command": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 4000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "cwd": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 4000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "reason": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 4000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "files": {
+                        "anyOf": [
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "maxItems": 50
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "tool",
+                      "command",
+                      "cwd",
+                      "reason",
+                      "files"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId",
+                  "launchId",
+                  "approvalId",
+                  "key",
+                  "turnId",
+                  "request"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ApprovalDecided"
+                    ]
+                  },
+                  "approvalId": {
+                    "type": "string"
+                  },
+                  "approve": {
+                    "type": "boolean"
+                  },
+                  "note": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "approvalId",
+                  "approve",
+                  "note"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ApprovalSettled"
+                    ]
+                  },
+                  "approvalId": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "done",
+                      "voided",
+                      "uncertain"
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "approvalId",
+                  "state"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ActionUnapproved"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "launchId": {
+                    "type": "string"
+                  },
+                  "tool": {
+                    "type": "string"
+                  },
+                  "detail": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId",
+                  "launchId",
+                  "tool",
+                  "detail"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "WorktreeCreated"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "branch": {
+                    "type": "string"
+                  },
+                  "base": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId",
+                  "path",
+                  "branch",
+                  "base"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ScopeChecked"
+                    ]
+                  },
+                  "taskId": {
+                    "type": "string"
+                  },
+                  "changed": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "outside": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "taskId",
+                  "changed",
+                  "outside"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "TeamFaulted"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "launchId": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "unknown-message",
+                      "unexpected-turn",
+                      "mcp-not-connected",
+                      "wrong-tools",
+                      "wrong-session",
+                      "not-ready-in-time",
+                      "unsupported-request",
+                      "forbidden-action",
+                      "safeguard-missing"
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId",
+                  "launchId",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "TeamStatusChanged"
+                    ]
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "active",
+                      "stopping",
+                      "stopped",
+                      "interrupted"
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "status"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "required": [
+          "seq",
+          "event"
+        ],
+        "additionalProperties": false
+      },
+      "TeamSnapshot": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "team": {
+            "type": "object",
+            "properties": {
+              "exists": {
+                "type": "boolean"
+              },
+              "goal": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "stopping",
+                  "stopped",
+                  "interrupted"
+                ]
+              },
+              "planVersion": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "pending": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "version": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "plan": {
+                        "type": "object",
+                        "properties": {
+                          "tasks": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "taskId": {
+                                  "type": "string"
+                                },
+                                "goal": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 4000
+                                },
+                                "scope": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 4000
+                                  }
+                                },
+                                "doneWhen": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 4000
+                                },
+                                "provider": {
+                                  "type": "string",
+                                  "enum": [
+                                    "sim-a",
+                                    "sim-b",
+                                    "claude",
+                                    "codex",
+                                    "dsh"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "taskId",
+                                "goal",
+                                "scope",
+                                "doneWhen",
+                                "provider"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "minItems": 1
+                          },
+                          "reviewer": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "sim-a",
+                                  "sim-b",
+                                  "claude",
+                                  "codex",
+                                  "dsh"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "tasks",
+                          "reviewer"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "version",
+                      "plan"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "approved": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "version": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "plan": {
+                        "type": "object",
+                        "properties": {
+                          "tasks": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "taskId": {
+                                  "type": "string"
+                                },
+                                "goal": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 4000
+                                },
+                                "scope": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 4000
+                                  }
+                                },
+                                "doneWhen": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 4000
+                                },
+                                "provider": {
+                                  "type": "string",
+                                  "enum": [
+                                    "sim-a",
+                                    "sim-b",
+                                    "claude",
+                                    "codex",
+                                    "dsh"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "taskId",
+                                "goal",
+                                "scope",
+                                "doneWhen",
+                                "provider"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "minItems": 1
+                          },
+                          "reviewer": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "sim-a",
+                                  "sim-b",
+                                  "claude",
+                                  "codex",
+                                  "dsh"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "tasks",
+                          "reviewer"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "version",
+                      "plan"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "agents": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "lead",
+                        "worker",
+                        "reviewer"
+                      ]
+                    },
+                    "provider": {
+                      "type": "string",
+                      "enum": [
+                        "sim-a",
+                        "sim-b",
+                        "claude",
+                        "codex",
+                        "dsh"
+                      ]
+                    },
+                    "taskId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "process": {
+                      "type": "string",
+                      "enum": [
+                        "requested",
+                        "starting",
+                        "running",
+                        "unknown",
+                        "interrupted",
+                        "stopped"
+                      ]
+                    },
+                    "launchId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "pid": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "startTime": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "ready": {
+                      "type": "boolean"
+                    },
+                    "sessionId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "mcpVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "turn": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "phase": {
+                              "type": "string",
+                              "enum": [
+                                "sending",
+                                "active"
+                              ]
+                            },
+                            "providerTurnId": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "phase",
+                            "providerTurnId"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "paused": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "failed",
+                            "interrupted"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "capabilities": {
+                      "type": "object",
+                      "properties": {
+                        "resumesSession": {
+                          "type": "boolean"
+                        },
+                        "midTurnMessages": {
+                          "type": "string",
+                          "enum": [
+                            "unused",
+                            "unsupported"
+                          ]
+                        },
+                        "approvalKinds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "command",
+                              "file-change",
+                              "tool"
+                            ]
+                          }
+                        },
+                        "denyNoteInReply": {
+                          "type": "boolean"
+                        },
+                        "gateStrength": {
+                          "type": "string",
+                          "enum": [
+                            "full",
+                            "cooperative",
+                            "containment"
+                          ]
+                        },
+                        "roles": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "lead",
+                              "worker",
+                              "reviewer"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "resumesSession",
+                        "midTurnMessages",
+                        "approvalKinds",
+                        "denyNoteInReply",
+                        "gateStrength",
+                        "roles"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "role",
+                    "provider",
+                    "taskId",
+                    "process",
+                    "launchId",
+                    "pid",
+                    "startTime",
+                    "ready",
+                    "sessionId",
+                    "mcpVersion",
+                    "turn",
+                    "paused",
+                    "detail",
+                    "capabilities"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "questions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "agentId": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "lead",
+                        "user",
+                        "answered"
+                      ]
+                    },
+                    "escalation": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "answer": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "by": {
+                              "type": "string",
+                              "enum": [
+                                "lead",
+                                "user"
+                              ]
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "by",
+                            "text"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "agentId",
+                    "text",
+                    "status",
+                    "escalation",
+                    "answer"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "results": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "review": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "verdict": {
+                        "type": "string"
+                      },
+                      "summary": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "verdict",
+                      "summary"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "messages": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "goal",
+                        "user",
+                        "plan-approved",
+                        "plan-rejected",
+                        "question",
+                        "answer",
+                        "result",
+                        "review",
+                        "task",
+                        "review-request",
+                        "continue",
+                        "approval-denied"
+                      ]
+                    },
+                    "body": {},
+                    "delivery": {
+                      "type": "string",
+                      "enum": [
+                        "queued",
+                        "sending",
+                        "delivered",
+                        "unsent",
+                        "unknown"
+                      ]
+                    },
+                    "turnId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "to",
+                    "kind",
+                    "body",
+                    "delivery",
+                    "turnId"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "faults": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "agentId": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "unknown-message",
+                        "unexpected-turn",
+                        "mcp-not-connected",
+                        "wrong-tools",
+                        "wrong-session",
+                        "not-ready-in-time",
+                        "unsupported-request",
+                        "forbidden-action",
+                        "safeguard-missing"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "agentId",
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "approvals": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "agentId": {
+                      "type": "string"
+                    },
+                    "launchId": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "turnId": {
+                      "type": "string"
+                    },
+                    "request": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "command",
+                            "file-change",
+                            "tool"
+                          ]
+                        },
+                        "tool": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 4000
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "command": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 4000
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "cwd": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 4000
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "reason": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 4000
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "files": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "maxLength": 1000
+                              },
+                              "maxItems": 50
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "command",
+                        "cwd",
+                        "reason",
+                        "files"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "approved",
+                        "denied",
+                        "done",
+                        "voided",
+                        "uncertain"
+                      ]
+                    },
+                    "note": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "agentId",
+                    "launchId",
+                    "key",
+                    "turnId",
+                    "request",
+                    "state",
+                    "note"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "unapproved": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "agentId": {
+                      "type": "string"
+                    },
+                    "launchId": {
+                      "type": "string"
+                    },
+                    "tool": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "agentId",
+                    "launchId",
+                    "tool",
+                    "detail"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "worktrees": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "branch": {
+                      "type": "string"
+                    },
+                    "base": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "branch",
+                    "base"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "scopes": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "changed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "outside": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "changed",
+                    "outside"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "exists",
+              "goal",
+              "status",
+              "planVersion",
+              "pending",
+              "approved",
+              "agents",
+              "questions",
+              "results",
+              "review",
+              "messages",
+              "faults",
+              "approvals",
+              "unapproved",
+              "worktrees",
+              "scopes"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "seq",
+          "team"
+        ],
+        "additionalProperties": false
+      },
+      "Capabilities": {
+        "type": "object",
+        "properties": {
+          "resumesSession": {
+            "type": "boolean"
+          },
+          "midTurnMessages": {
+            "type": "string",
+            "enum": [
+              "unused",
+              "unsupported"
+            ]
+          },
+          "approvalKinds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "command",
+                "file-change",
+                "tool"
+              ]
+            }
+          },
+          "denyNoteInReply": {
+            "type": "boolean"
+          },
+          "gateStrength": {
+            "type": "string",
+            "enum": [
+              "full",
+              "cooperative",
+              "containment"
+            ]
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "lead",
+                "worker",
+                "reviewer"
+              ]
+            }
+          }
+        },
+        "required": [
+          "resumesSession",
+          "midTurnMessages",
+          "approvalKinds",
+          "denyNoteInReply",
+          "gateStrength",
+          "roles"
+        ],
+        "additionalProperties": false
+      },
+      "ProviderInfo": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "sim-a",
+              "sim-b",
+              "claude",
+              "codex",
+              "dsh"
+            ]
+          },
+          "capabilities": {
+            "type": "object",
+            "properties": {
+              "resumesSession": {
+                "type": "boolean"
+              },
+              "midTurnMessages": {
+                "type": "string",
+                "enum": [
+                  "unused",
+                  "unsupported"
+                ]
+              },
+              "approvalKinds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "command",
+                    "file-change",
+                    "tool"
+                  ]
+                }
+              },
+              "denyNoteInReply": {
+                "type": "boolean"
+              },
+              "gateStrength": {
+                "type": "string",
+                "enum": [
+                  "full",
+                  "cooperative",
+                  "containment"
+                ]
+              },
+              "roles": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "lead",
+                    "worker",
+                    "reviewer"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "resumesSession",
+              "midTurnMessages",
+              "approvalKinds",
+              "denyNoteInReply",
+              "gateStrength",
+              "roles"
+            ],
+            "additionalProperties": false
+          },
+          "available": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider",
+          "capabilities",
+          "available"
+        ],
+        "additionalProperties": false
+      },
+      "toolParameters": {
+        "type": "object",
+        "properties": {
+          "propose_plan": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "description": "A new id that you make up for this action, for example a short random string. Use a different id for every new action, including in later turns. Send the same id again only to retry this exact call, so it is not done twice."
+              },
+              "plan": {
+                "type": "object",
+                "properties": {
+                  "tasks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "taskId": {
+                          "type": "string"
+                        },
+                        "goal": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4000
+                        },
+                        "scope": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4000
+                          }
+                        },
+                        "doneWhen": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4000
+                        },
+                        "provider": {
+                          "type": "string",
+                          "enum": [
+                            "sim-a",
+                            "sim-b",
+                            "claude",
+                            "codex",
+                            "dsh"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "taskId",
+                        "goal",
+                        "scope",
+                        "doneWhen",
+                        "provider"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1
+                  },
+                  "reviewer": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "sim-a",
+                          "sim-b",
+                          "claude",
+                          "codex",
+                          "dsh"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "tasks",
+                  "reviewer"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "requestId",
+              "plan"
+            ],
+            "additionalProperties": false
+          },
+          "assign_task": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "description": "A new id that you make up for this action, for example a short random string. Use a different id for every new action, including in later turns. Send the same id again only to retry this exact call, so it is not done twice."
+              },
+              "taskId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "requestId",
+              "taskId"
+            ],
+            "additionalProperties": false
+          },
+          "answer_question": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "description": "A new id that you make up for this action, for example a short random string. Use a different id for every new action, including in later turns. Send the same id again only to retry this exact call, so it is not done twice."
+              },
+              "questionId": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "requestId",
+              "questionId",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "ask_user": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "description": "A new id that you make up for this action, for example a short random string. Use a different id for every new action, including in later turns. Send the same id again only to retry this exact call, so it is not done twice."
+              },
+              "questionId": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "requestId",
+              "questionId",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "start_review": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "description": "A new id that you make up for this action, for example a short random string. Use a different id for every new action, including in later turns. Send the same id again only to retry this exact call, so it is not done twice."
+              }
+            },
+            "required": [
+              "requestId"
+            ],
+            "additionalProperties": false
+          },
+          "ask_lead": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "description": "A new id that you make up for this action, for example a short random string. Use a different id for every new action, including in later turns. Send the same id again only to retry this exact call, so it is not done twice."
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "requestId",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "submit_result": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "description": "A new id that you make up for this action, for example a short random string. Use a different id for every new action, including in later turns. Send the same id again only to retry this exact call, so it is not done twice."
+              },
+              "summary": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "requestId",
+              "summary"
+            ],
+            "additionalProperties": false
+          },
+          "submit_review": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "description": "A new id that you make up for this action, for example a short random string. Use a different id for every new action, including in later turns. Send the same id again only to retry this exact call, so it is not done twice."
+              },
+              "verdict": {
+                "type": "string",
+                "enum": [
+                  "no-issues",
+                  "issues"
+                ]
+              },
+              "summary": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "requestId",
+              "verdict",
+              "summary"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "propose_plan",
+          "assign_task",
+          "answer_question",
+          "ask_user",
+          "start_review",
+          "ask_lead",
+          "submit_result",
+          "submit_review"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "UserRequest",
+      "Event",
+      "EventEntry",
+      "TeamSnapshot",
+      "Capabilities",
+      "ProviderInfo",
+      "toolParameters"
+    ],
+    "additionalProperties": false
+  },
+  "definitions": {}
+}

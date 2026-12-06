@@ -201,7 +201,7 @@ describe("D5: agents from before the restart", () => {
     for (const pid of new Set(world.log().map((e) => e.pid))) expect(await isAlive(pid)).toBe(false)
   })
 
-  it("C1: each start replaces the user credential, in a file only this user can read", async () => {
+  it("C1: each start replaces the launch credential, in a file only this user can read, and ends old sessions", async () => {
     world = new World({ plan: plan([task("api")]) })
     await world.start()
     const first = world.userToken
@@ -213,5 +213,6 @@ describe("D5: agents from before the restart", () => {
       fetch(world.url("/user/teams/team"), { headers: { authorization: `Bearer ${token}` } }).then((r) => r.status)
     expect([await status(first), await status(world.userToken)]).toEqual([401, 200])
     expect(world.output).not.toContain(world.userToken)
+    expect(world.output).not.toContain(world.launchCredential)
   })
 })

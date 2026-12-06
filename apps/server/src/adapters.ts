@@ -29,9 +29,10 @@ import {
   ready,
   unknown,
 } from "./adapterKit.ts"
-import type { Provider, TurnOutcome } from "@c3code/contracts"
-import { acp } from "./acpAdapter.ts"
-import { claude, codex } from "./realAdapters.ts"
+import type { Capabilities, Provider, TurnOutcome } from "@c3code/contracts"
+import { ACP_CAPABILITIES, acp } from "./acpAdapter.ts"
+import { checkDshProgram } from "./dsh.ts"
+import { CLAUDE_CAPABILITIES, CODEX_CAPABILITIES, claude, codex } from "./realAdapters.ts"
 
 export type { Access, Adapter, AdapterOptions, AgentSignal, Hello } from "./adapterKit.ts"
 
@@ -249,14 +250,55 @@ const simB = ({ access }: AdapterOptions): Adapter => {
   }
 }
 
-const ADAPTERS: Readonly<Record<Provider, (options: AdapterOptions) => Adapter>> = {
-  "sim-a": simA,
-  "sim-b": simB,
-  claude,
-  codex,
-  dsh: acp,
-  agy: acp,
+/**
+ * The simulated agents can be every role and resume their sessions. sim-a puts the note in
+ * a declined reply, like Claude; sim-b cannot, like Codex.
+ */
+const simCapabilities = (denyNoteInReply: boolean): Capabilities => ({
+  resumesSession: true,
+  midTurnMessages: "unused",
+  approvalKinds: ["command", "file-change"],
+  denyNoteInReply,
+  gateStrength: "full",
+  roles: ["lead", "worker", "reviewer"],
+})
+
+/**
+ * Each provider's adapter and what it declares. This is the only table keyed by provider
+ * name; the rules and the supervisor read the declared capabilities, never the name.
+ */
+export interface AdapterEntry {
+  readonly make: (options: AdapterOptions) => Adapter
+  readonly capabilities: Capabilities
+  /** How long a stop waits for the bridge to close its agent before signalling its processes. */
+  readonly closeGraceMs: number
+  /** Why this program must not be started, or null. Checked before every launch. */
+  readonly preflight?: (program: ProgramConfig) => string | null
+}
+
+export interface ProgramConfig {
+  readonly command: string
+  readonly args: ReadonlyArray<string>
+}
+
+export const ADAPTERS: Readonly<Record<Provider, AdapterEntry>> = {
+  "sim-a": { make: simA, capabilities: simCapabilities(true), closeGraceMs: 0 },
+  "sim-b": { make: simB, capabilities: simCapabilities(false), closeGraceMs: 0 },
+  claude: { make: claude, capabilities: CLAUDE_CAPABILITIES, closeGraceMs: 0 },
+  // Codex deletes its MCP session as it closes; its credential must still work until then.
+  codex: { make: codex, capabilities: CODEX_CAPABILITIES, closeGraceMs: 5_000 },
+  // The ACP bridge cancels the prompt, closes the session and ends dsh (up to a few seconds).
+  dsh: { make: acp, capabilities: ACP_CAPABILITIES, closeGraceMs: 10_000, preflight: checkDshProgram },
 }
 
 export const makeAdapter = (provider: Provider, options: AdapterOptions = { access: "none" }): Adapter =>
-  ADAPTERS[provider](options)
+  ADAPTERS[provider].make(options)
+
+/**
+ * The capabilities `decide` uses. A test may override a provider's, to show that behavior
+ * follows the declaration and not the name.
+ */
+export const capabilitiesOf =
+  (overrides: Readonly<Partial<Record<Provider, Capabilities>>> = {}) =>
+  (provider: Provider): Capabilities =>
+    overrides[provider] ?? ADAPTERS[provider].capabilities

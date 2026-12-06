@@ -28,7 +28,7 @@ import {
   ready,
   unknown,
 } from "./adapterKit.ts"
-import type { ApprovalRequest, TurnOutcome } from "@c3code/contracts"
+import type { ApprovalRequest, Capabilities, TurnOutcome } from "@c3code/contracts"
 import type { Role } from "@c3code/contracts"
 import { instructionsFor, turnText } from "./prompts.ts"
 
@@ -52,6 +52,21 @@ export const kindOfAcpTool = (toolKind: unknown): ApprovalRequest["kind"] =>
       : "tool"
 
 const permission = (id: string, behavior: "allow" | "deny" | "cancel") => line({ kind: "permission", id, behavior })
+
+/**
+ * ACP agents decide themselves what to ask about (`cooperative`). In v0.1 the only one is
+ * dsh, as a worker (decision 4). C3Code starts each launch fresh rather than using
+ * `session/resume`, so restart-resume is declared unsupported (release-plan 2.5, item 1).
+ * ACP's permission outcome has no field for a note.
+ */
+export const ACP_CAPABILITIES: Capabilities = {
+  resumesSession: false,
+  midTurnMessages: "unsupported",
+  approvalKinds: ["command", "file-change", "tool"],
+  denyNoteInReply: false,
+  gateStrength: "cooperative",
+  roles: ["worker"],
+}
 
 export const acp = ({ access }: AdapterOptions = { access: "none" }): Adapter => {
   let current: string | null = null
@@ -126,6 +141,8 @@ export const acp = ({ access }: AdapterOptions = { access: "none" }): Adapter =>
           ]
         case "forbidden":
           return forbidden
+        case "safeguard-missing":
+          return fault("safeguard-missing")
         case "self-continue":
           return fault("unexpected-turn")
         default:

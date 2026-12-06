@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest"
 import type { ApprovalRequest, Command, Event } from "@c3code/contracts"
 import { decide, emptyTeam, evolve, type Team } from "../src/domain.ts"
+import { capabilitiesOf } from "../src/adapters.ts"
+const context = { capabilities: capabilitiesOf() }
 
 const request: ApprovalRequest = { kind: "command", tool: null, command: "ls", cwd: "/w", reason: null, files: null }
 const launch = { agentId: "w-api", launchId: "L1" }
@@ -12,7 +14,14 @@ const user = { _tag: "User" } as const
 const teamWith = (inTurn: boolean, provider: "sim-a" | "sim-b" = "sim-b"): Team => {
   const events: Array<Event> = [
     { _tag: "TeamCreated", goal: "g", lead: "sim-a" },
-    { _tag: "AgentRequested", agentId: "w-api", role: "worker", provider, taskId: "api" },
+    {
+      _tag: "AgentRequested",
+      agentId: "w-api",
+      role: "worker",
+      provider,
+      taskId: "api",
+      capabilities: context.capabilities(provider),
+    },
     { _tag: "LaunchStarting", ...launch, tokenHash: "h" },
     { _tag: "LaunchRunning", ...launch, pid: 1, startTime: "s" },
     { _tag: "LaunchReady", ...launch, sessionId: "s", mcpVersion: "2025-06-18" },
@@ -27,7 +36,7 @@ const teamWith = (inTurn: boolean, provider: "sim-a" | "sim-b" = "sim-b"): Team 
 }
 
 const apply = (team: Team, actor: Parameters<typeof decide>[1], command: Command) => {
-  const decision = decide(team, actor, command)
+  const decision = decide(team, actor, command, context)
   if (decision._tag === "Rejected") return { team, rejected: decision.reason }
   return { team: decision.events.reduce(evolve, team), rejected: null, result: decision.result }
 }

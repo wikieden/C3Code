@@ -1,156 +1,44 @@
 /**
- * Collaboration rules as pure functions: `decide` turns a command into events
- * and `evolve` applies them. No I/O, clocks or random values. The store calls
- * `decide` inside its transaction, so every check here holds at commit time.
+ * Collaboration rules as pure functions: `decide` turns a command into events and the
+ * side effects they ask for (outbox intents), and `evolve` applies events. No I/O, clocks
+ * or random values. The store calls `decide` inside its transaction, so every check here
+ * holds at commit time, and the events and intents are saved together.
+ *
+ * The rules never look at a provider's name. What differs between agents comes from the
+ * capabilities its adapter declared, saved on the agent when it was requested.
  */
-import type {
-  Actor,
-  AgentCommand,
-  ApprovalRequest,
-  Command,
-  Event,
-  FaultReason,
-  Plan,
-  Provider,
-  Role,
-  TaskContract,
-  TurnOutcome,
+import {
+  type Actor,
+  type Agent,
+  type AgentCommand,
+  type Capabilities,
+  type Command,
+  type Event,
+  type FaultReason,
+  type Intent,
+  type Message,
+  type Plan,
+  type Provider,
+  ROLE_COMMANDS,
+  SUPPORTED_MCP,
+  type TaskContract,
+  type Team,
+  toolsForRole,
 } from "@c3code/contracts"
 
-/**
- * Whether a relaunch resumes the agent's earlier session. The simulated agents do. The
- * real CLIs start a new one, and their first message carries the team's state (the
- * user's decision for R3, plan 4.4): resuming would need their session files in the
- * user's ~/.claude and ~/.codex.
- */
-export const RESUMES_SESSION: Readonly<Record<Provider, boolean>> = {
-  "sim-a": true,
-  "sim-b": true,
-  claude: false,
-  codex: false,
-  // M4 starts each launch fresh, like the real CLIs, even though both offer session/resume.
-  dsh: false,
-  agy: false,
-}
+export type { Agent, Approval, Message, ProcessStatus, Question, Team } from "@c3code/contracts"
+import type { Approval, Question } from "@c3code/contracts"
+export { ROLE_COMMANDS, SUPPORTED_MCP, TOOL_COMMANDS, toolsForRole } from "@c3code/contracts"
 
-/**
- * Whether the reply to a declined request can carry the user's note (M3 plan 3.3). Claude's
- * permission answer has a message; Codex's `decline` has no field for one, so the note is
- * queued as a message for the agent's next turn. The simulated agents follow the same split.
- */
-export const DENY_NOTE_IN_REPLY: Readonly<Record<Provider, boolean>> = {
-  "sim-a": true,
-  "sim-b": false,
-  claude: true,
-  codex: false,
-  // ACP's permission outcome has no field for a note.
-  dsh: false,
-  agy: false,
+/** What `decide` needs from outside: the capabilities each provider's adapter declares. */
+export interface DecideContext {
+  readonly capabilities: (provider: Provider) => Capabilities
 }
 
 /** Agents besides the lead, including the reviewer. This is not a spending cap. */
 export const MAX_AGENTS = 3
 
-export type ProcessStatus =
-  | "requested" // saved, but nothing has been started
-  | "starting" // saved just before the process is started; its PID is not known yet
-  | "running"
-  | "unknown" // processes were found, or could not be checked
-  | "interrupted" // no running processes were found, work unfinished
-  | "stopped" // no running processes were found after the team was stopped
-
-export interface Agent {
-  readonly id: string
-  readonly role: Role
-  readonly provider: Provider
-  readonly taskId: string | null
-  readonly process: ProcessStatus
-  readonly launchId: string | null
-  readonly pid: number | null
-  readonly startTime: string | null
-  /** True once its MCP connection and exact tool list have been checked. */
-  readonly ready: boolean
-  /** The provider's session. It is kept across launches, so a relaunch must resume it. */
-  readonly sessionId: string | null
-  readonly mcpVersion: string | null
-  readonly turn: {
-    readonly id: string
-    readonly phase: "sending" | "active"
-    readonly providerTurnId: string | null
-  } | null
-  /** Set after a turn fails or is interrupted. Nothing more is sent until the user decides. */
-  readonly paused: Exclude<TurnOutcome, "completed"> | null
-  readonly detail: string
-}
-
-export interface Question {
-  readonly id: string
-  readonly agentId: string
-  readonly text: string
-  readonly status: "lead" | "user" | "answered"
-  readonly escalation: string | null
-  readonly answer: { readonly by: "lead" | "user"; readonly text: string } | null
-}
-
-export interface Message {
-  readonly id: string
-  readonly to: string
-  readonly kind: Extract<Event, { _tag: "MessageQueued" }>["kind"]
-  readonly body: unknown
-  readonly delivery: "queued" | "sending" | "delivered" | "unsent" | "unknown"
-  readonly turnId: string | null
-}
-
-export interface Approval {
-  readonly id: string
-  readonly agentId: string
-  readonly launchId: string
-  /** The provider's id for the request. Unique within one launch. */
-  readonly key: string
-  readonly turnId: string
-  readonly request: ApprovalRequest
-  readonly state: "pending" | "approved" | "denied" | "done" | "voided" | "uncertain"
-  readonly note: string | null
-}
-
-export interface Worktree {
-  readonly path: string
-  readonly branch: string
-  readonly base: string
-}
-
-interface VersionedPlan {
-  readonly version: number
-  readonly plan: Plan
-}
-
-export interface Team {
-  readonly exists: boolean
-  readonly goal: string
-  readonly status: "active" | "stopping" | "stopped" | "interrupted"
-  readonly planVersion: number
-  readonly pending: VersionedPlan | null
-  readonly approved: VersionedPlan | null
-  readonly agents: Readonly<Record<string, Agent>>
-  readonly questions: ReadonlyArray<Question>
-  readonly results: Readonly<Record<string, string>>
-  readonly review: { readonly verdict: string; readonly summary: string } | null
-  readonly messages: ReadonlyArray<Message>
-  readonly faults: ReadonlyArray<{ readonly agentId: string; readonly reason: FaultReason }>
-  readonly approvals: ReadonlyArray<Approval>
-  /** Things an agent did without asking, because its CLI does not ask for them. */
-  readonly unapproved: ReadonlyArray<{
-    readonly agentId: string
-    readonly launchId: string
-    readonly tool: string
-    readonly detail: string | null
-  }>
-  readonly worktrees: Readonly<Record<string, Worktree>>
-  /** Files each task changed, and those outside its scope. Listed, not blocked (M3 plan 3.6). */
-  readonly scopes: Readonly<
-    Record<string, { readonly changed: ReadonlyArray<string>; readonly outside: ReadonlyArray<string> }>
-  >
-}
+type ProcessStatus = Agent["process"]
 
 export const emptyTeam: Team = {
   exists: false,
@@ -222,13 +110,14 @@ export const evolve = (team: Team, event: Event): Team => {
             turn: null,
             paused: null,
             detail: "",
+            capabilities: event.capabilities,
           },
         },
       }
     case "AgentRelaunchRequested":
       return patchAgent(team, event.agentId, {
         // A new session for a provider that does not resume, so its new id is expected.
-        ...(RESUMES_SESSION[own(team.agents, event.agentId)?.provider ?? "sim-a"] ? {} : { sessionId: null }),
+        ...(own(team.agents, event.agentId)?.capabilities.resumesSession === true ? {} : { sessionId: null }),
         process: "requested",
         launchId: null,
         pid: null,
@@ -371,41 +260,22 @@ export const evolve = (team: Team, event: Event): Team => {
 // ---- decide ----------------------------------------------------------------
 
 export type Decision =
-  | { readonly _tag: "Accepted"; readonly events: ReadonlyArray<Event>; readonly result: unknown }
+  | {
+      readonly _tag: "Accepted"
+      readonly events: ReadonlyArray<Event>
+      readonly intents: ReadonlyArray<Intent>
+      readonly result: unknown
+    }
   | { readonly _tag: "Rejected"; readonly reason: string }
 
 const reject = (reason: string): Decision => ({ _tag: "Rejected", reason })
+/** Intents are added by `decide` itself, from the state before and after these events. */
 const accept = (events: ReadonlyArray<Event>, result: unknown = { ok: true }): Decision => ({
   _tag: "Accepted",
   events,
+  intents: [],
   result,
 })
-
-/** The only tools each role has. The MCP list and this check both use it. */
-export const ROLE_COMMANDS: Readonly<Record<Role, ReadonlyArray<AgentCommand["_tag"]>>> = {
-  lead: ["ProposePlan", "AssignTask", "AnswerQuestion", "AskUser", "StartReview"],
-  worker: ["AskLead", "SubmitResult"],
-  reviewer: ["SubmitReview"],
-}
-
-/** MCP tool names and the command each one sends. */
-export const TOOL_COMMANDS: Readonly<Record<string, AgentCommand["_tag"]>> = {
-  propose_plan: "ProposePlan",
-  assign_task: "AssignTask",
-  answer_question: "AnswerQuestion",
-  ask_user: "AskUser",
-  start_review: "StartReview",
-  ask_lead: "AskLead",
-  submit_result: "SubmitResult",
-  submit_review: "SubmitReview",
-}
-
-export const toolsForRole = (role: Role): ReadonlyArray<string> =>
-  Object.keys(TOOL_COMMANDS)
-    .filter((name) => ROLE_COMMANDS[role].includes(TOOL_COMMANDS[name]!))
-    .toSorted()
-
-export const SUPPORTED_MCP: ReadonlyArray<string> = ["2025-06-18", "2026-07-28"]
 
 export const hasEnded = (process: ProcessStatus) => process === "stopped" || process === "interrupted"
 const mayBeAlive = (process: ProcessStatus) => process === "starting" || process === "running" || process === "unknown"
@@ -477,9 +347,15 @@ class Draft {
   }
 }
 
-const planProblem = (team: Team, plan: Plan): string | null => {
+const planProblem = (team: Team, plan: Plan, context: DecideContext): string | null => {
   const ids = plan.tasks.map((t) => t.taskId)
   if (new Set(ids).size !== ids.length) return "task ids must be unique"
+  for (const t of plan.tasks) {
+    if (!context.capabilities(t.provider).roles.includes("worker")) return `${t.provider} cannot be a worker`
+  }
+  if (plan.reviewer !== null && !context.capabilities(plan.reviewer).roles.includes("reviewer")) {
+    return `${plan.reviewer} cannot be the reviewer`
+  }
   const started = Object.values(team.agents)
   const taskAgents = new Set([...ids, ...started.flatMap((a) => (a.taskId === null ? [] : [a.taskId]))])
   const reviewer = plan.reviewer !== null || team.agents.reviewer !== undefined
@@ -498,7 +374,7 @@ const planProblem = (team: Team, plan: Plan): string | null => {
   return null
 }
 
-const decideAgent = (team: Team, agent: Agent, command: AgentCommand): Decision => {
+const decideAgent = (team: Team, agent: Agent, command: AgentCommand, context: DecideContext): Decision => {
   const draft = new Draft(team)
   switch (command._tag) {
     case "ProposePlan": {
@@ -506,7 +382,7 @@ const decideAgent = (team: Team, agent: Agent, command: AgentCommand): Decision 
       if (current !== null && same(current.plan, command.plan)) {
         return accept([], { version: current.version })
       }
-      const problem = planProblem(team, command.plan)
+      const problem = planProblem(team, command.plan, context)
       if (problem !== null) return reject(problem)
       const version = team.planVersion + 1
       return accept(draft.add({ _tag: "PlanProposed", version, plan: command.plan }).events, { version })
@@ -526,6 +402,7 @@ const decideAgent = (team: Team, agent: Agent, command: AgentCommand): Decision 
         role: "worker",
         provider: task.provider,
         taskId: task.taskId,
+        capabilities: context.capabilities(task.provider),
       })
       return accept(draft.message(agentId, "task", task).events, { agentId })
     }
@@ -559,6 +436,7 @@ const decideAgent = (team: Team, agent: Agent, command: AgentCommand): Decision 
         role: "reviewer",
         provider: approved.reviewer,
         taskId: null,
+        capabilities: context.capabilities(approved.reviewer),
       })
       draft.message("reviewer", "review-request", { goal: team.goal, results: team.results })
       return accept(draft.events, { agentId: "reviewer" })
@@ -620,7 +498,7 @@ export const NEW_SESSION_NOTE =
  * so it also gets what its earlier session would have known.
  */
 const continueBody = (team: Team, agent: Agent, relaunch: boolean): unknown => {
-  const fresh = relaunch && !RESUMES_SESSION[agent.provider]
+  const fresh = relaunch && !agent.capabilities.resumesSession
   const intro = fresh ? { session: "new", note: NEW_SESSION_NOTE } : {}
   if (agent.role === "lead") {
     return {
@@ -660,12 +538,21 @@ const continueBody = (team: Team, agent: Agent, relaunch: boolean): unknown => {
   }
 }
 
-const decideUser = (team: Team, command: Exclude<Command, AgentCommand>): Decision => {
+const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context: DecideContext): Decision => {
   const draft = new Draft(team)
   if (command._tag === "CreateTeam") {
     if (team.exists) return reject("this team already exists")
+    const capabilities = context.capabilities(command.lead)
+    if (!capabilities.roles.includes("lead")) return reject(`${command.lead} cannot be the lead`)
     draft.add({ _tag: "TeamCreated", goal: command.goal, lead: command.lead })
-    draft.add({ _tag: "AgentRequested", agentId: "lead", role: "lead", provider: command.lead, taskId: null })
+    draft.add({
+      _tag: "AgentRequested",
+      agentId: "lead",
+      role: "lead",
+      provider: command.lead,
+      taskId: null,
+      capabilities,
+    })
     return accept(draft.message("lead", "goal", { goal: command.goal }).events)
   }
   if (!team.exists) return reject("no such team")
@@ -728,7 +615,7 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>): Decisi
       }
       const agent = own(team.agents, approval.agentId)!
       draft.add({ _tag: "ApprovalDecided", approvalId: approval.id, approve: command.approve, note: command.note })
-      if (!command.approve && command.note !== null && !DENY_NOTE_IN_REPLY[agent.provider]) {
+      if (!command.approve && command.note !== null && !agent.capabilities.denyNoteInReply) {
         draft.message(agent.id, "approval-denied", {
           approvalId: approval.id,
           request: approval.request,
@@ -935,7 +822,7 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
 const AGENT_COMMANDS: ReadonlySet<string> = new Set(Object.values(ROLE_COMMANDS).flat())
 const isAgentCommand = (command: Command): command is AgentCommand => AGENT_COMMANDS.has(command._tag)
 
-export const decide = (team: Team, actor: Actor, command: Command): Decision => {
+const decideCommand = (team: Team, actor: Actor, command: Command, context: DecideContext): Decision => {
   if (actor._tag === "Agent") {
     const agent = own(team.agents, actor.agentId)
     if (agent === undefined || !isCurrentAgent(team, actor.agentId, actor.launchId)) {
@@ -946,8 +833,74 @@ export const decide = (team: Team, actor: Actor, command: Command): Decision => 
     }
     // Between turns, and in a turn C3Code did not start, an agent cannot act.
     if (agent.turn === null) return reject("C3Code has not started a turn for this agent")
-    return decideAgent(team, agent, command)
+    return decideAgent(team, agent, command, context)
   }
   if (isAgentCommand(command)) return reject("only an agent can send this command")
-  return actor._tag === "User" ? decideUser(team, command) : decideSystem(team, command)
+  return actor._tag === "User" ? decideUser(team, command, context) : decideSystem(team, command)
+}
+
+// ---- intents ---------------------------------------------------------------
+
+/**
+ * The side effects a state asks for, each with a key. `decide` emits an intent when its key
+ * appears: something that was not wanted before this command is wanted after it. A wanted
+ * effect that is already waiting is not asked for twice, and the executor checks the state
+ * again before acting, so an intent whose moment has passed does nothing.
+ */
+const wanted = (team: Team): ReadonlyArray<readonly [string, Intent]> => {
+  const out: Array<readonly [string, Intent]> = []
+  // Decisions first, as the prototype did, so an answer is written before anything else.
+  for (const a of team.approvals) {
+    if (a.state === "approved" || a.state === "denied")
+      out.push([`answer:${a.id}`, { _tag: "AnswerApproval", approvalId: a.id }])
+  }
+  for (const agent of Object.values(team.agents)) {
+    const { taskId } = agent
+    if (
+      taskId !== null &&
+      own(team.worktrees, agent.id) !== undefined &&
+      own(team.results, taskId) !== undefined &&
+      own(team.scopes, taskId) === undefined &&
+      agent.turn === null
+    ) {
+      out.push([`scope:${taskId}`, { _tag: "CheckScope", taskId }])
+    }
+  }
+  for (const agent of Object.values(team.agents)) {
+    if (team.status === "stopping") {
+      // Includes "unknown", because the user asked to stop everything.
+      if (!hasEnded(agent.process) && agent.process !== "requested" && agent.launchId !== null) {
+        const { launchId, pid } = agent
+        out.push([`stop:${agent.id}:${launchId}:${pid}`, { _tag: "StopLaunch", agentId: agent.id, launchId, pid }])
+      }
+    } else if (team.status === "active") {
+      if (agent.process === "requested") out.push([`start:${agent.id}`, { _tag: "StartLaunch", agentId: agent.id }])
+      else if (
+        agent.process === "running" &&
+        agent.launchId !== null &&
+        agent.ready &&
+        agent.paused === null &&
+        agent.turn === null &&
+        team.messages.some((m) => m.to === agent.id && m.delivery === "queued")
+      ) {
+        out.push([
+          `send:${agent.id}:${agent.launchId}`,
+          { _tag: "SendTurn", agentId: agent.id, launchId: agent.launchId },
+        ])
+      }
+    }
+  }
+  return out
+}
+
+/** The intents whose keys are wanted after the events and were not wanted before them. */
+export const intentsFor = (before: Team, after: Team): ReadonlyArray<Intent> => {
+  const already = new Set(wanted(before).map(([key]) => key))
+  return wanted(after).flatMap(([key, intent]) => (already.has(key) ? [] : [intent]))
+}
+
+export const decide = (team: Team, actor: Actor, command: Command, context: DecideContext): Decision => {
+  const decision = decideCommand(team, actor, command, context)
+  if (decision._tag === "Rejected" || decision.events.length === 0) return decision
+  return { ...decision, intents: intentsFor(team, decision.events.reduce(evolve, team)) }
 }

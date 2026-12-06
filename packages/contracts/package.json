@@ -6,7 +6,8 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "test": "vitest run"
+    "test": "vitest run",
+    "json-schema": "node scripts/json-schema.ts"
   },
   "dependencies": {
     "effect": "catalog:"

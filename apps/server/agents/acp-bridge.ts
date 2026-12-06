@@ -3,7 +3,7 @@
  * TypeScript SDK `@agentclientprotocol/sdk` (decision 5). Promises stay inside this bridge.
  *
  *   node agents/acp-bridge.ts --agent '<JSON array: program and arguments>'
- *     [--secret-env NAME] [--report <file>] [--make-dirs NAME,NAME]
+ *     [--secret-env NAME] [--report <file>] [--make-dirs NAME,NAME] [--require-stderr <text>]
  *
  * It starts the agent in its own working directory (the worktree), in this process's
  * group, and speaks ACP v1 over the agent's stdin and stdout. Towards C3Code it sends the
@@ -46,12 +46,13 @@ import {
   makeReport,
   parseHello,
   parseTurn,
+  pause,
   readArgs,
   readStdin,
   send,
 } from "./common.ts"
 
-const args = readArgs(process.argv.slice(2), ["agent"], ["secret-env", "report", "make-dirs"])
+const args = readArgs(process.argv.slice(2), ["agent"], ["secret-env", "report", "make-dirs", "require-stderr"])
 const report = makeReport(args.report)
 const agentCommand = JSON.parse(args.agent) as unknown
 if (!Array.isArray(agentCommand) || agentCommand.length === 0 || !agentCommand.every((a) => typeof a === "string")) {
@@ -62,6 +63,8 @@ const [program, ...programArgs] = (agentCommand as Array<string>).map((a) =>
   a.replaceAll("{launch}", process.env[MARKER] || "no-launch"),
 )
 const FORWARDER = join(import.meta.dirname, "mcp-stdio-forward.ts")
+/** How long the bridge waits, after the session is ready, for the line --require-stderr names. */
+const REQUIRED_STDERR_WAIT_MS = 10_000
 /** Session updates that may arrive with no prompt in flight. */
 const IDLE_UPDATES: ReadonlySet<string> = new Set([
   "available_commands_update",
@@ -323,9 +326,20 @@ const start = async (h: BridgeHello) => {
   report.set("agent", { program: realpathOrSame(program!), args: programArgs, cwd: sessionCwd })
   child = spawn(program!, programArgs, { cwd: sessionCwd, env, stdio: ["pipe", "pipe", "pipe"] })
   let stderr = ""
-  child.stderr?.on("data", (d: Buffer) => {
-    stderr = (stderr + d.toString()).slice(-4000)
-    report.set("stderrTail", report.scrub(stderr))
+  // A line the agent must print before C3Code uses it, such as the dsh plugin's "loaded"
+  // line (--require-stderr): without it the agent's safeguard is not in place.
+  const required = args["require-stderr"] ?? null
+  let seenRequired = required === null
+  const requiredSeen = new Promise<void>((done) => {
+    if (seenRequired) done()
+    child!.stderr?.on("data", (d: Buffer) => {
+      stderr = (stderr + d.toString()).slice(-4000)
+      report.set("stderrTail", report.scrub(stderr))
+      if (!seenRequired && required !== null && stderr.includes(required)) {
+        seenRequired = true
+        done()
+      }
+    })
   })
   child.on("exit", (code, signal) => {
     report.set("agentExit", { code, signal })
@@ -351,6 +365,12 @@ const start = async (h: BridgeHello) => {
     report.set("sessionNew", session)
     const tools = await listC3CodeTools(h)
     report.set("c3codeTools", tools)
+    await Promise.race([requiredSeen, pause(REQUIRED_STDERR_WAIT_MS)])
+    report.set("requiredStderrSeen", seenRequired)
+    if (!seenRequired) {
+      report.write()
+      return send({ kind: "safeguard-missing", detail: "the agent did not print the line its safeguard prints" })
+    }
     send({ kind: "ready", sessionId, tools, mcp: "connected" })
   } catch (error) {
     report.error("session/new", error)

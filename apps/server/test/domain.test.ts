@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest"
 import type { Actor, Command, Plan } from "@c3code/contracts"
 import { decide, emptyTeam, evolve, type Team, toolsForRole } from "../src/domain.ts"
 import { plan, task } from "./harness.ts"
+import { capabilitiesOf } from "../src/adapters.ts"
+const context = { capabilities: capabilitiesOf() }
 
 const user: Actor = { _tag: "User" }
 const system: Actor = { _tag: "System" }
 
 const apply = (team: Team, actor: Actor, command: Command) => {
-  const decision = decide(team, actor, command)
+  const decision = decide(team, actor, command, context)
   if (decision._tag === "Rejected") throw new Error(decision.reason)
   return decision.events.reduce(evolve, team)
 }
@@ -41,7 +43,7 @@ const approve = (team: Team, next: Plan) => {
   return apply(proposed, user, { _tag: "DecidePlan", version: proposed.planVersion, approve: true, note: null })
 }
 const reason = (team: Team, actor: Actor, command: Command) => {
-  const decision = decide(team, actor, command)
+  const decision = decide(team, actor, command, context)
   return decision._tag === "Rejected" ? decision.reason : "accepted"
 }
 
@@ -180,6 +182,7 @@ const readyWith = (team: Team, sessionId: string) =>
       tools: toolsForRole("lead"),
       mcpVersion: "2025-06-18",
     },
+    context,
   )
 
 it.each(["claude", "codex"] as const)("starts a new %s session, told what happened and the team's state", (lead) => {

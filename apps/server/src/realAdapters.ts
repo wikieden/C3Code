@@ -47,7 +47,7 @@ import {
   ready,
   unknown,
 } from "./adapterKit.ts"
-import type { Role, TurnOutcome } from "@c3code/contracts"
+import type { Capabilities, Role, TurnOutcome } from "@c3code/contracts"
 import { instructionsFor, turnText } from "./prompts.ts"
 
 const unexpectedTurn = fault("unexpected-turn")
@@ -123,6 +123,20 @@ const usesOtherTools = (message: Json, own: ReadonlyArray<string>) =>
   )
 
 const deny = (id: string) => line({ kind: "permission", id, behavior: "deny" })
+
+/**
+ * Claude asks C3Code before each tool its settings send to the permission callback, and the
+ * reply can carry the user's note. C3Code starts a new session after a stop or restart
+ * (M1 report 10.3, item 1), so it does not resume.
+ */
+export const CLAUDE_CAPABILITIES: Capabilities = {
+  resumesSession: false,
+  midTurnMessages: "unused",
+  approvalKinds: ["command", "file-change"],
+  denyNoteInReply: true,
+  gateStrength: "full",
+  roles: ["lead", "worker", "reviewer"],
+}
 
 export const claude = ({ access }: AdapterOptions = { access: "none" }): Adapter => {
   const own = access === "worker-tools" ? WORKER_TOOLS : []
@@ -413,6 +427,16 @@ const EARLY_LIMIT = 500
 /** A Codex request id as C3Code's key, and back. Codex uses numbers or strings. */
 const keyOf = (id: unknown) => (typeof id === "number" ? `n:${id}` : `s:${String(id)}`)
 const idOf = (key: string): string | number => (key.startsWith("n:") ? Number(key.slice(2)) : key.slice(2))
+
+/** Codex asks by item; its `decline` has no field for a note, so the note is the next message. */
+export const CODEX_CAPABILITIES: Capabilities = {
+  resumesSession: false,
+  midTurnMessages: "unused",
+  approvalKinds: ["command", "file-change"],
+  denyNoteInReply: false,
+  gateStrength: "full",
+  roles: ["lead", "worker", "reviewer"],
+}
 
 export const codex = ({ access }: AdapterOptions = { access: "none" }): Adapter => {
   const tools = access === "worker-tools"
