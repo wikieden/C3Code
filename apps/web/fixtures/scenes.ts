@@ -16,9 +16,15 @@ export interface Scene {
   readonly build: (world: MockWorld) => void
 }
 
+const GOALS: Readonly<Record<string, string>> = {
+  [OTHERS.done]: "修正文档里的错别字。",
+  [OTHERS.active]: "给静态文件加上缓存头。",
+}
+
 const create = (world: MockWorld, script: Script = DEFAULT_SCRIPT, team = TEAM) => {
   world.create(team, script)
-  world.user({ teamId: team, requestId: `${team}-create`, command: { _tag: "CreateTeam", goal: GOAL, lead: "claude" } })
+  const goal = GOALS[team] ?? GOAL
+  world.user({ teamId: team, requestId: `${team}-create`, command: { _tag: "CreateTeam", goal, lead: "claude" } })
   world.runUntilIdle()
 }
 
