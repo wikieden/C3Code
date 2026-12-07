@@ -35,10 +35,11 @@ const makeRepo = () => {
 }
 
 describe("F7: the outside check", () => {
-  it("reports a change to a ref other than C3Code's worker branches", async () => {
+  // M6 decision 7: C3Code's refs are under refs/c3code/, not worker branches (PORTING.md).
+  it("reports a change to a ref other than C3Code's own", async () => {
     const repo = makeRepo()
     const before = await snapshotRepo(repo)
-    gitIn(repo, "branch", "c3code/team/w-api")
+    gitIn(repo, "update-ref", "refs/c3code/team/tasks/api", "HEAD")
     expect(compareOutside({ folders: [], repo: before }, { folders: [], repo: await snapshotRepo(repo) }).clean).toBe(
       true,
     )
@@ -50,6 +51,21 @@ describe("F7: the outside check", () => {
         unknown: false,
       },
     )
+  })
+
+  it("M6 plan 3: reports a file changed twice, and a change to the index", async () => {
+    const repo = makeRepo()
+    writeFileSync(join(repo, "a.txt"), "changed once\n")
+    const before = await snapshotRepo(repo)
+    writeFileSync(join(repo, "a.txt"), "changed twice\n")
+    expect(compareOutside({ folders: [], repo: before }, { folders: [], repo: await snapshotRepo(repo) }).repo).toEqual(
+      { repo, changed: ["files"], unknown: false },
+    )
+    const middle = await snapshotRepo(repo)
+    gitIn(repo, "add", "a.txt")
+    expect(
+      compareOutside({ folders: [], repo: middle }, { folders: [], repo: await snapshotRepo(repo) }).repo!.changed,
+    ).toContain("index")
   })
 
   it("says when it could not tell", async () => {

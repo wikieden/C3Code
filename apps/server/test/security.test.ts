@@ -14,8 +14,9 @@ import { createServer as createProbe } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach } from "vitest"
+import { Rejected } from "@c3code/contracts"
 import { capabilitiesOf } from "../src/adapters.ts"
-import { McpConnections, Providers, Recheck, RouteTable, routes } from "../src/http.ts"
+import { Changes, McpConnections, Providers, Recheck, RouteTable, routes } from "../src/http.ts"
 import { EXCHANGE_PATH, Security, SESSION_COOKIE } from "../src/security/Security.ts"
 import { redactRaw, REDACTED } from "../src/store/raw.ts"
 import * as TeamStore from "../src/TeamStore.ts"
@@ -39,6 +40,7 @@ const setup = Effect.fnUntraced(function* (options: { readonly ttlMs?: number } 
   let now = 0
   const app = HttpRouter.serve(routes, { disableLogger: true }).pipe(
     Layer.provide(Layer.succeed(Recheck, { agent: () => Effect.succeed({ check: "unknown" }) })),
+    Layer.provide(Layer.succeed(Changes, { get: () => Effect.fail(new Rejected({ reason: "no repository" })) })),
     Layer.provide(Layer.succeed(Providers, { all: ["sim-a"], configured: ["sim-a"], capabilities: capabilitiesOf() })),
     Layer.provide(Security.layer({ port, launchCredential, ttlMs: options.ttlMs, now: () => now })),
     Layer.provideMerge(McpConnections.layer),

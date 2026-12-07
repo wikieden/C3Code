@@ -8,7 +8,7 @@ import { join, resolve } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import type { Actor, Capabilities, Command, Provider } from "@c3code/contracts"
 import { capabilitiesOf } from "../src/adapters.ts"
-import { decide, emptyTeam, evolve, type Team, toolsForRole } from "../src/domain.ts"
+import { decide, emptyTeam, evolve, type Team, toolsForRole } from "../src/domain/index.ts"
 import { plan, task, World } from "./harness.ts"
 
 const user: Actor = { _tag: "User" }
@@ -151,7 +151,15 @@ describe("criterion 5: the server follows declarations", () => {
 
 describe("criterion 5: no provider names in the rules", () => {
   const src = resolve(import.meta.dirname, "../src")
-  const files = ["domain.ts", "TeamStore.ts", ...readdirSync(join(src, "store")).map((f) => `store/${f}`)]
+  // The rules and what carries them out. supervisor/ starts the agents, so it may name them.
+  const folders = ["domain", "outbox", "approvals", "store", "git"]
+  const files = ["TeamStore.ts", ...folders.flatMap((d) => readdirSync(join(src, d)).map((f) => `${d}/${f}`))]
+  it("scans every folder of rules", () => {
+    expect(files.filter((f) => f.startsWith("domain/")).length).toBeGreaterThan(0)
+    expect(files.filter((f) => f.startsWith("outbox/")).length).toBeGreaterThan(0)
+    expect(files.filter((f) => f.startsWith("approvals/")).length).toBeGreaterThan(0)
+    expect(files.filter((f) => f.startsWith("git/")).length).toBeGreaterThan(0)
+  })
   it.each(files)("%s names no provider", (file) => {
     const text = readFileSync(join(src, file), "utf8")
     for (const name of ["claude", "codex", "dsh", "sim-a", "sim-b", "antigravity"]) {

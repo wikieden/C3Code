@@ -56,3 +56,32 @@
 | crash.test.ts | 7（五种 outbox 意图） |
 | e2e.test.ts | 1（模拟 agent 的一半）、6（停止时没有 401） |
 | replay.test.ts | 1（回放的一半） |
+
+## M6 改了规则的测试（M6-PLAN 第 3 节）
+
+M5 的测试都留着；下面是规则改了、测试跟着改的地方，每条写明改了什么和为什么。
+
+| 文件 | 改了什么 | 为什么 |
+| --- | --- | --- |
+| m3.test.ts | worker 的分支从 `c3code/<团队>/<agent>` 改成 C3Code 的内部引用 `refs/c3code/team/tasks/<任务>`；worktree 是 detached | 决定 7：`git branch` 看不到，`git push` 默认不推；C3Code 在 `refs/heads/` 下只建用户保存时给的分支 |
+| m3.test.ts、m3-outside.test.ts | 外部检查除了 `git status`，还比较 index 文件和工作区每个文件的内容；忽略的是 `refs/c3code/`，不再是 `refs/heads/c3code/` | 第 3 节：同一个文件改两次，只比 `status` 看不出来；内部引用按决定 7 搬了位置 |
+| crash.test.ts | `CheckScope`（现在是「记录这次交付」）崩溃后**重做**，不再是「无法确认」 | 决定 9：它只读 worktree、只写 C3Code 自己的引用，结果能直接检查 |
+| fixtures/fake-acp.ts | 自己继续（self-continue）的那一轮不再提交结果 | 决定 2：交付后 C3Code 结束这次启动，返工时开新会话 |
+| access.test.ts、flow.test.ts、sim/agent.ts | 主 agent 的工具多了 `propose_resolution`、`request_rework` | 2.9：主 agent 可以提冲突方案、要求返工 |
+| harness.ts（`begin`）、e2e.test.ts、replays/scenario.ts | 确认计划前先等仓库检查，再确认所有提醒 | 2.2：有提醒时不确认就不能确认计划 |
+| e2e.test.ts、replays/scenario.ts | 合作型（`cooperative`）agent 的改动由用户确认；场景延长到保存分支 | 2.4 第 4 步；第 3 节：回放延长到「保存」 |
+| claude-bridge.ts、codex-bridge.ts（被 e2e、回放覆盖） | 审阅 agent 只读：Claude 用 `plan` 权限模式，Codex 用只读沙箱，它的审批由 `decide` 直接拒绝 | 2.6；真实 CLI 上的确认留给 M8 |
+| replays/ | 三种组合的回放用同一个生成程序重新生成，标签仍是「rebuilt, not recorded」；生成程序保持 ACP 记录里行的原始顺序 | 同一毫秒的两行曾被按方向重排，dsh 的回放因此永远等不到回答 |
+
+## M6 新增的测试
+
+| 文件 | 通过条件 |
+| --- | --- |
+| git-runner.test.ts | 3、4（hook、过滤器、驱动；白名单；只有 runner 启动 git） |
+| m6-start.test.ts | 1（起点、提醒、worktree 和内部引用） |
+| m6-traps.test.ts | 2、3、4（完整流程：超出范围、冲突、返工、保存；用户仓库逐字节相同；没有标记；只用白名单里的子命令） |
+| m6-flow.test.ts | 5、6、7、8、10（以及 `GetChanges`） |
+| m6-recheck.test.ts | 9（八种变化 × 合并、保存，各一个测试；检查之后的改动不进结果） |
+| m6-crash.test.ts | 11（每种新的 Git 意图；`CheckScope` 在 crash.test.ts） |
+| e2e.test.ts、replay.test.ts | 12（三种组合从计划到保存，模拟一次、回放一次） |
+| capabilities.test.ts | 13（`git/` 也在「没有 provider 名字」的扫描里） |

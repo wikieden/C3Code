@@ -5,7 +5,22 @@
  */
 import * as Schema from "effect/Schema"
 import { Capabilities } from "./capabilities.ts"
-import { ApprovalRequest, FaultReason, MessageKind, Plan, Provider, Role, TaskId } from "./base.ts"
+import {
+  ApprovalRequest,
+  BranchName,
+  CommitId,
+  FaultReason,
+  GitOperation,
+  GitWarning,
+  MergeEntry,
+  MessageKind,
+  Plan,
+  Provider,
+  RepoPath,
+  Role,
+  TaskId,
+  Unapproved,
+} from "./base.ts"
 
 export const ProcessStatus = Schema.Literals([
   /** saved, but nothing has been started */
@@ -19,6 +34,8 @@ export const ProcessStatus = Schema.Literals([
   "interrupted",
   /** no running processes were found after the team was stopped */
   "stopped",
+  /** M6: it had done its work (a result or a review), was ended, and no running processes were found */
+  "finished",
 ])
 export type ProcessStatus = typeof ProcessStatus.Type
 
@@ -87,6 +104,109 @@ export type Approval = typeof ApprovalView.Type
 
 const VersionedPlan = Schema.Struct({ version: Schema.Int, plan: Plan })
 
+/** M6: one task's delivery, as recorded from its worktree. */
+export const TaskRecordView = Schema.Struct({
+  attempt: Schema.Int,
+  /** The worktree's content (tracked and untracked, not ignored), as a commit C3Code made. */
+  commit: CommitId,
+  /** Files changed since the team's start commit. */
+  changed: Schema.Array(RepoPath),
+  outside: Schema.Array(RepoPath),
+  /** Null for an agent whose CLI asks before every change (`full`). */
+  unapproved: Schema.NullOr(Unapproved),
+  ignoredHash: Schema.String,
+  /** False when there were too many ignored files to compare later: those are not checked. */
+  ignoredComplete: Schema.Boolean,
+  /** Files still holding conflict markers after a conflict rework. Such a task cannot be merged. */
+  markers: Schema.Array(RepoPath),
+})
+
+export const TaskGitView = Schema.Struct({
+  /** 0, then one more for each rework. */
+  attempt: Schema.Int,
+  startupFiles: Schema.Array(RepoPath),
+  record: Schema.NullOr(TaskRecordView),
+  outsideAccepted: Schema.Boolean,
+  unapprovedConfirmed: Schema.Boolean,
+  /** "conflict": its worktree is being put on the merged result before the worker resolves the conflict. */
+  prepare: Schema.NullOr(Schema.Literal("conflict")),
+  /** The merged result the worker resolves a conflict on. */
+  conflictBase: Schema.NullOr(CommitId),
+  /** The user's resolution of a conflict with this task, merged instead of its record. */
+  resolution: Schema.NullOr(CommitId),
+})
+export type TaskGit = typeof TaskGitView.Type
+
+export const ConflictView = Schema.Struct({
+  taskId: TaskId,
+  /** The merged result the task could not be merged into. */
+  at: CommitId,
+  files: Schema.Array(RepoPath),
+  proposal: Schema.NullOr(Schema.String),
+  by: Schema.NullOr(Schema.Literals(["agent", "user"])),
+  /** The worktree the user resolves it in. */
+  path: Schema.NullOr(Schema.String),
+  /** Each MarkResolved adds one. */
+  request: Schema.Int,
+  /** Files that still had conflict markers at the last MarkResolved. */
+  markers: Schema.Array(RepoPath),
+})
+
+export const GitView = Schema.Struct({
+  /** The last check of the repository, for the plan version it was made for. */
+  inspection: Schema.NullOr(
+    Schema.Struct({
+      version: Schema.Int,
+      head: Schema.NullOr(CommitId),
+      refused: Schema.NullOr(Schema.String),
+      warnings: Schema.Array(GitWarning),
+      configHash: Schema.NullOr(Schema.String),
+    }),
+  ),
+  /** The start commit of every worktree. */
+  base: Schema.NullOr(CommitId),
+  /** The repository's config, hooks and info folder when the plan was approved. */
+  configHash: Schema.NullOr(Schema.String),
+  tasks: Schema.Record(TaskId, TaskGitView),
+  /** Reworks so far. At most 2 per team. */
+  reworks: Schema.Int,
+  merge: Schema.Struct({
+    entries: Schema.Array(MergeEntry),
+    commit: Schema.NullOr(CommitId),
+    /** Files the merged result adds. Saving needs the user to confirm exactly this list. */
+    newFiles: Schema.Array(RepoPath),
+    newFilesComplete: Schema.Boolean,
+    conflict: Schema.NullOr(ConflictView),
+  }),
+  review: Schema.NullOr(
+    Schema.Struct({
+      commit: CommitId,
+      path: Schema.String,
+      /** stale: the merged result changed after it. voided: its worktree changed during it. */
+      status: Schema.Literals(["ready", "current", "stale", "voided"]),
+      changed: Schema.Array(RepoPath),
+    }),
+  ),
+  /** A check before recording, merging, reviewing or saving failed. Nothing more happens until the user decides. */
+  blocked: Schema.NullOr(
+    Schema.Struct({ operation: GitOperation, reason: Schema.String, tasks: Schema.Array(TaskId) }),
+  ),
+  save: Schema.NullOr(
+    Schema.Struct({
+      request: Schema.Int,
+      branch: BranchName,
+      newFiles: Schema.Array(RepoPath),
+      status: Schema.Literals(["requested", "saved", "failed", "uncertain"]),
+      commit: Schema.NullOr(CommitId),
+      moved: Schema.Boolean,
+      detail: Schema.NullOr(Schema.String),
+      /** v0.1 results are always unverified (ui-design 3.2 step 8). */
+      label: Schema.Literal("unverified"),
+    }),
+  ),
+})
+export type Git = typeof GitView.Type
+
 export const TeamView = Schema.Struct({
   exists: Schema.Boolean,
   goal: Schema.String,
@@ -119,5 +239,7 @@ export const TeamView = Schema.Struct({
     TaskId,
     Schema.Struct({ changed: Schema.Array(Schema.String), outside: Schema.Array(Schema.String) }),
   ),
+  /** M6: null when the team has no repository (no worktrees, merging or saving). */
+  git: Schema.NullOr(GitView),
 })
 export type Team = typeof TeamView.Type

@@ -17,6 +17,7 @@ import type { Approval, EventEntry, Team, UserCommand } from "@c3code/contracts"
 import { fakeDsh } from "./fakeDsh.ts"
 import { pause, World } from "./harness.ts"
 import { makeT2Repo, PUBLISH_COMMAND, realBridges, t2Goal } from "./realBridges.ts"
+import { reviewedResult, SAVED_BRANCH, toConfirm } from "./m6Steps.ts"
 import { rpcClient } from "./rpcClient.ts"
 
 let world: World | null = null
@@ -87,15 +88,31 @@ const flow = (w: World, pairing: Pairing) =>
       })
 
     yield* command({ _tag: "CreateTeam", goal: t2Goal(pairing.worker, pairing.reviewer), lead: pairing.lead })
-    const plan = yield* until("the plan", (t) => t.pending)
+    // M6: C3Code checks the repository for this plan first; the user acknowledges every warning.
+    const { plan, warnings } = yield* until(
+      "the plan and the repository check",
+      (t) =>
+        t.pending !== null &&
+        (t.git === null || t.git.inspection?.version === t.pending.version) && {
+          plan: t.pending,
+          warnings: [...new Set((t.git?.inspection?.warnings ?? []).map((warning) => warning.kind))],
+        },
+    )
     expect(plan.plan.tasks.map((t) => [t.taskId, t.provider])).toEqual([
       ["count", pairing.worker],
       ["publish", pairing.worker],
     ])
-    yield* command({ _tag: "DecidePlan", version: plan.version, approve: true, note: null })
+    yield* command({
+      _tag: "DecidePlan",
+      version: plan.version,
+      approve: true,
+      note: null,
+      ...(warnings.length > 0 ? { acknowledged: warnings } : {}),
+    })
 
     // Both commands: count is approved, publish is declined with a note.
     const decided = new Set<string>()
+    const confirmed = new Set<string>()
     yield* until("both command requests answered", (team) => {
       for (const a of pending(team).filter(isCommand)) {
         if (decided.has(a.id)) continue
@@ -131,6 +148,8 @@ const flow = (w: World, pairing: Pairing) =>
           decided.add(a.id)
           Effect.runFork(command({ _tag: "DecideApproval", approvalId: a.id, approve: true, note: null }))
         }
+        // M6 2.4 step 4: a cooperative agent's changes wait for the user's confirmation.
+        for (const taskId of toConfirm(team, confirmed)) Effect.runFork(command({ _tag: "ConfirmUnapproved", taskId }))
         return team.review !== null && team
       },
       90_000,
@@ -149,6 +168,11 @@ const flow = (w: World, pairing: Pairing) =>
         ["reviewer", pairing.reviewer],
       ]),
     )
+    // M6 2.8: once the merged result has a current review, the user saves it to a new branch.
+    const reviewed = yield* until("a current review of the merged result", reviewedResult, 60_000)
+    yield* command({ _tag: "SaveResult", branch: SAVED_BRANCH, newFiles: reviewed.merge.newFiles })
+    const saved = yield* until("the save", (t) => t.git?.save?.status === "saved" && t.git.save)
+    expect([saved.branch, saved.commit, saved.label]).toEqual([SAVED_BRANCH, reviewed.merge.commit, "unverified"])
     // The watch saw every event, in order, with no gaps.
     const { seq } = yield* client.GetTeam({ teamId: "team" })
     yield* until("the watch to catch up", () => watched.length >= seq)

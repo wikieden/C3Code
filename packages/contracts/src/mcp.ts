@@ -71,12 +71,24 @@ export const AgentTools = {
     { verdict: Schema.Literals(["no-issues", "issues"]), summary: Text },
     Ok,
   ),
+  request_rework: spec(
+    "RequestRework",
+    "Lead: send a delivered task back to its worker with what to change, for example after the review. At most 2 reworks for the whole team.",
+    { taskId: TaskId, note: Text },
+    Ok,
+  ),
+  propose_resolution: spec(
+    "ProposeResolution",
+    "Lead: propose how to resolve the merge conflict you were told about. The user decides whether and how it is carried out.",
+    { text: Text },
+    Ok,
+  ),
 } as const
 export type ToolName = keyof typeof AgentTools
 
 /** The only tools each role has. The MCP list and `decide` both use it. */
 export const ROLE_COMMANDS: Readonly<Record<Role, ReadonlyArray<AgentCommand["_tag"]>>> = {
-  lead: ["ProposePlan", "AssignTask", "AnswerQuestion", "AskUser", "StartReview"],
+  lead: ["ProposePlan", "AssignTask", "AnswerQuestion", "AskUser", "StartReview", "RequestRework", "ProposeResolution"],
   worker: ["AskLead", "SubmitResult"],
   reviewer: ["SubmitReview"],
 }

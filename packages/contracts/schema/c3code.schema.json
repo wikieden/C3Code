@@ -74,6 +74,22 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "acknowledged": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "uncommitted-changes",
+                        "overlapping-scopes",
+                        "replaced-config",
+                        "lfs",
+                        "submodules",
+                        "sparse-checkout",
+                        "shallow-clone",
+                        "unsigned-commits"
+                      ]
+                    }
                   }
                 },
                 "required": [
@@ -231,6 +247,153 @@
                 },
                 "required": [
                   "_tag"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "AcceptOutOfScope"
+                    ]
+                  },
+                  "taskId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "taskId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ConfirmUnapproved"
+                    ]
+                  },
+                  "taskId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "taskId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ReworkTask"
+                    ]
+                  },
+                  "taskId": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "taskId",
+                  "note"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ResolveConflict"
+                    ]
+                  },
+                  "by": {
+                    "type": "string",
+                    "enum": [
+                      "agent",
+                      "user"
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "by"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "MarkResolved"
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "RetryGitStep"
+                    ]
+                  },
+                  "rerecord": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "rerecord"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "SaveResult"
+                    ]
+                  },
+                  "branch": {
+                    "type": "string"
+                  },
+                  "newFiles": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 1000
+                    }
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "branch",
+                  "newFiles"
                 ],
                 "additionalProperties": false
               },
@@ -511,7 +674,8 @@
                 "enum": [
                   "stopped",
                   "interrupted",
-                  "unknown"
+                  "unknown",
+                  "finished"
                 ]
               },
               "detail": {
@@ -832,7 +996,8 @@
                   "task",
                   "review-request",
                   "continue",
-                  "approval-denied"
+                  "approval-denied",
+                  "conflict"
                 ]
               },
               "body": {},
@@ -1422,6 +1587,833 @@
               "status"
             ],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "GitEnabled"
+                ]
+              }
+            },
+            "required": [
+              "_tag"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "RepoInspected"
+                ]
+              },
+              "version": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "head": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "refused": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "warnings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "uncommitted-changes",
+                        "overlapping-scopes",
+                        "replaced-config",
+                        "lfs",
+                        "submodules",
+                        "sparse-checkout",
+                        "shallow-clone",
+                        "unsigned-commits"
+                      ]
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "detail"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "configHash": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "_tag",
+              "version",
+              "head",
+              "refused",
+              "warnings",
+              "configHash"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "BaseRecorded"
+                ]
+              },
+              "commit": {
+                "type": "string"
+              },
+              "configHash": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "_tag",
+              "commit",
+              "configHash"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "StartupFilesRecorded"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId",
+              "files"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "TaskRecorded"
+                ]
+              },
+              "taskId": {
+                "type": "string"
+              },
+              "attempt": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "commit": {
+                "type": "string"
+              },
+              "changed": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              },
+              "outside": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              },
+              "unapproved": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "files": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 1000
+                        }
+                      },
+                      "tools": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "tool": {
+                              "type": "string"
+                            },
+                            "detail": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "tool",
+                            "detail"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "commands": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "files",
+                      "tools",
+                      "commands"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ignoredHash": {
+                "type": "string"
+              },
+              "ignoredComplete": {
+                "type": "boolean"
+              },
+              "markers": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              }
+            },
+            "required": [
+              "_tag",
+              "taskId",
+              "attempt",
+              "commit",
+              "changed",
+              "outside",
+              "unapproved",
+              "ignoredHash",
+              "ignoredComplete",
+              "markers"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "OutOfScopeAccepted"
+                ]
+              },
+              "taskId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "_tag",
+              "taskId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "UnapprovedConfirmed"
+                ]
+              },
+              "taskId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "_tag",
+              "taskId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "ReworkRequested"
+                ]
+              },
+              "taskId": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "by": {
+                "type": "string",
+                "enum": [
+                  "lead",
+                  "user"
+                ]
+              },
+              "conflict": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "_tag",
+              "taskId",
+              "note",
+              "by",
+              "conflict"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "ReworkPrepared"
+                ]
+              },
+              "taskId": {
+                "type": "string"
+              },
+              "attempt": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "_tag",
+              "taskId",
+              "attempt"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "MergeRecorded"
+                ]
+              },
+              "entries": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "taskId": {
+                      "type": "string"
+                    },
+                    "commit": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "taskId",
+                    "commit",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "commit": {
+                "type": "string"
+              },
+              "newFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              },
+              "newFilesComplete": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "_tag",
+              "entries",
+              "commit",
+              "newFiles",
+              "newFilesComplete"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "ConflictFound"
+                ]
+              },
+              "entries": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "taskId": {
+                      "type": "string"
+                    },
+                    "commit": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "taskId",
+                    "commit",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "at": {
+                "type": "string"
+              },
+              "taskId": {
+                "type": "string"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              }
+            },
+            "required": [
+              "_tag",
+              "entries",
+              "at",
+              "taskId",
+              "files"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "ResolutionProposed"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "_tag",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "ResolutionChosen"
+                ]
+              },
+              "by": {
+                "type": "string",
+                "enum": [
+                  "agent",
+                  "user"
+                ]
+              }
+            },
+            "required": [
+              "_tag",
+              "by"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "ConflictWorktreeCreated"
+                ]
+              },
+              "at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "_tag",
+              "at",
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "ResolutionSubmitted"
+                ]
+              },
+              "request": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "_tag",
+              "request"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "ConflictResolved"
+                ]
+              },
+              "taskId": {
+                "type": "string"
+              },
+              "commit": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "_tag",
+              "taskId",
+              "commit"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "ResolutionRejected"
+                ]
+              },
+              "markers": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              }
+            },
+            "required": [
+              "_tag",
+              "markers"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "GitBlocked"
+                ]
+              },
+              "operation": {
+                "type": "string",
+                "enum": [
+                  "record",
+                  "merge",
+                  "review",
+                  "save"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "tasks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "_tag",
+              "operation",
+              "reason",
+              "tasks"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "GitUnblocked"
+                ]
+              },
+              "rerecord": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "_tag",
+              "rerecord"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "ReviewRequested"
+                ]
+              }
+            },
+            "required": [
+              "_tag"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "ReviewWorktreeCreated"
+                ]
+              },
+              "commit": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "_tag",
+              "commit",
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "ReviewChecked"
+                ]
+              },
+              "commit": {
+                "type": "string"
+              },
+              "changed": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              }
+            },
+            "required": [
+              "_tag",
+              "commit",
+              "changed"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "SaveRequested"
+                ]
+              },
+              "request": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "branch": {
+                "type": "string"
+              },
+              "newFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              }
+            },
+            "required": [
+              "_tag",
+              "request",
+              "branch",
+              "newFiles"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "SaveRecorded"
+                ]
+              },
+              "request": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "branch": {
+                "type": "string"
+              },
+              "commit": {
+                "type": "string"
+              },
+              "moved": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "_tag",
+              "request",
+              "branch",
+              "commit",
+              "moved"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "SaveFailed"
+                ]
+              },
+              "request": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "reason": {
+                "type": "string"
+              },
+              "uncertain": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "_tag",
+              "request",
+              "reason",
+              "uncertain"
+            ],
+            "additionalProperties": false
           }
         ]
       },
@@ -1681,7 +2673,8 @@
                     "enum": [
                       "stopped",
                       "interrupted",
-                      "unknown"
+                      "unknown",
+                      "finished"
                     ]
                   },
                   "detail": {
@@ -2002,7 +2995,8 @@
                       "task",
                       "review-request",
                       "continue",
-                      "approval-denied"
+                      "approval-denied",
+                      "conflict"
                     ]
                   },
                   "body": {},
@@ -2592,6 +3586,833 @@
                   "status"
                 ],
                 "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "GitEnabled"
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "RepoInspected"
+                    ]
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "head": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "refused": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "warnings": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "uncommitted-changes",
+                            "overlapping-scopes",
+                            "replaced-config",
+                            "lfs",
+                            "submodules",
+                            "sparse-checkout",
+                            "shallow-clone",
+                            "unsigned-commits"
+                          ]
+                        },
+                        "detail": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "detail"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "configHash": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "version",
+                  "head",
+                  "refused",
+                  "warnings",
+                  "configHash"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "BaseRecorded"
+                    ]
+                  },
+                  "commit": {
+                    "type": "string"
+                  },
+                  "configHash": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "commit",
+                  "configHash"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "StartupFilesRecorded"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 1000
+                    }
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId",
+                  "files"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "TaskRecorded"
+                    ]
+                  },
+                  "taskId": {
+                    "type": "string"
+                  },
+                  "attempt": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "commit": {
+                    "type": "string"
+                  },
+                  "changed": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 1000
+                    }
+                  },
+                  "outside": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 1000
+                    }
+                  },
+                  "unapproved": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "files": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 1000
+                            }
+                          },
+                          "tools": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "tool": {
+                                  "type": "string"
+                                },
+                                "detail": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "tool",
+                                "detail"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "commands": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "files",
+                          "tools",
+                          "commands"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "ignoredHash": {
+                    "type": "string"
+                  },
+                  "ignoredComplete": {
+                    "type": "boolean"
+                  },
+                  "markers": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 1000
+                    }
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "taskId",
+                  "attempt",
+                  "commit",
+                  "changed",
+                  "outside",
+                  "unapproved",
+                  "ignoredHash",
+                  "ignoredComplete",
+                  "markers"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "OutOfScopeAccepted"
+                    ]
+                  },
+                  "taskId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "taskId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "UnapprovedConfirmed"
+                    ]
+                  },
+                  "taskId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "taskId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ReworkRequested"
+                    ]
+                  },
+                  "taskId": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "by": {
+                    "type": "string",
+                    "enum": [
+                      "lead",
+                      "user"
+                    ]
+                  },
+                  "conflict": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "taskId",
+                  "note",
+                  "by",
+                  "conflict"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ReworkPrepared"
+                    ]
+                  },
+                  "taskId": {
+                    "type": "string"
+                  },
+                  "attempt": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "taskId",
+                  "attempt"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "MergeRecorded"
+                    ]
+                  },
+                  "entries": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "taskId": {
+                          "type": "string"
+                        },
+                        "commit": {
+                          "type": "string"
+                        },
+                        "result": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "taskId",
+                        "commit",
+                        "result"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "commit": {
+                    "type": "string"
+                  },
+                  "newFiles": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 1000
+                    }
+                  },
+                  "newFilesComplete": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "entries",
+                  "commit",
+                  "newFiles",
+                  "newFilesComplete"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ConflictFound"
+                    ]
+                  },
+                  "entries": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "taskId": {
+                          "type": "string"
+                        },
+                        "commit": {
+                          "type": "string"
+                        },
+                        "result": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "taskId",
+                        "commit",
+                        "result"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "at": {
+                    "type": "string"
+                  },
+                  "taskId": {
+                    "type": "string"
+                  },
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 1000
+                    }
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "entries",
+                  "at",
+                  "taskId",
+                  "files"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ResolutionProposed"
+                    ]
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "text"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ResolutionChosen"
+                    ]
+                  },
+                  "by": {
+                    "type": "string",
+                    "enum": [
+                      "agent",
+                      "user"
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "by"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ConflictWorktreeCreated"
+                    ]
+                  },
+                  "at": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "at",
+                  "path"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ResolutionSubmitted"
+                    ]
+                  },
+                  "request": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "request"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ConflictResolved"
+                    ]
+                  },
+                  "taskId": {
+                    "type": "string"
+                  },
+                  "commit": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "taskId",
+                  "commit"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ResolutionRejected"
+                    ]
+                  },
+                  "markers": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 1000
+                    }
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "markers"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "GitBlocked"
+                    ]
+                  },
+                  "operation": {
+                    "type": "string",
+                    "enum": [
+                      "record",
+                      "merge",
+                      "review",
+                      "save"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "tasks": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "operation",
+                  "reason",
+                  "tasks"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "GitUnblocked"
+                    ]
+                  },
+                  "rerecord": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "rerecord"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ReviewRequested"
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ReviewWorktreeCreated"
+                    ]
+                  },
+                  "commit": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "commit",
+                  "path"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ReviewChecked"
+                    ]
+                  },
+                  "commit": {
+                    "type": "string"
+                  },
+                  "changed": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 1000
+                    }
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "commit",
+                  "changed"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "SaveRequested"
+                    ]
+                  },
+                  "request": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "branch": {
+                    "type": "string"
+                  },
+                  "newFiles": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 1000
+                    }
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "request",
+                  "branch",
+                  "newFiles"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "SaveRecorded"
+                    ]
+                  },
+                  "request": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "branch": {
+                    "type": "string"
+                  },
+                  "commit": {
+                    "type": "string"
+                  },
+                  "moved": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "request",
+                  "branch",
+                  "commit",
+                  "moved"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "SaveFailed"
+                    ]
+                  },
+                  "request": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "uncertain": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "request",
+                  "reason",
+                  "uncertain"
+                ],
+                "additionalProperties": false
               }
             ]
           }
@@ -2871,7 +4692,8 @@
                         "running",
                         "unknown",
                         "interrupted",
-                        "stopped"
+                        "stopped",
+                        "finished"
                       ]
                     },
                     "launchId": {
@@ -3190,7 +5012,8 @@
                         "task",
                         "review-request",
                         "continue",
-                        "approval-denied"
+                        "approval-denied",
+                        "conflict"
                       ]
                     },
                     "body": {},
@@ -3476,6 +5299,618 @@
                   ],
                   "additionalProperties": false
                 }
+              },
+              "git": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "inspection": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "version": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "head": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "refused": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "warnings": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "uncommitted-changes",
+                                        "overlapping-scopes",
+                                        "replaced-config",
+                                        "lfs",
+                                        "submodules",
+                                        "sparse-checkout",
+                                        "shallow-clone",
+                                        "unsigned-commits"
+                                      ]
+                                    },
+                                    "detail": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "detail"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "configHash": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "version",
+                              "head",
+                              "refused",
+                              "warnings",
+                              "configHash"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "base": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "configHash": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "tasks": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "attempt": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "startupFiles": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "maxLength": 1000
+                              }
+                            },
+                            "record": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "attempt": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "commit": {
+                                      "type": "string"
+                                    },
+                                    "changed": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "maxLength": 1000
+                                      }
+                                    },
+                                    "outside": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "maxLength": 1000
+                                      }
+                                    },
+                                    "unapproved": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "files": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string",
+                                                "maxLength": 1000
+                                              }
+                                            },
+                                            "tools": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "tool": {
+                                                    "type": "string"
+                                                  },
+                                                  "detail": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  }
+                                                },
+                                                "required": [
+                                                  "tool",
+                                                  "detail"
+                                                ],
+                                                "additionalProperties": false
+                                              }
+                                            },
+                                            "commands": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "files",
+                                            "tools",
+                                            "commands"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "ignoredHash": {
+                                      "type": "string"
+                                    },
+                                    "ignoredComplete": {
+                                      "type": "boolean"
+                                    },
+                                    "markers": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "maxLength": 1000
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "attempt",
+                                    "commit",
+                                    "changed",
+                                    "outside",
+                                    "unapproved",
+                                    "ignoredHash",
+                                    "ignoredComplete",
+                                    "markers"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "outsideAccepted": {
+                              "type": "boolean"
+                            },
+                            "unapprovedConfirmed": {
+                              "type": "boolean"
+                            },
+                            "prepare": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "conflict"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "conflictBase": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "resolution": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "attempt",
+                            "startupFiles",
+                            "record",
+                            "outsideAccepted",
+                            "unapprovedConfirmed",
+                            "prepare",
+                            "conflictBase",
+                            "resolution"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "reworks": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "merge": {
+                        "type": "object",
+                        "properties": {
+                          "entries": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "taskId": {
+                                  "type": "string"
+                                },
+                                "commit": {
+                                  "type": "string"
+                                },
+                                "result": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "taskId",
+                                "commit",
+                                "result"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "commit": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "newFiles": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 1000
+                            }
+                          },
+                          "newFilesComplete": {
+                            "type": "boolean"
+                          },
+                          "conflict": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "taskId": {
+                                    "type": "string"
+                                  },
+                                  "at": {
+                                    "type": "string"
+                                  },
+                                  "files": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "maxLength": 1000
+                                    }
+                                  },
+                                  "proposal": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "by": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "agent",
+                                          "user"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "path": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "request": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "markers": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "maxLength": 1000
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "taskId",
+                                  "at",
+                                  "files",
+                                  "proposal",
+                                  "by",
+                                  "path",
+                                  "request",
+                                  "markers"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "entries",
+                          "commit",
+                          "newFiles",
+                          "newFilesComplete",
+                          "conflict"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "review": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "commit": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "ready",
+                                  "current",
+                                  "stale",
+                                  "voided"
+                                ]
+                              },
+                              "changed": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                }
+                              }
+                            },
+                            "required": [
+                              "commit",
+                              "path",
+                              "status",
+                              "changed"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "blocked": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "operation": {
+                                "type": "string",
+                                "enum": [
+                                  "record",
+                                  "merge",
+                                  "review",
+                                  "save"
+                                ]
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "tasks": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "operation",
+                              "reason",
+                              "tasks"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "save": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "request": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "branch": {
+                                "type": "string"
+                              },
+                              "newFiles": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                }
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "requested",
+                                  "saved",
+                                  "failed",
+                                  "uncertain"
+                                ]
+                              },
+                              "commit": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "moved": {
+                                "type": "boolean"
+                              },
+                              "detail": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "label": {
+                                "type": "string",
+                                "enum": [
+                                  "unverified"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "request",
+                              "branch",
+                              "newFiles",
+                              "status",
+                              "commit",
+                              "moved",
+                              "detail",
+                              "label"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "inspection",
+                      "base",
+                      "configHash",
+                      "tasks",
+                      "reworks",
+                      "merge",
+                      "review",
+                      "blocked",
+                      "save"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -3494,7 +5929,8 @@
               "approvals",
               "unapproved",
               "worktrees",
-              "scopes"
+              "scopes",
+              "git"
             ],
             "additionalProperties": false
           }
@@ -3875,6 +6311,48 @@
               "summary"
             ],
             "additionalProperties": false
+          },
+          "request_rework": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "description": "A new id that you make up for this action, for example a short random string. Use a different id for every new action, including in later turns. Send the same id again only to retry this exact call, so it is not done twice."
+              },
+              "taskId": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "requestId",
+              "taskId",
+              "note"
+            ],
+            "additionalProperties": false
+          },
+          "propose_resolution": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "description": "A new id that you make up for this action, for example a short random string. Use a different id for every new action, including in later turns. Send the same id again only to retry this exact call, so it is not done twice."
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "requestId",
+              "text"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -3885,7 +6363,9 @@
           "start_review",
           "ask_lead",
           "submit_result",
-          "submit_review"
+          "submit_review",
+          "request_rework",
+          "propose_resolution"
         ],
         "additionalProperties": false
       }
