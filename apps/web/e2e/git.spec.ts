@@ -5,7 +5,7 @@
  * 10 (queued messages swap with the box) on the Git scenes.
  */
 import { expect, test, type Page } from "@playwright/test"
-import { errorsOf, expectNoPointer, focused, open, tabTo, world } from "./helpers.ts"
+import { announced, errorsOf, expectNoPointer, focused, open, tabTo, world } from "./helpers.ts"
 
 const visible = async (page: Page) =>
   expect(await page.evaluate(() => document.activeElement?.matches(":focus-visible") ?? false)).toBe(true)
@@ -90,6 +90,10 @@ test("every repository warning is acknowledged before the plan can be approved",
   await open(page, "plan-dirty")
   const card = page.locator("[data-plan]")
   await expect(card.locator("[data-warning]")).toHaveCount(2)
+  // A detail that only repeats the sentence in English is not shown; one with specifics is,
+  // labelled as the check's own wording.
+  await expect(card.locator("[data-warning=shallow-clone]")).not.toContainText("shallow clone")
+  await expect(card.locator("[data-warning=uncommitted-changes]")).toContainText("检查的原文：")
   await card.getByRole("button", { name: "确认计划并开始" }).click()
   await expect(card.getByRole("alert")).toHaveText("还有仓库的提醒没有勾选。")
   await expect(card.getByRole("checkbox").first()).toBeFocused()
@@ -231,4 +235,30 @@ test("editing a queued message swaps it with the box; deleting takes it back", a
   await expect(page.locator("[data-delivery=queued]")).toHaveCount(0)
   await expect(page.locator(".stream .user").filter({ hasText: "再加两个测试" })).toHaveCount(0)
   expect(await team<string>(page, ".messages.at(-1).delivery")).toBe("deleted")
+})
+
+test("saving says how it ended and puts focus on the next step: the saved line", async ({ page }) => {
+  await open(page, "ready", 10)
+  await go(page, "我看过这些新增的文件")
+  await page.keyboard.press("Space")
+  await go(page, "新分支名")
+  await page.keyboard.type("c3code/rate-limit")
+  await go(page, "保存到新分支")
+  await page.keyboard.press("Enter")
+  const saved = page.locator("[data-saved='c3code/rate-limit']")
+  await expect(saved).toBeFocused()
+  await expect(page.locator("#live")).toContainText("已保存到本地分支 c3code/rate-limit。没有推送。")
+  expect(await announced(page)).toContainEqual("已保存到本地分支 c3code/rate-limit。没有推送。")
+})
+
+test("a save that fails says why and puts focus back in the branch field", async ({ page }) => {
+  await open(page, "save-failed", 10)
+  await page.getByRole("checkbox", { name: "我看过这些新增的文件" }).check()
+  const field = page.getByRole("textbox", { name: "新分支名" })
+  await field.fill("main")
+  await page.getByRole("button", { name: "保存到新分支" }).focus()
+  await page.keyboard.press("Enter")
+  await expect(field).toBeFocused()
+  await expect(page.locator("#live")).toContainText("没有保存成功：")
+  await expect(page.locator("#live")).toContainText("main")
 })

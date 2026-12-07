@@ -16,6 +16,7 @@ import {
   withChoices,
   type StreamItem,
 } from "../model/team.ts"
+import { useAnnounce } from "../a11y/live.tsx"
 import { NO_PROCESS_NOTE, PROVIDER_NAME, T } from "../text/zh.ts"
 import { Notices } from "./Notices.tsx"
 
@@ -372,13 +373,15 @@ function PlanCard({ version, plan }: { readonly version: number; readonly plan: 
             {kinds.map((kind, i) => (
               <div key={kind} className="warning" data-warning={kind}>
                 <p id={`${id}-w-${kind}`}>{T.warning[kind]}</p>
-                {inspection.warnings
-                  .filter((w) => w.kind === kind)
-                  .map((w, j) => (
-                    <p key={j} className="small">
-                      <code>{w.detail}</code>
-                    </p>
-                  ))}
+                {T.warningDetail[kind] &&
+                  inspection.warnings
+                    .filter((w) => w.kind === kind)
+                    .map((w, j) => (
+                      <p key={j} className="small">
+                        {T.warningDetailLabel}
+                        <code>{w.detail}</code>
+                      </p>
+                    ))}
                 <div className="check">
                   <input
                     type="checkbox"
@@ -488,9 +491,28 @@ function FinishCard({ team }: { readonly team: Team }) {
   const id = useId()
   const git = team.git!
   const save = git.save
+  const announce = useAnnounce()
+  // The save request this card sent (the server numbers them), until its outcome is known.
+  const asked = useRef<number | null>(null)
+  const savedLine = useRef<HTMLDivElement>(null)
+  const branchField = useRef<HTMLInputElement>(null)
+  // When the user's own save ends, say how and put focus where the next step is: on the
+  // saved line, or back in the branch field to try again. The save button is gone by then.
+  useEffect(() => {
+    if (asked.current === null || save === null || save.request <= asked.current) return
+    if (save.status === "requested") return
+    asked.current = null
+    if (save.status === "saved") {
+      announce(T.save.done(save.branch))
+      savedLine.current?.focus()
+    } else {
+      announce(save.status === "failed" ? `${T.save.failed}${save.detail ?? ""}` : `${T.save.uncertain}${save.branch}`)
+      branchField.current?.focus()
+    }
+  }, [save, announce])
   if (save?.status === "saved") {
     return (
-      <div className="record" data-saved={save.branch}>
+      <div className="record" data-saved={save.branch} ref={savedLine} tabIndex={-1}>
         <span aria-hidden="true">✓</span>
         <span>
           {T.save.done(save.branch)} <span className="tag">{T.stream.unverified}</span>
@@ -506,7 +528,10 @@ function FinishCard({ team }: { readonly team: Team }) {
     if (!BRANCH.test(branch.trim())) return setError("branch")
     if (newFiles.length > 0 && !seenNew) return setError("new")
     setBusy(true)
-    await act({ _tag: "SaveResult", branch: branch.trim(), newFiles })
+    asked.current = save?.request ?? 0
+    const outcome = await act({ _tag: "SaveResult", branch: branch.trim(), newFiles })
+    // A refused request has no outcome to wait for; the refusal was already announced.
+    if (!outcome.ok) asked.current = null
     setBusy(false)
   }
   return (
@@ -579,6 +604,7 @@ function FinishCard({ team }: { readonly team: Team }) {
         <label htmlFor={`${id}-b`}>{T.save.branch}</label>
         <input
           id={`${id}-b`}
+          ref={branchField}
           className="field"
           value={branch}
           placeholder="c3code/…"

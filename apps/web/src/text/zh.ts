@@ -133,6 +133,22 @@ export const T = {
     "shallow-clone": "这是浅克隆：更早的历史不在仓库里。",
     "unsigned-commits": "你的提交会签名，但 C3Code 做的提交不签名。",
   } satisfies Record<GitWarningKind, string>,
+  /**
+   * The repository check's own detail is shown only where it adds something the sentence
+   * above cannot know (which files, tasks or programs), labelled as the check's wording.
+   * The other kinds' details only repeat the sentence in English.
+   */
+  warningDetail: {
+    "uncommitted-changes": true,
+    "overlapping-scopes": true,
+    "replaced-config": true,
+    lfs: false,
+    submodules: false,
+    "sparse-checkout": false,
+    "shallow-clone": false,
+    "unsigned-commits": false,
+  } satisfies Record<GitWarningKind, boolean>,
+  warningDetailLabel: "检查的原文：",
   notice: {
     "cooperative-gate": (name: string) =>
       `${name} 是协作式（cooperative）：C3Code 只能看到它自己发出的审批请求。没有审批的改动，会在结束后列出，由你确认。`,
