@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Actor, Command, Plan } from "@c3code/contracts"
-import { decide, emptyTeam, evolve, type Team, toolsForRole } from "../src/domain.ts"
+import { decide, emptyTeam, evolve, type Team, toolsForRole } from "../src/domain/index.ts"
 import { plan, task } from "./harness.ts"
 import { capabilitiesOf } from "../src/adapters.ts"
 const context = { capabilities: capabilitiesOf() }

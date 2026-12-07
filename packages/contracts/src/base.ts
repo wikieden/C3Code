@@ -4,7 +4,18 @@
  */
 import * as Schema from "effect/Schema"
 import { Capabilities } from "./capabilities.ts"
-import { ApprovalKind, Id, Provider, RequestId, Role, TaskId, Text } from "./primitives.ts"
+import {
+  ApprovalKind,
+  BranchName,
+  CommitId,
+  Id,
+  Provider,
+  RepoPath,
+  RequestId,
+  Role,
+  TaskId,
+  Text,
+} from "./primitives.ts"
 
 export * from "./primitives.ts"
 
@@ -23,6 +34,49 @@ export const Plan = Schema.Struct({
 })
 export type Plan = typeof Plan.Type
 
+/**
+ * M6: what C3Code tells the user before a plan is approved. The user must acknowledge
+ * each kind that applies (ui-design 3.2 step 2).
+ *   uncommitted-changes  the checkout has changes the agents will not see
+ *   overlapping-scopes   two tasks' scopes overlap
+ *   replaced-config      a filter, merge or diff driver, or fsmonitor that C3Code's own git replaces
+ *   lfs                  Git LFS files appear as pointer files in the worktrees
+ *   submodules, sparse-checkout, shallow-clone   not set up in the worktrees
+ *   unsigned-commits     the user signs commits; C3Code's commits are not signed
+ */
+export const GitWarningKind = Schema.Literals([
+  "uncommitted-changes",
+  "overlapping-scopes",
+  "replaced-config",
+  "lfs",
+  "submodules",
+  "sparse-checkout",
+  "shallow-clone",
+  "unsigned-commits",
+])
+export type GitWarningKind = typeof GitWarningKind.Type
+export const GitWarning = Schema.Struct({ kind: GitWarningKind, detail: Schema.String })
+export type GitWarning = typeof GitWarning.Type
+
+/**
+ * Changes an agent that decides itself what to ask about (`cooperative`) made without a
+ * matching approval: the ACP exit check (v0.1-plan 5.2 step 6). `commands` are the commands
+ * the user approved for that agent, which may have made some of these changes.
+ */
+export const Unapproved = Schema.Struct({
+  files: Schema.Array(RepoPath),
+  tools: Schema.Array(Schema.Struct({ tool: Schema.String, detail: Schema.NullOr(Schema.String) })),
+  commands: Schema.Array(Schema.String),
+})
+export type Unapproved = typeof Unapproved.Type
+
+/** One task in the merged result: the commit merged, and the merge commit it gave. */
+export const MergeEntry = Schema.Struct({ taskId: TaskId, commit: CommitId, result: CommitId })
+export type MergeEntry = typeof MergeEntry.Type
+
+export const GitOperation = Schema.Literals(["record", "merge", "review", "save"])
+export type GitOperation = typeof GitOperation.Type
+
 /** Commands an agent may send through its MCP tools. Identity is never a parameter. */
 export const AgentCommand = Schema.Union([
   Schema.TaggedStruct("ProposePlan", { plan: Plan }),
@@ -33,6 +87,10 @@ export const AgentCommand = Schema.Union([
   Schema.TaggedStruct("AskLead", { text: Text }),
   Schema.TaggedStruct("SubmitResult", { summary: Text }),
   Schema.TaggedStruct("SubmitReview", { verdict: Schema.Literals(["no-issues", "issues"]), summary: Text }),
+  /** M6, lead: send a delivered task back to its worker, with what to change. At most 2 per team. */
+  Schema.TaggedStruct("RequestRework", { taskId: TaskId, note: Text }),
+  /** M6, lead: propose how to resolve the current merge conflict. Nothing runs until the user agrees. */
+  Schema.TaggedStruct("ProposeResolution", { text: Text }),
 ])
 export type AgentCommand = typeof AgentCommand.Type
 
@@ -55,7 +113,13 @@ export type ApprovalRequest = typeof ApprovalRequest.Type
 /** Commands only the user may send. They have no MCP tools. */
 export const UserCommand = Schema.Union([
   Schema.TaggedStruct("CreateTeam", { goal: Text, lead: Provider }),
-  Schema.TaggedStruct("DecidePlan", { version: Schema.Int, approve: Schema.Boolean, note: Schema.NullOr(Text) }),
+  /** `acknowledged`: every kind of warning shown for this version (M6). Needed only when there are some. */
+  Schema.TaggedStruct("DecidePlan", {
+    version: Schema.Int,
+    approve: Schema.Boolean,
+    note: Schema.NullOr(Text),
+    acknowledged: Schema.optionalKey(Schema.Array(GitWarningKind)),
+  }),
   Schema.TaggedStruct("AnswerUserQuestion", { questionId: Id, text: Text }),
   Schema.TaggedStruct("SendToLead", { text: Text }),
   Schema.TaggedStruct("ResendMessage", { messageId: Id }),
@@ -65,6 +129,23 @@ export const UserCommand = Schema.Union([
   Schema.TaggedStruct("DecideApproval", { approvalId: Id, approve: Schema.Boolean, note: Schema.NullOr(Text) }),
   Schema.TaggedStruct("StopTeam", {}),
   Schema.TaggedStruct("ResumeTeam", {}),
+  /** M6: merge a task although it changed files outside its scope. */
+  Schema.TaggedStruct("AcceptOutOfScope", { taskId: TaskId }),
+  /** M6: merge a task although its agent changed files without a matching approval. */
+  Schema.TaggedStruct("ConfirmUnapproved", { taskId: TaskId }),
+  /** M6: send a delivered task back to its worker. At most 2 per team. */
+  Schema.TaggedStruct("ReworkTask", { taskId: TaskId, note: Text }),
+  /**
+   * M6: how to carry out the lead's proposal for the current conflict. "agent": the task's
+   * worker resolves it on the merged result (counts as a rework). "user": C3Code opens a
+   * worktree for the user to resolve it in, then the user sends MarkResolved.
+   */
+  Schema.TaggedStruct("ResolveConflict", { by: Schema.Literals(["agent", "user"]) }),
+  Schema.TaggedStruct("MarkResolved", {}),
+  /** M6: after a check before merging or saving failed. `rerecord` records the changed worktrees again. */
+  Schema.TaggedStruct("RetryGitStep", { rerecord: Schema.Boolean }),
+  /** M6: save the merged result to a new local branch. `newFiles` must be the list C3Code showed. */
+  Schema.TaggedStruct("SaveResult", { branch: BranchName, newFiles: Schema.Array(RepoPath) }),
 ])
 export type UserCommand = typeof UserCommand.Type
 
@@ -160,6 +241,7 @@ export type SystemCommand =
       readonly base: string
     }
   | {
+      /** M5's scope check. M6 teams record a delivery with RecordTask instead. */
       readonly _tag: "RecordScope"
       readonly taskId: string
       readonly changed: ReadonlyArray<string>
@@ -180,6 +262,73 @@ export type SystemCommand =
       readonly detail: string
     }
   | { readonly _tag: "Recover" }
+  // ---- M6: the Git layer -------------------------------------------------------------
+  | {
+      readonly _tag: "RecordInspection"
+      readonly version: number
+      readonly head: string | null
+      /** Why the repository cannot be used, such as a bare repository or one with no commits. */
+      readonly refused: string | null
+      readonly warnings: ReadonlyArray<GitWarning>
+      readonly configHash: string | null
+    }
+  | { readonly _tag: "RecordStartupFiles"; readonly agentId: string; readonly files: ReadonlyArray<string> }
+  | {
+      readonly _tag: "RecordTask"
+      readonly taskId: string
+      readonly attempt: number
+      readonly commit: string
+      readonly changed: ReadonlyArray<string>
+      readonly outside: ReadonlyArray<string>
+      readonly unapproved: Unapproved | null
+      readonly ignoredHash: string
+      readonly ignoredComplete: boolean
+      readonly markers: ReadonlyArray<string>
+    }
+  | {
+      readonly _tag: "RecordMerge"
+      readonly entries: ReadonlyArray<MergeEntry>
+      readonly commit: string
+      readonly newFiles: ReadonlyArray<string>
+      readonly newFilesComplete: boolean
+    }
+  | {
+      readonly _tag: "RecordConflict"
+      readonly entries: ReadonlyArray<MergeEntry>
+      readonly at: string
+      readonly taskId: string
+      readonly files: ReadonlyArray<string>
+    }
+  | {
+      readonly _tag: "RecordGitBlocked"
+      readonly operation: GitOperation
+      readonly reason: string
+      readonly tasks: ReadonlyArray<string>
+    }
+  | { readonly _tag: "RecordReworkPrepared"; readonly taskId: string; readonly attempt: number }
+  | { readonly _tag: "RecordReviewWorktree"; readonly commit: string; readonly path: string }
+  | { readonly _tag: "RecordReviewCheck"; readonly commit: string; readonly changed: ReadonlyArray<string> }
+  | { readonly _tag: "RecordConflictWorktree"; readonly at: string; readonly path: string }
+  | {
+      readonly _tag: "RecordResolution"
+      readonly request: number
+      readonly commit: string | null
+      readonly markers: ReadonlyArray<string>
+    }
+  | {
+      readonly _tag: "RecordSave"
+      readonly request: number
+      readonly branch: string
+      readonly commit: string
+      /** The user's current branch moved since the team started (it may be the user's own commit). */
+      readonly moved: boolean
+    }
+  | {
+      readonly _tag: "RecordSaveFailed"
+      readonly request: number
+      readonly reason: string
+      readonly uncertain: boolean
+    }
 
 export type Command = AgentCommand | UserCommand | SystemCommand
 
@@ -202,6 +351,8 @@ export const MessageKind = Schema.Literals([
   "continue",
   /** The user's note on a declined request, for a provider whose reply cannot carry it. */
   "approval-denied",
+  /** M6, to the lead: merging a task found a conflict. */
+  "conflict",
 ])
 
 const launch = { agentId: Id, launchId: Schema.String }
@@ -223,7 +374,8 @@ export const Event = Schema.Union([
   Schema.TaggedStruct("AgentEnded", {
     agentId: Id,
     launchId: Schema.NullOr(Schema.String),
-    outcome: Schema.Literals(["stopped", "interrupted", "unknown"]),
+    /** finished (M6): a worker or reviewer that had done its work was ended, and no processes were found. */
+    outcome: Schema.Literals(["stopped", "interrupted", "unknown", "finished"]),
     detail: Schema.String,
   }),
   Schema.TaggedStruct("PlanProposed", { version: Schema.Int, plan: Plan }),
@@ -303,6 +455,77 @@ export const Event = Schema.Union([
   Schema.TaggedStruct("TeamStatusChanged", {
     status: Schema.Literals(["active", "stopping", "stopped", "interrupted"]),
   }),
+  // ---- M6: the Git layer -------------------------------------------------------------
+  /** The team works in a git repository: worktrees, merges and saving apply. */
+  Schema.TaggedStruct("GitEnabled", {}),
+  Schema.TaggedStruct("RepoInspected", {
+    version: Schema.Int,
+    head: Schema.NullOr(CommitId),
+    refused: Schema.NullOr(Schema.String),
+    warnings: Schema.Array(GitWarning),
+    configHash: Schema.NullOr(Schema.String),
+  }),
+  /** Every worktree of the team starts here: the checkout's HEAD when the plan was approved. */
+  Schema.TaggedStruct("BaseRecorded", { commit: CommitId, configHash: Schema.String }),
+  /** Files that were in a worker's worktree when it became ready, made by its tool at startup. */
+  Schema.TaggedStruct("StartupFilesRecorded", { agentId: Id, files: Schema.Array(RepoPath) }),
+  Schema.TaggedStruct("TaskRecorded", {
+    taskId: TaskId,
+    attempt: Schema.Int,
+    commit: CommitId,
+    changed: Schema.Array(RepoPath),
+    outside: Schema.Array(RepoPath),
+    unapproved: Schema.NullOr(Unapproved),
+    ignoredHash: Schema.String,
+    ignoredComplete: Schema.Boolean,
+    markers: Schema.Array(RepoPath),
+  }),
+  Schema.TaggedStruct("OutOfScopeAccepted", { taskId: TaskId }),
+  Schema.TaggedStruct("UnapprovedConfirmed", { taskId: TaskId }),
+  Schema.TaggedStruct("ReworkRequested", {
+    taskId: TaskId,
+    note: Text,
+    by: Schema.Literals(["lead", "user"]),
+    /** True when the worker resolves a merge conflict on the merged result. */
+    conflict: Schema.Boolean,
+  }),
+  Schema.TaggedStruct("ReworkPrepared", { taskId: TaskId, attempt: Schema.Int }),
+  Schema.TaggedStruct("MergeRecorded", {
+    entries: Schema.Array(MergeEntry),
+    commit: CommitId,
+    newFiles: Schema.Array(RepoPath),
+    newFilesComplete: Schema.Boolean,
+  }),
+  Schema.TaggedStruct("ConflictFound", {
+    entries: Schema.Array(MergeEntry),
+    at: CommitId,
+    taskId: TaskId,
+    files: Schema.Array(RepoPath),
+  }),
+  Schema.TaggedStruct("ResolutionProposed", { text: Text }),
+  Schema.TaggedStruct("ResolutionChosen", { by: Schema.Literals(["agent", "user"]) }),
+  Schema.TaggedStruct("ConflictWorktreeCreated", { at: CommitId, path: Schema.String }),
+  Schema.TaggedStruct("ResolutionSubmitted", { request: Schema.Int }),
+  Schema.TaggedStruct("ConflictResolved", { taskId: TaskId, commit: CommitId }),
+  Schema.TaggedStruct("ResolutionRejected", { markers: Schema.Array(RepoPath) }),
+  Schema.TaggedStruct("GitBlocked", {
+    operation: GitOperation,
+    reason: Schema.String,
+    tasks: Schema.Array(TaskId),
+  }),
+  Schema.TaggedStruct("GitUnblocked", { rerecord: Schema.Boolean }),
+  /** A new review of a changed result: the earlier review no longer applies. */
+  Schema.TaggedStruct("ReviewRequested", {}),
+  Schema.TaggedStruct("ReviewWorktreeCreated", { commit: CommitId, path: Schema.String }),
+  Schema.TaggedStruct("ReviewChecked", { commit: CommitId, changed: Schema.Array(RepoPath) }),
+  Schema.TaggedStruct("SaveRequested", { request: Schema.Int, branch: BranchName, newFiles: Schema.Array(RepoPath) }),
+  Schema.TaggedStruct("SaveRecorded", {
+    request: Schema.Int,
+    branch: BranchName,
+    commit: CommitId,
+    moved: Schema.Boolean,
+  }),
+  Schema.TaggedStruct("SaveFailed", { request: Schema.Int, reason: Schema.String, uncertain: Schema.Boolean }),
 ])
 export type Event = typeof Event.Type
 
@@ -325,7 +548,30 @@ export const Intent = Schema.Union([
   Schema.TaggedStruct("AnswerApproval", { approvalId: Id }),
   /** Withdraw unanswered requests, close the agent, and check that its processes ended. */
   Schema.TaggedStruct("StopLaunch", { agentId: Id, launchId: Schema.String, pid: Schema.NullOr(Schema.Int) }),
-  /** List the files a task changed and those outside its scope. */
+  /**
+   * Record a delivered task's worktree as a commit, list the files it changed, those outside
+   * its scope and (for a `cooperative` agent) those without a matching approval.
+   */
   Schema.TaggedStruct("CheckScope", { taskId: TaskId }),
+  // ---- M6: the Git layer. Each changes only C3Code's own worktrees and refs, so after a
+  // crash one that was started is checked and done again (decision 9), except SaveBranch.
+  /** Read the repository before the plan is approved: HEAD, warnings, config. */
+  Schema.TaggedStruct("InspectRepo", { version: Schema.Int }),
+  /** End a worker or reviewer that has done its work, and check that its processes ended. */
+  Schema.TaggedStruct("FinishLaunch", { agentId: Id, launchId: Schema.String }),
+  /** Merge every task that is ready, after checking processes and files again. */
+  Schema.TaggedStruct("MergeTasks", {}),
+  /** Put a worker's worktree on the merged result with the conflict, before it resolves it. */
+  Schema.TaggedStruct("PrepareRework", { taskId: TaskId }),
+  /** A worktree for the user to resolve the conflict in. */
+  Schema.TaggedStruct("PrepareConflict", {}),
+  /** Record the user's resolution of the conflict. */
+  Schema.TaggedStruct("RecordResolution", { request: Schema.Int }),
+  /** A worktree of the merged result for the reviewer. */
+  Schema.TaggedStruct("PrepareReview", { commit: CommitId }),
+  /** After the review: check that the review worktree did not change. */
+  Schema.TaggedStruct("CheckReview", { commit: CommitId }),
+  /** Save the merged result to a new local branch, after checking processes and files again. */
+  Schema.TaggedStruct("SaveBranch", { request: Schema.Int }),
 ])
 export type Intent = typeof Intent.Type

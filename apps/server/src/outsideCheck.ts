@@ -3,15 +3,20 @@
  * snapshot before and one after, then compares them:
  *   - folders, such as the shared temporary folders: every file and folder, with its type,
  *     size and modification time (contents are never read);
- *   - the user's repository outside the worktrees: its checkout's status, HEAD, stashes and
- *     every ref except C3Code's own worker branches (`c3code/...`).
+ *   - the user's repository outside the worktrees: its checkout's status, HEAD, stashes,
+ *     every ref except C3Code's own (`refs/c3code/`, M6 decision 7), the index file's
+ *     bytes, and every file's bytes outside `.git` (M6 plan 3: a file changed twice shows
+ *     the same status).
  *
  * This finds changes only in the places given. Writes anywhere else are not seen, and a
  * change by another program in a shared folder looks the same as one by an agent.
  */
-import { lstatSync, readdirSync, realpathSync } from "node:fs"
-import { join } from "node:path"
-import { git } from "./git.ts"
+import { createHash } from "node:crypto"
+import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join, relative } from "node:path"
+import { commonDir } from "./git/repo.ts"
+import { makeGit } from "./git/runner.ts"
 
 /** The most entries read in one folder tree. Beyond it the snapshot says it is incomplete. */
 const MAX_ENTRIES = 200_000
@@ -32,6 +37,8 @@ export interface RepoSnapshot {
     readonly head: string
     readonly refs: string
     readonly stash: string
+    readonly index: string
+    readonly files: string
   } | null
 }
 
@@ -102,18 +109,47 @@ export const snapshotFolder = (root: string, ignore: ReadonlyArray<string> = [])
   return { root, entries, incomplete }
 }
 
-/** The repository's state outside the worktrees. */
+const sha = (data: string | Buffer) => createHash("sha256").update(data).digest("hex")
+const fileHash = (path: string) => (existsSync(path) ? sha(readFileSync(path)) : "missing")
+
+/** Every file outside `.git`, with its bytes, as one hash. */
+const filesHash = (root: string) => {
+  const hash = createHash("sha256")
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir).toSorted()) {
+      const path = join(dir, name)
+      const rel = relative(root, path)
+      if (rel === ".git") continue
+      const stat = lstatSync(path)
+      if (stat.isSymbolicLink()) hash.update(`${rel} link ${readlinkSync(path)}\n`)
+      else if (stat.isDirectory()) walk(path)
+      else
+        hash
+          .update(`${rel} ${stat.mode.toString(8)} `)
+          .update(readFileSync(path))
+          .update("\n")
+    }
+  }
+  walk(root)
+  return hash.digest("hex")
+}
+
+/** The repository's state outside the worktrees. Reads only, through C3Code's git runner. */
 export const snapshotRepo = async (repo: string): Promise<RepoSnapshot> => {
-  const status = await git(repo, ["status", "--porcelain=v1", "--untracked-files=all", "--ignored"])
-  const head = await git(repo, ["rev-parse", "HEAD"])
-  const refs = await git(repo, ["for-each-ref", "--format=%(refname) %(objectname)"])
-  const stash = await git(repo, ["stash", "list"])
-  if (status === null || head === null || refs === null || stash === null) return { repo, state: null }
+  const git = makeGit({ workRoot: join(tmpdir(), "c3code-no-worktrees") })
+  const read = (args: ReadonlyArray<string>) => git.out(repo, args, { readOnly: true })
+  const status = await read(["status", "--porcelain=v1", "--untracked-files=all", "--ignored"])
+  const head = await read(["rev-parse", "HEAD"])
+  const refs = await read(["for-each-ref", "--format=%(refname) %(objectname)"])
+  const common = await commonDir(git, repo)
+  if (status === null || head === null || refs === null || common === null) return { repo, state: null }
   const own = refs
     .split("\n")
-    .filter((line) => line !== "" && !line.startsWith("refs/heads/c3code/"))
+    .filter((line) => line !== "" && !line.startsWith("refs/c3code/"))
     .join("\n")
-  return { repo, state: { status, head, refs: own, stash } }
+  const stash = `${fileHash(join(common, "refs", "stash"))} ${fileHash(join(common, "logs", "refs", "stash"))}`
+  const index = fileHash(join(common, "index"))
+  return { repo, state: { status, head, refs: own, stash, index, files: filesHash(repo) } }
 }
 
 const compareFolder = (before: FolderSnapshot, after: FolderSnapshot) => ({
@@ -146,7 +182,7 @@ export const compareOutside = (
         ? { repo: before.repo.repo, changed: [], unknown: true }
         : {
             repo: before.repo.repo,
-            changed: (["status", "head", "refs", "stash"] as const).filter((k) => a[k] !== b[k]),
+            changed: (["status", "head", "refs", "stash", "index", "files"] as const).filter((k) => a[k] !== b[k]),
             unknown: false,
           }
   }

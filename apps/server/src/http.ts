@@ -13,7 +13,7 @@ import { mcpRoutes } from "./transport/mcp.ts"
 import { httpUserRoutes, rpcRoutes } from "./transport/user.ts"
 
 export { CurrentAgent, McpConnections, type ToolCall } from "./transport/mcp.ts"
-export { Providers, Recheck } from "./transport/user.ts"
+export { Changes, Providers, Recheck } from "./transport/user.ts"
 export { REQUEST_ID_DESCRIPTION } from "@c3code/contracts"
 
 export interface RouteEntry {

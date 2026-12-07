@@ -13,9 +13,9 @@ import { createServer, request as httpRequest } from "node:http"
 import { createServer as createProbe } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import type { Plan, UserCommand } from "@c3code/contracts"
-import { toolsForRole } from "../src/domain.ts"
-import { McpConnections, Providers, Recheck, REQUEST_ID_DESCRIPTION, RouteTable, routes } from "../src/http.ts"
+import { type Plan, Rejected, type UserCommand } from "@c3code/contracts"
+import { toolsForRole } from "../src/domain/index.ts"
+import { Changes, McpConnections, Providers, Recheck, REQUEST_ID_DESCRIPTION, RouteTable, routes } from "../src/http.ts"
 import { Security } from "../src/security/Security.ts"
 import * as TeamStore from "../src/TeamStore.ts"
 import { capabilitiesOf } from "../src/adapters.ts"
@@ -36,6 +36,7 @@ const setup = Effect.fnUntraced(function* (version: string = "2025-06-18") {
   const launchCredential = randomBytes(32).toString("base64url")
   const app = HttpRouter.serve(routes, { disableLogger: true }).pipe(
     Layer.provide(Layer.succeed(Recheck, { agent: () => Effect.succeed({ check: "unknown" }) })),
+    Layer.provide(Layer.succeed(Changes, { get: () => Effect.fail(new Rejected({ reason: "no repository" })) })),
     Layer.provide(
       Layer.succeed(Providers, { all: ["sim-a", "sim-b"], configured: ["sim-a"], capabilities: capabilitiesOf() }),
     ),
@@ -137,9 +138,20 @@ const ALL_CALLS: Readonly<Record<string, Record<string, unknown>>> = {
   ask_lead: { text: "x" },
   submit_result: { summary: "x" },
   submit_review: { verdict: "no-issues", summary: "x" },
+  request_rework: { taskId: "api", note: "x" },
+  propose_resolution: { text: "x" },
 }
 const ROLE_TOOLS = {
-  lead: ["answer_question", "ask_user", "assign_task", "propose_plan", "start_review"],
+  // M6 adds request_rework and propose_resolution.
+  lead: [
+    "answer_question",
+    "ask_user",
+    "assign_task",
+    "propose_plan",
+    "propose_resolution",
+    "request_rework",
+    "start_review",
+  ],
   worker: ["ask_lead", "submit_result"],
   reviewer: ["submit_review"],
 }

@@ -10,7 +10,9 @@
  *                  If declined, it waits; the note's message in the next turn is submitted.
  *   unasked-write  writes src/api/sneak.txt with no request (as dsh in workspace-write does).
  *   subagent       sends a subagent update.             fetch   reports a web fetch.
- *   self-continue  submits, ends the turn, then sends more output on its own.
+ *   self-continue  ends the turn without submitting, then sends more output on its own.
+ *                  (M6: not after submitting, because C3Code now ends a worker's launch
+ *                  once it has delivered, decision 2; see PORTING.md.)
  *   ext-request    sends an extension request to the client and logs the error code.
  *   wait           asks, and waits for the answer (for stop and cancel tests).
  *   stdio-mcp      like ok, but declares no HTTP MCP, so C3Code's tools come through
@@ -302,7 +304,6 @@ const app = agent({ name: "fake-acp" })
         })
         return { stopReason: "end_turn" }
       case "self-continue":
-        await submit("done")
         setTimeout(
           () => void update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "more" } }),
           200,

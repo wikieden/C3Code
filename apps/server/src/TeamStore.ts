@@ -19,7 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient"
 import type { SqlError } from "effect/sql/SqlError"
 import { createHash } from "node:crypto"
 import { chmodSync, existsSync } from "node:fs"
-import { type DecideContext, decide, emptyTeam, evolve, isCurrentAgent, own, type Team } from "./domain.ts"
+import { type DecideContext, decide, emptyTeam, evolve, isCurrentAgent, own, type Team } from "./domain/index.ts"
 import { migrate } from "./store/migrations.ts"
 import { type RawEntry, redactRaw } from "./store/raw.ts"
 
