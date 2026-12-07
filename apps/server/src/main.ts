@@ -10,7 +10,7 @@ import * as Layer from "effect/Layer"
 import { readFileSync } from "node:fs"
 import { createServer } from "node:http"
 import type { Capabilities, Provider } from "@c3code/contracts"
-import { ADAPTERS, capabilitiesOf } from "./adapters.ts"
+import { ADAPTERS, capabilitiesOf, unavailableReason } from "./adapters.ts"
 import { checkVersion, makeGit } from "./git/runner.ts"
 import { McpConnections, Providers, routes } from "./http.ts"
 import { prepareDataDir, UnsafeDataDir, writeSecretFile } from "./security/files.ts"
@@ -92,6 +92,8 @@ const server = HttpRouter.serve(routes, { disableLogger: true }).pipe(
       all: Object.keys(ADAPTERS) as ReadonlyArray<Provider>,
       configured: Object.keys(config.providers),
       capabilities,
+      notices: (provider) => ADAPTERS[provider].notices,
+      unavailable: (provider) => unavailableReason(provider, config.providers[provider]),
     }),
   ),
   Layer.provide(Security.layer({ port: config.port, launchCredential, ttlMs: config.launchCredentialTtlMs })),

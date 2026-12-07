@@ -38,7 +38,13 @@ const setup = Effect.fnUntraced(function* (version: string = "2025-06-18") {
     Layer.provide(Layer.succeed(Recheck, { agent: () => Effect.succeed({ check: "unknown" }) })),
     Layer.provide(Layer.succeed(Changes, { get: () => Effect.fail(new Rejected({ reason: "no repository" })) })),
     Layer.provide(
-      Layer.succeed(Providers, { all: ["sim-a", "sim-b"], configured: ["sim-a"], capabilities: capabilitiesOf() }),
+      Layer.succeed(Providers, {
+        all: ["sim-a", "sim-b"],
+        configured: ["sim-a"],
+        capabilities: capabilitiesOf(),
+        notices: () => [],
+        unavailable: () => null,
+      }),
     ),
     Layer.provideMerge(Security.layer({ port, launchCredential })),
     Layer.provideMerge(McpConnections.layer),

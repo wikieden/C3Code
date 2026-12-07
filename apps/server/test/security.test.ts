@@ -41,7 +41,15 @@ const setup = Effect.fnUntraced(function* (options: { readonly ttlMs?: number } 
   const app = HttpRouter.serve(routes, { disableLogger: true }).pipe(
     Layer.provide(Layer.succeed(Recheck, { agent: () => Effect.succeed({ check: "unknown" }) })),
     Layer.provide(Layer.succeed(Changes, { get: () => Effect.fail(new Rejected({ reason: "no repository" })) })),
-    Layer.provide(Layer.succeed(Providers, { all: ["sim-a"], configured: ["sim-a"], capabilities: capabilitiesOf() })),
+    Layer.provide(
+      Layer.succeed(Providers, {
+        all: ["sim-a"],
+        configured: ["sim-a"],
+        capabilities: capabilitiesOf(),
+        notices: () => [],
+        unavailable: () => null,
+      }),
+    ),
     Layer.provide(Security.layer({ port, launchCredential, ttlMs: options.ttlMs, now: () => now })),
     Layer.provideMerge(McpConnections.layer),
     Layer.provideMerge(TeamStore.layerSqlite(join(dir, "c3code.db"), { capabilities: capabilitiesOf() })),

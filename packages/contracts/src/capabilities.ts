@@ -35,10 +35,39 @@ export const Capabilities = Schema.Struct({
 })
 export type Capabilities = typeof Capabilities.Type
 
+/**
+ * M7: what the user must be told before an agent starts, beyond its capabilities. Fixed
+ * codes; the interface has the words (M7 plan 3.4).
+ *   cooperative-gate           it decides itself what to ask about (also follows from gateStrength)
+ *   network-not-sandboxed      its sandbox does not limit the network
+ *   every-action-asks          every command and every file write needs the user's approval
+ *   content-to-deepseek        what it sends goes to DeepSeek
+ *   own-subagents-not-managed  its own subagents or delegation cannot be turned off, and C3Code does not manage them
+ */
+export const NoticeId = Schema.Literals([
+  "cooperative-gate",
+  "network-not-sandboxed",
+  "every-action-asks",
+  "content-to-deepseek",
+  "own-subagents-not-managed",
+])
+export type NoticeId = typeof NoticeId.Type
+
+/**
+ * M7: why an agent cannot be used, as a fixed code.
+ *   not-configured     no program is configured for it on this server
+ *   safeguard-missing  a check before starting found a safeguard missing (such as dsh's plugin)
+ *   wrong-version      its program's version is not one C3Code supports
+ */
+export const UnavailableReason = Schema.Literals(["not-configured", "safeguard-missing", "wrong-version"])
+export type UnavailableReason = typeof UnavailableReason.Type
+
 export const ProviderInfo = Schema.Struct({
   provider: Provider,
   capabilities: Capabilities,
   /** False when no program is configured for it on this server. */
   available: Schema.Boolean,
+  notices: Schema.Array(NoticeId),
+  unavailableReason: Schema.NullOr(UnavailableReason),
 })
 export type ProviderInfo = typeof ProviderInfo.Type
