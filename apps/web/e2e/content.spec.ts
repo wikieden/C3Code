@@ -3,6 +3,7 @@
  * nothing stops, sends or runs without the user's own step.
  */
 import { expect, test } from "@playwright/test"
+import { PROCESS_DETAIL } from "@c3code/contracts"
 import { CHECKED_SCENES } from "../fixtures/scenes.ts"
 import { FORBIDDEN, announced, errorsOf, open, ownWords, world } from "./helpers.ts"
 
@@ -14,6 +15,16 @@ test("C3Code's own words never claim a check it did not make, in any scene", asy
     const words = await ownWords(page)
     for (const phrase of FORBIDDEN) expect(words, `${scene}: ${phrase}`).not.toContain(phrase)
   }
+})
+
+test("the server's fixed process reasons are shown in Chinese, in every scene", async ({ page }) => {
+  for (const scene of CHECKED_SCENES) {
+    await open(page, scene)
+    const text = await page.locator("body").innerText()
+    for (const english of Object.values(PROCESS_DETAIL)) expect(text, `${scene}: ${english}`).not.toContain(english)
+  }
+  await open(page, "interrupted")
+  await expect(page.locator("#tray")).toContainText("C3Code 重启过，还没有检查它的进程")
 })
 
 for (const scene of ["stopped", "interrupted"]) {

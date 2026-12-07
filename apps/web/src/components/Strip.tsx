@@ -37,7 +37,7 @@ export function Strip({ pendingCount }: { readonly pendingCount: number }) {
     const before = new Map(last.split(",").map((s) => s.split(":") as [string, string]))
     for (const row of rows) {
       if (before.get(row.agent.id) !== row.status)
-        announce(T.live.status(agentName(team.team, row.agent), STATUS[row.status]))
+        announce(T.live.status(agentName(team.team, row.agent), STATUS[row.status]), { key: `status:${row.agent.id}` })
     }
     setLast(statuses)
   }, [statuses, last, rows, team, announce])
@@ -69,7 +69,7 @@ export function Strip({ pendingCount }: { readonly pendingCount: number }) {
               >
                 <span className="grow">
                   <span className="clip block">{agentName(team.team, row.agent)}</span>
-                  {row.detail !== null && <span className="small clip block">{row.detail}</span>}
+                  {row.detail !== null && <span className="small clip block">{T.processDetail(row.detail)}</span>}
                   {row.lastAt !== null && <span className="small">{T.strip.lastUpdate(T.time(row.lastAt))}</span>}
                 </span>
                 <span className={`st ${row.status}`}>

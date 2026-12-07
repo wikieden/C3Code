@@ -21,6 +21,7 @@ import {
   type SystemCommand,
   type Team,
   type Unapproved,
+  PROCESS_DETAIL,
   SUPPORTED_MCP,
   toolsForRole,
 } from "@c3code/contracts"
@@ -89,7 +90,7 @@ interface TeamRecord {
 
 type Job = { readonly teamId: string; readonly agentId: string | null; readonly run: () => void }
 
-export const NO_PROCESSES = "no running processes were found"
+export const NO_PROCESSES = PROCESS_DETAIL.noneFound
 
 const isoClock = (start: number, step: number) => {
   let tick = 0
@@ -626,7 +627,7 @@ export class MockWorld {
       agentId,
       launchId,
       confirmed: !unknown,
-      detail: unknown ? "a process that may belong to this agent is still running" : NO_PROCESSES,
+      detail: unknown ? PROCESS_DETAIL.stillRunning : NO_PROCESSES,
     })
   }
 }

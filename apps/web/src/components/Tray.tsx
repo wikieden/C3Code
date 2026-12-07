@@ -136,7 +136,7 @@ function Body({
         <>
           <div className="body">
             <p>{T.tray.unknownBody}</p>
-            {item.agent.detail !== "" && <p className="small">{item.agent.detail}</p>}
+            {item.agent.detail !== "" && <p className="small">{T.processDetail(item.agent.detail)}</p>}
           </div>
           <footer>
             <button

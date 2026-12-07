@@ -5,5 +5,6 @@
 export * from "./base.ts"
 export * from "./capabilities.ts"
 export * from "./mcp.ts"
+export * from "./processDetail.ts"
 export * from "./rpc.ts"
 export * from "./view.ts"

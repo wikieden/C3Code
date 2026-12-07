@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect"
 import * as Queue from "effect/Queue"
 import type { ChildProcess } from "node:child_process"
 import type { Access, Adapter } from "../adapters.ts"
-import type { Capabilities, Command, Provider } from "@c3code/contracts"
+import { type Capabilities, type Command, PROCESS_DETAIL, type Provider } from "@c3code/contracts"
 import type { Agent } from "../domain/index.ts"
 import { McpConnections } from "../http.ts"
 import type { Check, Launch } from "../processes.ts"
@@ -95,9 +95,9 @@ export const launchOf = (agent: Agent): Launch | null =>
   agent.launchId === null ? null : { launchId: agent.launchId, pid: agent.pid, startTime: agent.startTime }
 
 const DETAIL: Readonly<Record<Check, string>> = {
-  exited: "no processes from this launch were found",
-  alive: "processes from this launch are still running",
-  unknown: "could not check this launch's processes",
+  exited: PROCESS_DETAIL.noneFound,
+  alive: PROCESS_DETAIL.stillRunning,
+  unknown: PROCESS_DETAIL.notChecked,
 }
 
 /** Test only: kills this server at the named point, such as `after-spawn:worker` or `intent:SendTurn:lead`. */

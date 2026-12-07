@@ -13,6 +13,7 @@ import type {
   Role,
   UnavailableReason,
 } from "@c3code/contracts"
+import { type ProcessDetailId, processDetailId } from "@c3code/contracts"
 
 /** The only place provider names appear in the interface (checked by test/names.test.ts). */
 export const PROVIDER_NAME: Readonly<Record<Provider, string>> = {
@@ -374,6 +375,11 @@ export const T = {
     confirm: "停止团队",
     cancel: "取消",
   },
+  /** The server's fixed reasons in `Agent.detail`; any other detail is shown as it is. */
+  processDetail: (detail: string): string => {
+    const id = processDetailId(detail)
+    return id === null ? detail : PROCESS_DETAIL_ZH[id]
+  },
   live: {
     newItem: (what: string, total: number) => `新的待处理事项：${what}。共 ${total} 项。`,
     handled: (left: number) => (left > 0 ? `已处理。还有 ${left} 项。` : "已处理。没有其他待处理事项。"),
@@ -397,3 +403,14 @@ export const T = {
   time: (iso: string) => new Date(iso).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }),
   esc: "Esc 关闭",
 } as const
+
+const PROCESS_DETAIL_ZH: Record<ProcessDetailId, string> = {
+  neverStarted: "没有启动过",
+  restartedBeforeStart: "C3Code 重启时它还没有启动",
+  restartedUnchecked: "C3Code 重启过，还没有检查它的进程",
+  noneFound: "没有找到这次启动的进程",
+  stillRunning: "这次启动的进程还在运行",
+  notChecked: "无法检查这次启动的进程",
+  noProgram: "这台电脑上没有为它配置程序",
+  noWorktree: "没能建立它的 worktree",
+}

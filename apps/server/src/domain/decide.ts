@@ -4,6 +4,7 @@
  */
 import {
   type Actor,
+  PROCESS_DETAIL,
   type Agent,
   type AgentCommand,
   type Command,
@@ -93,7 +94,7 @@ class Draft {
   stop() {
     this.add({ _tag: "TeamStatusChanged", status: "stopping" })
     for (const agent of Object.values(this.team.agents)) {
-      if (agent.process === "requested") this.end(agent, "stopped", "never started")
+      if (agent.process === "requested") this.end(agent, "stopped", PROCESS_DETAIL.neverStarted)
     }
     return this.settleStop()
   }
@@ -513,7 +514,8 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context
       if (hasEnded(agent.process) || agent.stopRequested) return accept([])
       draft.add({ _tag: "AgentStopRequested", agentId: agent.id })
       // Never started: nothing to check.
-      if (agent.process === "requested") draft.end(own(draft.team.agents, agent.id)!, "stopped", "never started")
+      if (agent.process === "requested")
+        draft.end(own(draft.team.agents, agent.id)!, "stopped", PROCESS_DETAIL.neverStarted)
       return accept(draft.events)
     }
     case "ResendMessage": {
@@ -585,9 +587,9 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
     if (team.status === "active") draft.add({ _tag: "TeamStatusChanged", status: "interrupted" })
     for (const agent of Object.values(team.agents)) {
       if (agent.process === "requested") {
-        draft.end(agent, "interrupted", "the server restarted before this agent was started")
+        draft.end(agent, "interrupted", PROCESS_DETAIL.restartedBeforeStart)
       } else if (agent.process === "starting" || agent.process === "running") {
-        draft.end(agent, "unknown", "the server restarted; this agent's processes have not been checked")
+        draft.end(agent, "unknown", PROCESS_DETAIL.restartedUnchecked)
       }
     }
     return accept(draft.events)

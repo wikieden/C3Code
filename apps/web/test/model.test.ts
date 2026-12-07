@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
-import type { Capabilities } from "@c3code/contracts"
+import { type Capabilities, PROCESS_DETAIL } from "@c3code/contracts"
 import { PROVIDERS } from "../fixtures/providers.ts"
+import { T } from "../src/text/zh.ts"
 import { TEAM, buildScene } from "../fixtures/scenes.ts"
 import {
   agentStatus,
@@ -189,5 +190,14 @@ describe("the merged changes (M6 GetChanges)", () => {
       { kind: "del", text: "-- not a header" },
       { kind: "ctx", text: "kept" },
     ])
+  })
+})
+
+describe("the server's process reasons", () => {
+  it("each fixed reason has its own Chinese text; any other detail is shown as it is", () => {
+    const shown = Object.values(PROCESS_DETAIL).map((d) => T.processDetail(d))
+    expect(new Set(shown).size).toBe(shown.length)
+    for (const [i, d] of Object.values(PROCESS_DETAIL).entries()) expect(shown[i]).not.toBe(d)
+    expect(T.processDetail("dsh: plugin missing")).toBe("dsh: plugin missing")
   })
 })
