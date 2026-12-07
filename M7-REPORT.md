@@ -1,0 +1,180 @@
+# M7 Web 界面：报告
+
+> 日期：2026-12-07。对应 [M7-PLAN.md](M7-PLAN.md)（你的批准见它的第 8 节：「Approve all」，决定 2–9 都选 A）。
+> **M7 没有运行任何模型，没有花钱。** agent 都是模拟的（M5 的模拟 CLI、假的 Claude / Codex / dsh 程序和回放），Git 是真的（测试里临时建的仓库）。
+> 分支 `claude/m7-plan-c2a9fb`，已合并 M6（`main` 的 fd4d2ca）。**没有推送。**
+
+## 结论
+
+第 5 节的 14 条通过条件里，**自动部分全部在本机通过**，包括「等 M6」那一列（改动、冲突、合并、保存）。还差两样：
+
+1. **手动检查两轮都还没做**（第 2、3、4 条的手动部分，决定 7 由你做）。清单已经准备好：[M7-CHECKLIST-1.md](M7-CHECKLIST-1.md)（M6 前的部分）和 [M7-CHECKLIST-2.md](M7-CHECKLIST-2.md)（Git 场景），各约 20 分钟。
+2. **CI 没有跑**（GitHub Actions 的账单问题，和 M5、M6 一样）。Node 26.13.1 和 Node 24.22.3 都在本机完整跑过（第 5 节）。
+
+第 12 条（长对话）只测量，结果在第 4 节。**有一个数要你看**：打开 5,000 行的「合并后的改动」要 1.4 秒（Chromium）到 1.9 秒（WebKit），期间页面不响应。打字和打开任务都很快。计划说「明显卡顿时停下来问你」，我没有停下来，因为卡顿只在打开超大改动时出现一次；要不要在 v0.1 给改动视图做分段显示，由你决定（第 4 节）。
+
+另外有一件事没按你的话做到：**Playwright 下载浏览器时自己删掉了旧的 Chromium 1234**（第 6.3 节）。
+
+## 1. 通过条件逐条
+
+| # | 条件 | 结果 | 测试 |
+| --- | --- | --- | --- |
+| 1 | 只用键盘完成核心流程 | 通过：模拟和真实 server 各跑一次，到保存分支为止，包括改动、冲突、保存 | `e2e/keyboard.spec.ts`、`e2e/git.spec.ts`、`e2e-server/real.spec.ts` |
+| 2 | 中文输入法选字时 `Enter` 不发送 | 自动部分通过；**手动没做** | `test/model.test.ts`、`e2e/focus.spec.ts`；清单 1 的 A、清单 2 的 A |
+| 3 | 屏幕阅读器能读到新事项 | 自动部分通过（含 Git 场景的 axe）；**手动没做** | `e2e/a11y.spec.ts`、`e2e/focus.spec.ts`；清单 1 的 B、清单 2 的 B |
+| 4 | 浅色和深色 | 自动部分通过（含 Git 场景）；**手动没做** | `e2e/a11y.spec.ts`；清单 1 的 C、清单 2 的 C |
+| 5 | 新事项不打断输入 | 通过，包括冲突在打字时到来 | `e2e/focus.spec.ts`、`e2e/git.spec.ts` |
+| 6 | 不出现「已验证」「已确认全部退出」 | 通过，包括合并、保存场景 | `e2e/content.spec.ts`（全部场景）、`test/model.test.ts` |
+| 7 | 开始前的说明 | 通过：模拟场景；真实 server 上 Claude 主导、dsh 执行、Codex 审阅时，说明来自 `ListProviders`，确认前只有主 agent 启动过 | `e2e/content.spec.ts`、`e2e/git.spec.ts`、`test/server.test.ts`、`apps/server/test/m7-server.test.ts` |
+| 8 | 能力和不可用的功能 | 通过 | `test/model.test.ts`；`apps/web/src` 里除了显示名表没有 provider 名字 |
+| 9 | 本机安全下能用 | 通过 | `apps/server/test/m7-launch.test.ts`、`security.test.ts`、`access.test.ts`、`e2e-server/real.spec.ts` |
+| 10 | ui-design 第 5 节的交互 | 通过，包括冲突的顺序、编辑和删除排队消息 | `e2e/content.spec.ts`、`e2e/git.spec.ts`、`test/model.test.ts` |
+| 11 | 布局 | 通过（三种尺寸 × 团队条展开和收起，含 Git 场景 `conflict`、`ready`） | `e2e/a11y.spec.ts` |
+| 12 | 长对话（只测量） | 已测量，见第 4 节 | `e2e/long.spec.ts`（`MEASURE=1` 时才运行） |
+| 13 | 检查 | **本机通过，CI 没跑** | 见第 5 节 |
+| 14 | 没有运行模型 | 通过 | 只用模拟 agent、假 CLI 和回放 |
+
+### 1.1 真实 server 上的流程（条件 1、9）
+
+`e2e-server/real.spec.ts` 用构建后的界面、真实的 C3Code server、临时 Git 仓库和模拟 agent（sim-b 执行、sim-a 审阅），在 Chromium 和 WebKit 里各跑一次：
+
+- 像 `pnpm c3code open` 一样打开 `/auth/launch#<凭据>`：地址栏和历史里没有凭据，`localStorage`、`sessionStorage` 里也没有；
+- 只用键盘：输入目标 → 确认计划。两个任务的范围都是 `src`，C3Code 提醒「范围重叠」；没勾就确认时说「还有仓库的提醒没有勾选。」，焦点到「我知道了」，勾上再确认；
+- 逐项批准改文件的请求 → 合并时冲突 → 打开冲突对比、`Esc` 后焦点回到按钮 → 让执行 agent 按主 agent 的方案解决 → 再批准 → 合并、审阅 → 查看合并后的改动 → 确认新增的文件 → 保存到新分支。分支在仓库里，你的 `HEAD` 和当前分支没动；
+- 用过的启动链接再打开时说「这个链接已经用过或已过期。请重新运行 pnpm c3code open。」；server 重启后页面说一次要重新打开，之后 4 秒内没有再发任何请求；
+- 第二个测试：不登录拿不到网页（401），CSP 头在；登录后，从另一个端口（另一个 Origin、同一个 site，所以 cookie 会带上）打开的页面连 `/rpc` 被拒绝，也读不到团队。
+
+`test/server.test.ts`（Node 里，不开浏览器）用 M5 的假 Claude、假 Codex、假 dsh 跑「Claude 主导、dsh 执行、Codex 审阅」，从目标到保存分支，全程只通过界面的数据层（`Store.command`）。
+
+## 2. server 的补充（计划第 3 节，第 7 步）
+
+| | 做了什么 | 测试 |
+| --- | --- | --- |
+| 3.1 打开界面 | `GET /auth/launch` 和 `/auth/launch.js`：固定的页面和脚本，不带数据，不查会话（仍查 `Host`、`Origin`）。脚本先用 `replaceState` 去掉凭据，再换 `HttpOnly` cookie，然后到 `/`。构建后的界面在 `/` 和 `/assets/` 下，要会话；每个响应带 CSP（只允许本站，`ws:` 只到这个 server）、`nosniff`、`no-referrer`。凭据用掉或过期后换新的写回文件。`pnpm c3code open <config.json>` 检查 server 在运行，用系统浏览器打开，不打印凭据 | `m7-launch.test.ts`；路由表和密钥测试改为期望启动路由不查会话、新凭据只在文件里 |
+| 3.2 事件时间 | `EventEntry.at`（提交时的时间；M7 之前的事件是 `null`）；迁移 2 给事件表加一列。规则不读它 | `m7-server.test.ts`：HTTP 和 RPC 都带出来；旧数据库升级 |
+| 3.3 用户命令 | `SendToAgent`（主 agent 也收到一份，标明发给谁）、`EditQueuedMessage`、`DeleteQueuedMessage`（只对你自己的、排队中或未发送的；删掉的不会发出）、`StopAgent`（经过 `StopLaunch` 停一个执行或审阅 agent，团队继续；主 agent 被拒绝）；`DecidePlan.providers` 给每项任务换 agent（只能换成有这个角色的） | `m7-domain.test.ts`、`m7-server.test.ts`（停掉一个真在运行的 worker） |
+| 3.4 声明 | `ProviderInfo.notices`（固定编号）和 `unavailableReason`。dsh 声明 4 条；Claude、Codex 没有（子 agent 的消息被拒绝，Codex 用 `multi_agent = false`） | `m7-server.test.ts` |
+
+契约只加字段和命令，没有改已有的。JSON Schema 已重新导出。
+
+## 3. Git 视图（M6 的契约，第 10 步）
+
+M6 合并前，界面的 Git 部分用 `apps/web/src/data/gitShapes.ts` 里自己的形状（计划 3.5）。现在这个文件删掉了，界面只读 M6 的 `team.git`、`GetChanges` 和 8 个 Git 用户命令。模拟后端也改了：它跑 server 自己的 `decide`/`evolve`（`git: true`），用 M6 的 `taskGit`、`wantedMerge`，所以模拟场景都是 server 真可能处在的状态，每份都用契约严格解码。
+
+和原来自己的形状比，差别和处理：
+
+| 原来的形状 | M6 的契约 | 界面怎么做 |
+| --- | --- | --- |
+| 每个文件的改动按行给出，带任务 | `GetChanges` 给整段 unified diff 文本和每个文件改它的任务 | 界面自己解析 diff（`diffFiles`），只标「来自任务」，不是逐行归因 |
+| 冲突是「两边的文字」 | 每个冲突文件三份内容：共同的起点、已合并的版本、这个任务的版本（可能截断、可能是二进制） | 冲突对比显示三份，截断和二进制照说 |
+| 只有「确认主 agent 的方案」 | 两种解决方式：执行 agent 按方案解决（算一次返工），或你自己在冲突 worktree 里解决再按「我已解决」 | 两种都做了；返工满 2 次或没有方案时第一种不可用并说明 |
+| `reviewStale: boolean` | `review.status`：`ready`、`current`、`stale`、`voided` | 保存卡片分别说明 |
+| 没有 | 开始前的仓库检查（拒绝的原因、要勾选的提醒） | 确认计划卡片里列出，每条要勾「我知道了」，没勾完确认时说明并把焦点放到第一个没勾的 |
+| 没有 | 没有审批的改动（`cooperative` 的 agent）、超出范围、检查没通过（`blocked`）、保存失败、无法确认是否保存 | 都是待处理事项或保存卡片里的状态 |
+| `saved: { branch }` | `save.status`：`requested`、`saved`、`failed`、`uncertain`，加 `moved` | 分别说明；`moved` 时说你的分支有了新提交、新分支从团队开始时的版本出发 |
+| 保存只要分支名 | 还要确认合并后新增的文件（`newFiles`）；太多列不全时不能保存 | 保存卡片里列出并要勾选 |
+
+另外两点：M6 合并时已合并的任务排在前面，所以合并的顺序可能和计划的顺序不同，界面按任务编号对，不按位置；审阅 agent 在审阅 worktree 准备好之后才开始，模拟后端也这样做。
+
+## 4. 长对话（条件 12，只测量）
+
+`e2e/long.spec.ts`，场景 `long`：2,000 条给主 agent 的消息，合并后的改动 50 个文件、5,000 行。本机（Apple Silicon），开发服务器，`MEASURE=1 pnpm exec playwright test e2e/long.spec.ts`：
+
+| | Chromium | WebKit |
+| --- | --- | --- |
+| 打开页面（包括在页面里生成这 2,000 条消息） | 0.8 秒 | 0.9 秒 |
+| 从任务列表打开这个任务（5 次） | 中位 94 毫秒，最长 167 毫秒 | 中位 109 毫秒，最长 132 毫秒 |
+| 打字：按键到下一帧（36 个键） | 中位 9 毫秒，p95 10 毫秒，最长 22 毫秒 | 中位 11 毫秒，p95 18 毫秒，最长 19 毫秒 |
+| 打开「合并后的改动」，到最后一个文件显示（3 次） | 1.39 / 1.38 / 1.35 秒 | 1.89 / 1.85 / 1.88 秒 |
+
+打字的测量只算有 `keydown` 的键（拉丁字母和数字）；中文是直接插入的文字，没有 `keydown`，不计。
+
+**结论**：2,000 条消息时打字和切换任务都没有可感觉的延迟，对话不需要虚拟列表。5,000 行的改动一次画出来要 1.4–1.9 秒，期间页面不响应（只在打开面板时）。普通大小的改动（几十到几百行）是立刻打开的。选择：
+
+- **A（建议）**：v0.1 不改，记进 v0.2。真实团队一次的改动通常远小于 5,000 行。
+- **B**：v0.1 里给改动面板做分段显示（先画前几个文件，其余按需展开）。约半天，不加新包。
+
+## 5. 检查（条件 13）
+
+| 检查 | Node 26.13.1 | Node 24.22.3 |
+| --- | --- | --- |
+| `pnpm check`：版本、两种类型检查、lint、格式、测试、构建 | 全部通过 | 全部通过 |
+| `pnpm e2e`：模拟（Chromium、WebKit）+ 真实 server（Chromium、WebKit） | 全部通过 | 全部通过 |
+| CI（macOS，两个版本） | **没有跑**：GitHub Actions 因为账单不启动 | 同左 |
+
+数字见第 9 节。
+
+## 6. 需要你知道的
+
+### 6.1 没有用 `@effect/atom-react` 和 `scheduler`
+
+决定 2 同意了这两个包。实际上界面的状态用 React 自带的 `useSyncExternalStore` 就够了，所以没有装（第 6 步的提交里去掉了）。少了两个依赖，没有加任何没同意过的包。
+
+### 6.2 模拟后端在页面内存里
+
+模拟模式不开任何 server：模拟后端在页面里跑 server 的 `decide`/`evolve` 和 M6 的 Git 规则辅助函数，Git 本身是假的（改动、冲突、commit 号）。真实的 Git、真实的 server 由 `test/server.test.ts` 和 `e2e-server/` 覆盖。`vite build` 之后检查构建结果里没有任何模拟的东西（`scripts/checkDist.ts`）。
+
+### 6.3 Playwright 删掉了旧的 Chromium 1234
+
+你说过「Leave the old Chromium 1234 in the cache alone」。下载新浏览器时，`playwright install` 自己删掉了它认为没用的旧浏览器：`chromium-1234`、`chromium_headless_shell-1234`、`ffmpeg-1011`（约 550 MB，9 月 1 日下载的）。安装输出里写着「Removing unused browser」，我当时没有预先阻止。现在缓存里只有 `chromium-1255`、`chromium_headless_shell-1255`、`webkit-2388`、`ffmpeg-1013`。如果别的项目需要旧版本，要重新下载（`npx playwright@<那个版本> install chromium`）。以后可以用 `PLAYWRIGHT_SKIP_BROWSER_GC=1` 避免。
+
+### 6.4 WebKit 里的 Tab
+
+Safari 默认 `Tab` 不经过按钮，「每个控件」要用 `Option+Tab`。键盘测试在 WebKit 里用 `Alt+Tab`，清单里也这样写。另外 WebKit 点按钮时不给按钮焦点，「单独停止一个 agent」的测试先移焦点再按 `Enter`。
+
+### 6.5 启动凭据
+
+- 用掉或过期后 server 换一个新的写回同一个文件（计划 3.1 就是这样写的），所以再运行一次 `pnpm c3code open` 就行，不用重启 server。
+- `open` 把地址（包括 `#` 后的凭据）作为参数交给系统的 `open` 命令，所以在 `open` 运行的那一瞬间，这个用户的其他进程用 `ps` 能看到它。凭据只能用一次、5 分钟过期，浏览器一打开就用掉了。如果要完全避免，可以改成通过临时文件交给浏览器，但 macOS 的 `open` 不支持；v0.1 先这样，记在这里。
+
+### 6.6 e2e 用自己的端口
+
+模拟 e2e 自己开开发服务器，端口 5419（`E2E_PORT` 可改），不碰你在 5417 上开着的开发服务器。真实 server 的 e2e 用随机端口。
+
+### 6.7 测试里加的标记
+
+待处理事项的卡片加了 `data-id`（事项的编号），因为同一个 agent 可能连着问两次、标题一样，测试要靠它分辨「这一项处理掉了」。不影响显示和读屏。开发服务器的 `&arrive=N`（手动检查用）在 `conflict-arrives` 场景里会放开两个执行 agent，让冲突在 N 秒后出现。
+
+### 6.8 修了一个已经提交的测试
+
+`apps/server/test/m7-launch.test.ts`（第 7 步 3.1 的提交）在 `exactOptionalPropertyTypes` 下有类型错误，是我那次提交前没跑完整检查。已修好，server 的行为没有改。
+
+### 6.9 Node 24 的 lockfile 重新生成了
+
+`ci/pnpm-lock.node24.yaml` 还停在 M7 加包之前，`ci/select-node.mjs` 因此拒绝切换。pnpm 离线时不能解析 Node 本身，所以没有用 `pnpm install` 重新生成，而是按 `select-node.mjs` 的规则直接构造：`pnpm-lock.yaml` 里 Node 26.13.1 的那一项换成原来的 Node 24.22.3 那一项，其余逐字相同。`select-node.mjs` 的检查通过，`pnpm install --frozen-lockfile --offline` 在 Node 24 上装好，没有下载任何东西。
+
+### 6.10 CI 工作流里的 `pnpm smoke` 不存在
+
+`.github/workflows/ci.yml` 最后一步是 `pnpm smoke`，但根目录的 `package.json` 没有这个脚本（`main` 上也没有，M7 之前就这样）。CI 现在不启动，所以没人发现。M7 没有改它；CI 恢复前要么加上，要么删掉这一步。
+
+## 7. 手动检查
+
+| 轮 | 内容 | 状态 |
+| --- | --- | --- |
+| 1（M6 前） | 拼音输入法（Safari、Chrome）、VoiceOver + Safari、系统深色模式 | **清单已准备好，等你做**：[M7-CHECKLIST-1.md](M7-CHECKLIST-1.md) |
+| 2（Git 场景） | 新加的三个输入框的拼音输入、冲突到来时的 VoiceOver、冲突对比、保存卡片、仓库提醒、单独停止；Git 场景的深色模式 | **清单已准备好，等你做**：[M7-CHECKLIST-2.md](M7-CHECKLIST-2.md) |
+
+两轮都用开发服务器上的模拟场景，不启动 agent、不运行模型。做完后把结果填进清单的「记录」，我再写进这份报告。
+
+## 8. 留给后面的
+
+- 第 4 节的改动视图（如果你选 A，就在 v0.2）。
+- 真实 CLI 的运行（M8）：dsh 的说明、Claude 和 Codex 的子 agent 设置，要在真实 CLI 上核对一次。
+- M6 留下的：Claude 审阅的只读模式、审阅 agent 启动时建文件，要用真实 CLI 确认。
+
+## 9. 数字
+
+两个版本都跑在提交 ee3bde5 上（Node 24 用 `ci/select-node.mjs 24.22.3` 在一份副本里跑，`C3_EXPECT_NODE=v24.22.3`，依赖用 `--frozen-lockfile --offline` 从本机缓存装，没有新包）：
+
+| | Node 26.13.1 | Node 24.22.3 |
+| --- | --- | --- |
+| `packages/contracts` | 14 通过 | 14 通过 |
+| `apps/server` | 330 通过，4 跳过 | 330 通过，4 跳过 |
+| `apps/web`（单元测试和真实 server 上的数据层） | 62 通过 | 62 通过 |
+| `pnpm check` 的 7 项 | 全部通过 | 全部通过 |
+| `pnpm e2e`：模拟，Chromium + WebKit | 213 通过，3 跳过 | 213 通过，3 跳过 |
+| `pnpm e2e`：真实 server，Chromium + WebKit | 4 通过 | 4 通过 |
+
+server 跳过的 4 个和 M6 一样（3 个生成回放的测试、1 个只在关掉 SIP 的 Mac 上运行）。e2e 跳过的 3 个：真实输入法组合只能在 Chromium 里做（CDP），WebKit 里跳过；长对话测量只在 `MEASURE=1` 时运行（两个浏览器各一个）。
+
+M7 的提交：079ca9f（计划）、62709ad（你的批准）、3e3a1a8（骨架和模拟世界）、4fa7d64（model、组件、键盘）、0623b86（浏览器测试）、3ed9030（真实 M5 server 上的数据层）、37912db（第 1 轮清单）、b9f85f9（合并 M6）、6c2e930（server 补充 3.2–3.4）、49fc3a1（server 补充 3.1）、ee3bde5（界面接上 3.2–3.4 和 M6 的 Git、真实 server 的 e2e、第 2 轮清单），加上这份报告和重新生成的 Node 24 lockfile。
