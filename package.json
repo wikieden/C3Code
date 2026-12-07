@@ -12,7 +12,8 @@
     "test": "pnpm -r --workspace-concurrency=1 test",
     "build": "pnpm -r build",
     "check": "pnpm versions && pnpm typecheck && pnpm typecheck:plain && pnpm lint && pnpm fmt:check && pnpm test && pnpm build",
-    "e2e": "pnpm --filter @c3code/web e2e"
+    "e2e": "pnpm --filter @c3code/web e2e",
+    "c3code": "node apps/server/src/cli.ts"
   },
   "devDependencies": {
     "@effect/tsgo": "0.74.1",

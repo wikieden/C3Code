@@ -147,7 +147,7 @@ describe("M7 3.3: messages", () => {
       agentId: "lead",
       launchId: "launch-lead",
       turnId: "t1",
-      providerTurnId: null,
+      providerTurnId: "p1",
     })
     team = apply(team, user, { _tag: "SendToLead", text: "drop me" })
     const id = team.messages.at(-1)!.id
@@ -158,6 +158,7 @@ describe("M7 3.3: messages", () => {
       agentId: "lead",
       launchId: "launch-lead",
       turnId: "t1",
+      providerTurnId: "p1",
       outcome: "completed",
     })
     expect(intentsFor(before, team).filter((i) => i._tag === "SendTurn")).toEqual([])

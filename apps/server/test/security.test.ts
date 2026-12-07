@@ -16,8 +16,8 @@ import { join } from "node:path"
 import { afterEach } from "vitest"
 import { Rejected } from "@c3code/contracts"
 import { capabilitiesOf } from "../src/adapters.ts"
-import { Changes, McpConnections, Providers, Recheck, RouteTable, routes } from "../src/http.ts"
-import { EXCHANGE_PATH, Security, SESSION_COOKIE } from "../src/security/Security.ts"
+import { Changes, McpConnections, Providers, Recheck, RouteTable, routes, WebFiles } from "../src/http.ts"
+import { EXCHANGE_PATH, LAUNCH_PATH, LAUNCH_SCRIPT_PATH, Security, SESSION_COOKIE } from "../src/security/Security.ts"
 import { redactRaw, REDACTED } from "../src/store/raw.ts"
 import * as TeamStore from "../src/TeamStore.ts"
 import { plan, task, World } from "./harness.ts"
@@ -39,6 +39,7 @@ const setup = Effect.fnUntraced(function* (options: { readonly ttlMs?: number } 
   const launchCredential = randomBytes(32).toString("base64url")
   let now = 0
   const app = HttpRouter.serve(routes, { disableLogger: true }).pipe(
+    Layer.provide(Layer.succeed(WebFiles, { dir: null })),
     Layer.provide(Layer.succeed(Recheck, { agent: () => Effect.succeed({ check: "unknown" }) })),
     Layer.provide(Layer.succeed(Changes, { get: () => Effect.fail(new Rejected({ reason: "no repository" })) })),
     Layer.provide(
@@ -132,6 +133,10 @@ describe("C1, C6: every route", () => {
           "GET /user/teams/:teamId",
           "GET /rpc",
           `POST ${EXCHANGE_PATH}`,
+          `GET ${LAUNCH_PATH}`,
+          `GET ${LAUNCH_SCRIPT_PATH}`,
+          "GET /",
+          "GET /assets/:file",
         ]),
       )
     }).pipe(Effect.scoped),
@@ -141,9 +146,11 @@ describe("C1, C6: every route", () => {
     Effect.gen(function* () {
       const t = yield* setup()
       const all = [...requests(t.table), { method: "GET", path: "/no-such-route", route: "none" }]
+      // M7: the launch page and its script hold no data and need no session (plan 3.1).
+      const open = new Set([`GET ${LAUNCH_PATH}`, `GET ${LAUNCH_SCRIPT_PATH}`])
       for (const r of all) {
         const plain = yield* send(t.url, r.path, { method: r.method })
-        expect([r.route, r.method, plain.status]).toEqual([r.route, r.method, 401])
+        expect([r.route, r.method, plain.status]).toEqual([r.route, r.method, open.has(r.route) ? 200 : 401])
         for (const host of ["evil.example", `evil.example:${t.port}`, "127.0.0.1:1", `localhost:${t.port + 1}`]) {
           const sent = yield* send(t.url, r.path, { method: r.method, headers: { host } })
           expect([r.route, host, sent.status]).toEqual([r.route, host, 403])
@@ -287,7 +294,10 @@ describe("C1: files and secrets", () => {
     await world.begin()
     await world.untilTeam("the result", (t) => t.results.api !== undefined)
     await world.killServer()
-    const secrets = [...world.tokens(), world.userToken, world.launchCredential, apiKey]
+    // M7: the used launch credential was replaced in its file by a new, unused one.
+    const renewed = readFileSync(world.tokenPath, "utf8")
+    expect(renewed).not.toBe(world.launchCredential)
+    const secrets = [...world.tokens(), world.userToken, world.launchCredential, renewed, apiKey]
     const files = readdirSync(world.dir, { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile())
       .map((entry) => join(entry.parentPath, entry.name))
@@ -296,8 +306,8 @@ describe("C1: files and secrets", () => {
     for (const secret of secrets) {
       expect(world.output.includes(secret)).toBe(false)
       const found = files.filter((file) => readFileSync(file).includes(secret))
-      // Only the launch credential's own file holds it.
-      expect(found).toEqual(secret === world.launchCredential ? [world.tokenPath] : [])
+      // Only the current launch credential's own file holds it; the used one is nowhere.
+      expect(found).toEqual(secret === renewed ? [world.tokenPath] : [])
     }
   })
 })
