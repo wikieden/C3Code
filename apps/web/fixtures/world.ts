@@ -1,33 +1,43 @@
 /**
  * A simulated C3Code for the interface: development and tests only, never in the built app.
  *
- * It runs M5's own rules (`decide` and `evolve` from apps/server/src/domain.ts, imported
- * read-only), so every event and every team state it produces is one the real server could
- * produce, and a command the real server would refuse is refused here too. What the server's
- * outbox and the agents would do is played by small scripted jobs.
+ * It runs the server's own rules (`decide` and `evolve` from apps/server/src/domain/,
+ * imported read-only), with the Git layer on (M6), so every event and every team state it
+ * produces is one the real server could produce, and a command the real server would refuse
+ * is refused here too. What the server's outbox, its Git steps and the agents would do is
+ * played by small scripted jobs. Commits are made-up ids; no repository is touched.
  */
 import {
   type Actor,
   type AgentCommand,
   type ApprovalRequest,
+  type ChangesView,
   type Command,
   type Event,
+  type GitWarning,
   type Intent,
   type Plan,
   type Provider,
   type SystemCommand,
   type Team,
+  type Unapproved,
   SUPPORTED_MCP,
   toolsForRole,
 } from "@c3code/contracts"
-import { decide, emptyTeam, evolve } from "../../server/src/domain.ts"
+import { decide, emptyTeam, evolve } from "../../server/src/domain/index.ts"
+import { taskGit, wantedMerge } from "../../server/src/domain/git.ts"
 import type { CommandOutcome, Entry, Request } from "../src/data/backend.ts"
-import type { FileChange, GitAction, GitView } from "../src/data/gitShapes.ts"
 import { CAPABILITIES } from "./providers.ts"
 
-const context = { capabilities: (provider: Provider) => CAPABILITIES[provider] }
+const context = { capabilities: (provider: Provider) => CAPABILITIES[provider], git: true }
 
-/** How the simulated agents of one team behave. */
+/** One file a task changes, as lines of a unified diff. */
+export interface FileChange {
+  readonly path: string
+  readonly lines: ReadonlyArray<{ readonly kind: "add" | "del" | "ctx"; readonly text: string }>
+}
+
+/** How the simulated agents and the simulated repository of one team behave. */
 export interface Script {
   readonly plan: Plan
   /** Proposed after the user asks for changes. */
@@ -43,13 +53,27 @@ export interface Script {
   readonly review: { readonly verdict: "no-issues" | "issues"; readonly summary: string }
   readonly changes: Readonly<Record<string, ReadonlyArray<FileChange>>>
   readonly outside: Readonly<Record<string, ReadonlyArray<string>>>
-  /** The Git side (M6 shapes). */
+  /** Changes a `cooperative` agent made without a matching approval, found when its task is recorded. */
+  readonly unapproved: Readonly<Record<string, Unapproved>>
+  /** The repository, as M6's Git steps would find it. */
   readonly git: {
-    readonly repo: string
-    readonly branch: string
-    readonly uncommitted: number
-    readonly conflict: boolean
-    readonly reviewStale: boolean
+    readonly refused: string | null
+    readonly warnings: ReadonlyArray<GitWarning>
+    /** The task whose first delivery cannot be merged onto the tasks before it. */
+    readonly conflictTask: string | null
+    readonly conflict: ReadonlyArray<{
+      readonly path: string
+      readonly base: string
+      readonly ours: string
+      readonly theirs: string
+    }>
+    readonly proposal: string
+    /** Files the merged result adds; saving needs the user to confirm them. */
+    readonly newFiles: ReadonlyArray<string>
+    /** Branches that exist already, so saving to them fails. */
+    readonly branches: ReadonlyArray<string>
+    /** Files changed in the review worktree during the review (voids it). */
+    readonly reviewChanged: ReadonlyArray<string>
   }
   /** What a stop finds: nothing running, or processes it cannot account for. */
   readonly stopFinds: "nothing" | "unknown"
@@ -61,7 +85,6 @@ interface TeamRecord {
   script: Script
   launches: number
   turns: number
-  git: { conflictConfirmed: boolean; outsideAccepted: Set<string>; saved: string | null }
 }
 
 type Job = { readonly teamId: string; readonly agentId: string | null; readonly run: () => void }
@@ -72,6 +95,37 @@ const isoClock = (start: number, step: number) => {
   let tick = 0
   return () => new Date(start + step * tick++).toISOString()
 }
+
+let commits = 0
+/** A made-up commit id in git's form, different every time (a simple mixing of a counter). */
+const commit = () => {
+  let x = ++commits * 0x9e3779b1
+  let hex = ""
+  while (hex.length < 40) {
+    x = Math.imul(x ^ (x >>> 15), 0x2c1b3c6d) >>> 0
+    hex += x.toString(16).padStart(8, "0")
+  }
+  return hex.slice(0, 40)
+}
+
+const diffText = (changes: ReadonlyArray<FileChange>, added: ReadonlyArray<string>): string =>
+  changes
+    .map((c) => {
+      const fresh = added.includes(c.path)
+      const before = c.lines.filter((l) => l.kind !== "add").length
+      const after = c.lines.filter((l) => l.kind !== "del").length
+      const head = [
+        `diff --git a/${c.path} b/${c.path}`,
+        ...(fresh ? ["new file mode 100644", "--- /dev/null"] : [`--- a/${c.path}`]),
+        `+++ b/${c.path}`,
+        `@@ -${fresh ? 0 : 1},${before} +1,${after} @@`,
+      ]
+      const body = c.lines.map((l) => `${l.kind === "add" ? "+" : l.kind === "del" ? "-" : " "}${l.text}`)
+      return [...head, ...body].join("\n")
+    })
+    .join("\n")
+
+const text = (value: string) => ({ text: value, truncated: false, binary: false })
 
 export class MockWorld {
   private readonly teams = new Map<string, TeamRecord>()
@@ -111,34 +165,34 @@ export class MockWorld {
     return () => set.delete(listener)
   }
 
-  git(teamId: string): GitView | null {
+  /** What M6's `GetChanges` would read from the repository. */
+  changes(teamId: string): ChangesView | null {
     const record = this.teams.get(teamId)
-    if (record === undefined) return null
-    const { team, script, git } = record
-    const approved = team.approved?.plan.tasks ?? []
-    const done = approved.filter((t) => Object.hasOwn(team.results, t.taskId))
-    const changes = done.flatMap((t) => script.changes[t.taskId] ?? [])
-    const allDone = approved.length > 0 && done.length === approved.length
-    const conflicted = allDone && script.git.conflict && !git.conflictConfirmed
+    const git = record?.team.git ?? null
+    if (record === undefined || git === null) return null
+    const { script } = record
+    const merged = git.merge.entries.map((e) => e.taskId)
+    const changes = merged.flatMap((taskId) => (script.changes[taskId] ?? []).map((c) => ({ taskId, c })))
+    const conflict = git.merge.conflict
     return {
-      project: { repo: script.git.repo, branch: script.git.branch, uncommitted: script.git.uncommitted },
-      changes,
-      merged: allDone && !conflicted ? changes : null,
-      conflict: conflicted
-        ? {
-            path: "src/auth/login.ts",
-            sides: approved.map((t) => ({
-              taskId: t.taskId,
-              text:
-                t.taskId === approved[0]?.taskId
-                  ? "await limitLogin(input.account, request.ip)"
-                  : "await rateLimit.check(input.account)",
-            })),
-            proposal: "保留 limitLogin(account, ip)，测试改为调用它。",
-          }
-        : null,
-      reviewStale: script.git.reviewStale,
-      saved: git.saved === null ? null : { branch: git.saved },
+      base: git.base,
+      commit: git.merge.commit,
+      files: changes.map(({ taskId, c }) => ({
+        path: c.path,
+        status: git.merge.newFiles.includes(c.path) ? "A" : "M",
+        tasks: [taskId],
+      })),
+      diff: diffText(
+        changes.map(({ c }) => c),
+        git.merge.newFiles,
+      ),
+      truncated: false,
+      conflict:
+        conflict === null
+          ? null
+          : script.git.conflict
+              .filter((f) => conflict.files.includes(f.path))
+              .map((f) => ({ path: f.path, base: text(f.base), ours: text(f.ours), theirs: text(f.theirs) })),
     }
   }
 
@@ -157,28 +211,6 @@ export class MockWorld {
     return { ok: true, result: decision.result }
   }
 
-  gitCommand(teamId: string, action: GitAction): CommandOutcome {
-    const record = this.teams.get(teamId)
-    if (record === undefined) return { ok: false, reason: "no such team" }
-    const view = this.git(teamId)
-    switch (action._tag) {
-      case "ConfirmConflictProposal":
-        if (view?.conflict === null) return { ok: false, reason: "there is no conflict" }
-        record.git.conflictConfirmed = true
-        break
-      case "AcceptOutside":
-        record.git.outsideAccepted.add(action.taskId)
-        break
-      case "SaveBranch":
-        if (view?.merged === null) return { ok: false, reason: "there is no merged result yet" }
-        if (record.git.saved !== null) return { ok: false, reason: "already saved" }
-        if (action.branch === record.script.git.branch) return { ok: false, reason: "the branch already exists" }
-        record.git.saved = action.branch
-        break
-    }
-    return { ok: true, result: { ok: true } }
-  }
-
   private recheck(teamId: string, agentId: string): CommandOutcome {
     const record = this.teams.get(teamId)
     const agent = record?.team.agents[agentId]
@@ -191,14 +223,7 @@ export class MockWorld {
   // ---- building scenes ----------------------------------------------------------
 
   create(teamId: string, script: Script): void {
-    this.teams.set(teamId, {
-      events: [],
-      team: emptyTeam,
-      script,
-      launches: 0,
-      turns: 0,
-      git: { conflictConfirmed: false, outsideAccepted: new Set(), saved: null },
-    })
+    this.teams.set(teamId, { events: [], team: emptyTeam, script, launches: 0, turns: 0 })
   }
 
   /** A system command, as the server's outbox or supervisor would send it. Throws if refused. */
@@ -241,7 +266,7 @@ export class MockWorld {
     return true
   }
 
-  runUntilIdle(limit = 500): void {
+  runUntilIdle(limit = 5_000): void {
     for (let i = 0; this.step(); i++) if (i > limit) throw new Error("the simulated team does not settle")
   }
 
@@ -277,11 +302,12 @@ export class MockWorld {
   }
 
   private schedule(teamId: string, intent: Intent): void {
-    const agentId = "agentId" in intent ? intent.agentId : null
-    const later = (run: () => void, owner: string | null = agentId) => {
+    const later = (run: () => void, owner: string | null) => {
       this.jobs.push({ teamId, agentId: owner, run })
       this.onWork?.()
     }
+    const team = () => this.record(teamId).team
+    const { script } = this.record(teamId)
     switch (intent._tag) {
       case "StartLaunch":
         return later(() => this.launch(teamId, intent.agentId), null)
@@ -289,19 +315,159 @@ export class MockWorld {
         // The turn starts even while the agent is held; only its reaction waits.
         return later(() => this.turn(teamId, intent.agentId, intent.launchId), null)
       case "AnswerApproval": {
-        const approval = this.record(teamId).team.approvals.find((a) => a.id === intent.approvalId)
+        const approval = team().approvals.find((a) => a.id === intent.approvalId)
         if (approval === undefined) return
         return later(() => this.answered(teamId, approval.id), approval.agentId)
       }
       case "StopLaunch":
-        return later(() => this.stopped(teamId, intent.agentId, intent.launchId))
-      case "CheckScope": {
-        const { script } = this.record(teamId)
-        const changed = (script.changes[intent.taskId] ?? []).map((c) => c.path)
-        const outside = [...(script.outside[intent.taskId] ?? [])]
-        return later(() => this.system(teamId, { _tag: "RecordScope", taskId: intent.taskId, changed, outside }), null)
-      }
+        // Held under its own key, so a scene can keep the team "stopping".
+        return later(() => this.stopped(teamId, intent.agentId, intent.launchId), `stop:${intent.agentId}`)
+      case "FinishLaunch":
+        return later(() => {
+          const agent = team().agents[intent.agentId]
+          if (agent?.launchId !== intent.launchId || agent.process !== "running") return
+          this.system(teamId, {
+            _tag: "RecordEnd",
+            agentId: intent.agentId,
+            launchId: intent.launchId,
+            confirmed: true,
+            detail: NO_PROCESSES,
+          })
+        }, intent.agentId)
+      case "InspectRepo":
+        return later(() => {
+          if (team().pending?.version !== intent.version) return
+          this.system(teamId, {
+            _tag: "RecordInspection",
+            version: intent.version,
+            head: script.git.refused === null ? commit() : null,
+            refused: script.git.refused,
+            warnings: script.git.warnings,
+            configHash: "simulated",
+          })
+        }, null)
+      case "CheckScope":
+        return later(() => this.recordTask(teamId, intent.taskId), null)
+      case "MergeTasks":
+        return later(() => this.merge(teamId), null)
+      case "PrepareRework":
+        return later(() => {
+          const task = taskGit(team().git!, intent.taskId)
+          if (task.prepare !== "conflict") return
+          this.system(teamId, { _tag: "RecordReworkPrepared", taskId: intent.taskId, attempt: task.attempt })
+        }, null)
+      case "PrepareConflict":
+        return later(() => {
+          const conflict = team().git?.merge.conflict ?? null
+          if (conflict === null || conflict.path !== null) return
+          this.system(teamId, {
+            _tag: "RecordConflictWorktree",
+            at: conflict.at,
+            path: `/tmp/c3code/conflicts/${teamId}`,
+          })
+        }, null)
+      case "RecordResolution":
+        return later(() => {
+          this.system(teamId, { _tag: "RecordResolution", request: intent.request, commit: commit(), markers: [] })
+        }, null)
+      case "PrepareReview":
+        // Held under its own key, so a scene can keep a review "stale".
+        return later(() => {
+          if (team().git?.merge.commit !== intent.commit) return
+          this.system(teamId, {
+            _tag: "RecordReviewWorktree",
+            commit: intent.commit,
+            path: `/tmp/c3code/review/${teamId}`,
+          })
+        }, "git:review")
+      case "CheckReview":
+        return later(() => {
+          this.system(teamId, { _tag: "RecordReviewCheck", commit: intent.commit, changed: script.git.reviewChanged })
+        }, "git:review")
+      case "SaveBranch":
+        return later(() => {
+          const git = team().git
+          const save = git?.save ?? null
+          if (git === null || save === null || save.request !== intent.request || git.merge.commit === null) return
+          if (script.git.branches.includes(save.branch)) {
+            this.system(teamId, {
+              _tag: "RecordSaveFailed",
+              request: save.request,
+              reason: `a branch named ${save.branch} already exists`,
+              uncertain: false,
+            })
+          } else {
+            this.system(teamId, {
+              _tag: "RecordSave",
+              request: save.request,
+              branch: save.branch,
+              commit: git.merge.commit,
+              moved: false,
+            })
+          }
+        }, null)
     }
+  }
+
+  /** M6's record of a delivered task: its worktree as a commit, and what it changed. */
+  private recordTask(teamId: string, taskId: string): void {
+    const { team, script } = this.record(teamId)
+    const git = team.git
+    if (git === null || !Object.hasOwn(team.results, taskId)) return
+    const task = taskGit(git, taskId)
+    if (task.record !== null) return
+    const worker = Object.values(team.agents).find((a) => a.role === "worker" && a.taskId === taskId)
+    const cooperative = worker?.capabilities.gateStrength === "cooperative"
+    this.system(teamId, {
+      _tag: "RecordTask",
+      taskId,
+      attempt: task.attempt,
+      commit: commit(),
+      changed: (script.changes[taskId] ?? []).map((c) => c.path),
+      outside: task.attempt === 0 ? [...(script.outside[taskId] ?? [])] : [],
+      unapproved: cooperative ? (script.unapproved[taskId] ?? { files: [], tools: [], commands: [] }) : null,
+      ignoredHash: "simulated",
+      ignoredComplete: true,
+      markers: [],
+    })
+  }
+
+  /**
+   * M6's merge: the ready tasks in order onto the start commit. The script's conflict task
+   * cannot be merged as first delivered; a rework or the user's resolution can.
+   */
+  private merge(teamId: string): void {
+    const { team, script } = this.record(teamId)
+    const git = team.git
+    if (git === null || git.blocked !== null || git.merge.conflict !== null) return
+    const wanted = wantedMerge(team, git)
+    if (wanted.length === 0) return
+    const entries: Array<{ taskId: string; commit: string; result: string }> = []
+    for (const { taskId, commit: from } of wanted) {
+      const task = taskGit(git, taskId)
+      const clashes = taskId === script.git.conflictTask && task.attempt === 0 && task.resolution === null
+      if (clashes && entries.length > 0) {
+        this.system(teamId, {
+          _tag: "RecordConflict",
+          entries,
+          at: entries.at(-1)!.result,
+          taskId,
+          files: script.git.conflict.map((f) => f.path),
+        })
+        return
+      }
+      const same = git.merge.entries[entries.length]
+      const result = same?.taskId === taskId && same.commit === from ? same.result : commit()
+      entries.push({ taskId, commit: from, result })
+    }
+    const paths = new Set(entries.flatMap((e) => (script.changes[e.taskId] ?? []).map((c) => c.path)))
+    this.system(teamId, {
+      _tag: "RecordMerge",
+      entries,
+      commit: entries.at(-1)!.result,
+      newFiles: script.git.newFiles.filter((f) => paths.has(f)),
+      newFilesComplete: true,
+    })
   }
 
   private launch(teamId: string, agentId: string): void {
@@ -323,7 +489,7 @@ export class MockWorld {
         agentId,
         path: `/tmp/c3code/worktrees/${agentId}`,
         branch: `c3code/${agentId}`,
-        base: "4f2a9c1",
+        base: record.team.git?.base ?? "",
       })
     }
     this.system(teamId, {
@@ -391,8 +557,11 @@ export class MockWorld {
             act({ _tag: "StartReview" })
           }
         }
+        if (message.kind === "conflict" && team.git?.merge.conflict?.by === null) {
+          act({ _tag: "ProposeResolution", text: script.git.proposal })
+        }
       } else if (agent.role === "reviewer") {
-        if (message.kind === "review-request" || message.kind === "continue") {
+        if ((message.kind === "review-request" || message.kind === "continue") && team.review === null) {
           act({ _tag: "SubmitReview", ...script.review })
         }
       } else {
@@ -403,7 +572,8 @@ export class MockWorld {
           }
         }
         if (message.kind === "task") {
-          if (taskId === script.approvalTask && agent.launchId !== null) {
+          const rework = body.rework !== undefined
+          if (!rework && taskId === script.approvalTask && agent.launchId !== null) {
             // Waits in this turn until the user answers.
             this.system(teamId, {
               _tag: "RequestApproval",
@@ -414,7 +584,7 @@ export class MockWorld {
             })
             return
           }
-          if (taskId === script.questionTask) act({ _tag: "AskLead", text: script.question })
+          if (!rework && taskId === script.questionTask) act({ _tag: "AskLead", text: script.question })
           else submit()
         }
         if (message.kind === "answer" || message.kind === "continue") submit()
@@ -463,11 +633,7 @@ export class MockWorld {
 
 // ---- the default script: the prototype's login rate limit -------------------------------
 
-const diff = (taskId: string, path: string, lines: ReadonlyArray<[FileChange["lines"][number]["kind"], string]>) => ({
-  taskId,
-  path,
-  lines: lines.map(([kind, text]) => ({ kind, text })),
-})
+const lines = (list: ReadonlyArray<["add" | "del" | "ctx", string]>) => list.map(([kind, t]) => ({ kind, text: t }))
 
 export const GOAL = "给登录接口加上速率限制：同一个账号或 IP 每分钟最多 5 次，超过时返回 429。"
 
@@ -516,21 +682,48 @@ export const DEFAULT_SCRIPT: Script = {
   review: { verdict: "no-issues", summary: "检查了合并后的版本，没有发现新的问题。" },
   changes: {
     backend: [
-      diff("backend", "src/auth/login.ts", [
-        ["ctx", "export async function login(input, request) {"],
-        ["add", "  await limitLogin(input.account, request.ip)"],
-        ["ctx", "  const user = await findUser(input.account)"],
-      ]),
-      diff("backend", "src/auth/rate-limit.ts", [["add", "export async function limitLogin(account, ip) { … }"]]),
+      {
+        path: "src/auth/login.ts",
+        lines: lines([
+          ["ctx", "export async function login(input, request) {"],
+          ["add", "  await limitLogin(input.account, request.ip)"],
+          ["ctx", "  const user = await findUser(input.account)"],
+        ]),
+      },
+      {
+        path: "src/auth/rate-limit.ts",
+        lines: lines([["add", "export async function limitLogin(account, ip) { … }"]]),
+      },
     ],
     tests: [
-      diff("tests", "test/auth/rate-limit.test.ts", [
-        ["add", "it('returns 429 after 5 attempts', async () => { … })"],
-        ["add", "it('resets after one minute', async () => { … })"],
-      ]),
+      {
+        path: "test/auth/rate-limit.test.ts",
+        lines: lines([
+          ["add", "it('returns 429 after 5 attempts', async () => { … })"],
+          ["add", "it('resets after one minute', async () => { … })"],
+        ]),
+      },
     ],
   },
   outside: {},
-  git: { repo: "~/code/shop-api", branch: "main", uncommitted: 0, conflict: false, reviewStale: false },
+  unapproved: {},
+  git: {
+    refused: null,
+    warnings: [],
+    conflictTask: null,
+    conflict: [
+      {
+        path: "src/auth/login.ts",
+        base: "export async function login(input, request) {\n  const user = await findUser(input.account)\n",
+        ours: "export async function login(input, request) {\n  await limitLogin(input.account, request.ip)\n  const user = await findUser(input.account)\n",
+        theirs:
+          "export async function login(input, request) {\n  await rateLimit.check(input.account)\n  const user = await findUser(input.account)\n",
+      },
+    ],
+    proposal: "保留 limitLogin(account, ip)，测试改为调用它。",
+    newFiles: ["src/auth/rate-limit.ts", "test/auth/rate-limit.test.ts"],
+    branches: ["main"],
+    reviewChanged: [],
+  },
   stopFinds: "nothing",
 }

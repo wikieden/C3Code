@@ -3,13 +3,13 @@
  * nothing stops, sends or runs without the user's own step.
  */
 import { expect, test } from "@playwright/test"
-import { SCENE_NAMES } from "../fixtures/scenes.ts"
+import { CHECKED_SCENES } from "../fixtures/scenes.ts"
 import { FORBIDDEN, announced, errorsOf, open, ownWords, world } from "./helpers.ts"
 
 const NO_PROCESS_NOTE = "没有找到仍在运行的进程。少数离开 agent 的系统程序可能找不到。"
 
 test("C3Code's own words never claim a check it did not make, in any scene", async ({ page }) => {
-  for (const scene of SCENE_NAMES) {
+  for (const scene of CHECKED_SCENES) {
     await open(page, scene)
     const words = await ownWords(page)
     for (const phrase of FORBIDDEN) expect(words, `${scene}: ${phrase}`).not.toContain(phrase)

@@ -9,12 +9,12 @@
  *   - before each retry the session is checked outside the RPC connection (which keeps
  *     retrying a refused upgrade on its own); a session the server no longer knows (401) is
  *     not retried: the user must open again;
- *   - a retry that gets no answer within RESUME_TIMEOUT_MS counts as another drop.
+ *   - a retry that gets no answer within RESUME_TIMEOUT_MS counts as another drop;
+ *   - the merged changes (M6 `GetChanges`) are read again only when the merged result or
+ *     the conflict changed, since they are read from the repository each time.
  */
-import type { Team } from "@c3code/contracts"
+import type { ChangesView, ProviderInfo, Team } from "@c3code/contracts"
 import type { Backend, CommandOutcome, Entry, Request } from "./backend.ts"
-import type { GitAction, GitView } from "./gitShapes.ts"
-import type { ProviderEntry } from "./notices.ts"
 
 export type Connection = "loading" | "live" | "reconnecting" | "session-expired" | "error"
 
@@ -23,12 +23,13 @@ export interface TeamState {
   readonly seq: number
   readonly team: Team
   readonly entries: ReadonlyArray<Entry>
-  readonly git: GitView | null
+  /** The merged result's changes and the conflict's versions; null until there are some. */
+  readonly changes: ChangesView | null
 }
 
 export interface State {
   readonly connection: Connection
-  readonly providers: ReadonlyArray<ProviderEntry>
+  readonly providers: ReadonlyArray<ProviderInfo>
   readonly teams: ReadonlyMap<string, TeamState>
 }
 
@@ -50,6 +51,8 @@ export class Store {
   private readonly unwatch = new Map<string, () => void>()
   private readonly refreshing = new Map<string, Promise<void>>()
   private readonly again = new Set<string>()
+  /** Which merged result and conflict each team's changes were read for. */
+  private readonly changesFor = new Map<string, string>()
   private retry: ReturnType<typeof setTimeout> | null = null
   private closed = false
 
@@ -77,7 +80,7 @@ export class Store {
     const before = this.state.teams.get(id)
     if (before === undefined && patch.team === undefined) return
     const teams = new Map(this.state.teams)
-    teams.set(id, { id, seq: 0, entries: [], git: null, ...before, ...patch } as TeamState)
+    teams.set(id, { id, seq: 0, entries: [], changes: null, ...before, ...patch } as TeamState)
     this.set({ teams })
   }
 
@@ -126,7 +129,7 @@ export class Store {
     this.unwatch.set(id, stop)
   }
 
-  /** Fetches a team's snapshot (and Git side). Calls that arrive meanwhile run once after. */
+  /** Fetches a team's snapshot (and its changes when they moved). Calls that arrive meanwhile run once after. */
   refresh(id: string): Promise<void> {
     const running = this.refreshing.get(id)
     if (running !== undefined) {
@@ -135,8 +138,14 @@ export class Store {
     }
     const run = (async () => {
       try {
-        const [snapshot, git] = await Promise.all([this.backend.getTeam(id), this.backend.git(id)])
-        this.setTeam(id, { seq: snapshot.seq, team: snapshot.team, git })
+        const snapshot = await this.backend.getTeam(id)
+        this.setTeam(id, { seq: snapshot.seq, team: snapshot.team })
+        const key = changesKey(snapshot.team)
+        if (key !== null && this.changesFor.get(id) !== key) {
+          const changes = await this.backend.getChanges(id)
+          this.changesFor.set(id, key)
+          this.setTeam(id, { changes })
+        }
       } finally {
         this.refreshing.delete(id)
         if (this.again.delete(id)) void this.refresh(id)
@@ -195,12 +204,13 @@ export class Store {
     else if (this.state.teams.has(request.teamId)) void this.refresh(request.teamId)
     return outcome
   }
+}
 
-  async gitCommand(teamId: string, action: GitAction): Promise<CommandOutcome> {
-    const outcome = await this.backend.gitCommand(teamId, action)
-    await this.refresh(teamId)
-    return outcome
-  }
+/** What the changes depend on: the merged commit and the conflict. Null when there is nothing to read. */
+const changesKey = (team: Team): string | null => {
+  const merge = team.git?.merge
+  if (merge === undefined || (merge.commit === null && merge.conflict === null)) return null
+  return `${merge.commit}:${merge.conflict?.taskId ?? ""}:${merge.conflict?.at ?? ""}`
 }
 
 /** A new team id, in the contracts' `Id` pattern. */

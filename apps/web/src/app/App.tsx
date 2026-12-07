@@ -3,7 +3,7 @@
  * team strip and the message box above it, and one optional panel on the right
  * (ui-design section 2).
  */
-import type { UserCommand } from "@c3code/contracts"
+import type { ProviderInfo, UserCommand } from "@c3code/contracts"
 import {
   createContext,
   useCallback,
@@ -15,8 +15,6 @@ import {
   useSyncExternalStore,
 } from "react"
 import { newRequestId, type CommandOutcome } from "../data/backend.ts"
-import type { GitAction } from "../data/gitShapes.ts"
-import type { ProviderEntry } from "../data/notices.ts"
 import type { State, Store, TeamState } from "../data/store.ts"
 import { useAnnounce } from "../a11y/live.tsx"
 import { Composer } from "../components/Composer.tsx"
@@ -32,13 +30,12 @@ import { T } from "../text/zh.ts"
 export interface AppApi {
   readonly state: State
   readonly team: TeamState | null
-  readonly providers: ReadonlyArray<ProviderEntry>
+  readonly providers: ReadonlyArray<ProviderInfo>
   /** Sends one user command for the open team. Announces a refusal. */
   readonly act: (
     command: UserCommand | { readonly _tag: "RecheckAgent"; readonly agentId: string },
   ) => Promise<CommandOutcome>
   readonly create: (teamId: string, command: UserCommand) => Promise<CommandOutcome>
-  readonly git: (action: GitAction) => Promise<CommandOutcome>
   readonly openPanel: (view: PanelView, opener?: HTMLElement | null) => void
   readonly closePanel: () => void
   readonly openTeam: (teamId: string | null) => void
@@ -109,12 +106,6 @@ export function App({ store, scenes }: { readonly store: Store; readonly scenes:
         else announce(T.live.failed(outcome.reason))
         return outcome
       },
-      git: async (action) => {
-        if (teamId === null) return { ok: false, reason: "no team" }
-        const outcome = await store.gitCommand(teamId, action)
-        if (!outcome.ok) announce(T.live.failed(outcome.reason))
-        return outcome
-      },
       openPanel: (view, from) => {
         opener.current = from ?? (document.activeElement as HTMLElement | null)
         setPanel(view)
@@ -145,7 +136,7 @@ export function App({ store, scenes }: { readonly store: Store; readonly scenes:
     return () => removeEventListener("keydown", onKey)
   }, [panel, menuOpen, closePanel])
 
-  const pending = team === null ? [] : pendingItems(team.team, team.entries, team.git, dismissed)
+  const pending = team === null ? [] : pendingItems(team.team, team.entries, dismissed)
   const lead = team === null ? undefined : leadOf(team.team)
 
   return (

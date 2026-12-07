@@ -16,9 +16,11 @@ export function Sidebar({
   const rows = [...state.teams.values()]
     .filter((t) => t.team.exists)
     .map((t) => {
-      const waiting = pendingItems(t.team, t.entries, t.git).length
+      const waiting = pendingItems(t.team, t.entries).length
       const active = t.team.status === "active" || t.team.status === "stopping"
-      const finished = t.team.review !== null && Object.values(t.team.agents).every((a) => a.turn === null)
+      const finished =
+        t.team.git?.save?.status === "saved" ||
+        (t.team.git === null && t.team.review !== null && Object.values(t.team.agents).every((a) => a.turn === null))
       return { t, waiting, group: waiting > 0 ? "needs" : active && !finished ? "active" : "recent" }
     })
   const group = (name: string, label: string) => {
@@ -55,9 +57,9 @@ export function Sidebar({
       {group("active", T.groups.active)}
       {group("recent", T.groups.recent)}
       <div className="project">
-        {team?.git != null && (
+        {team?.team.git?.base != null && (
           <p>
-            {T.project}：<code>{team.git.project.repo}</code> · <code>{team.git.project.branch}</code>
+            {T.project}：{T.projectBase} <code>{team.team.git.base.slice(0, 7)}</code>
           </p>
         )}
         <h2 className="group flush">{T.agents}</h2>
@@ -66,7 +68,7 @@ export function Sidebar({
             <li key={p.provider}>
               <span>{PROVIDER_NAME[p.provider]}</span>{" "}
               <span className={p.available ? "ok" : "warnText"}>{p.available ? T.available : T.unavailable}</span>
-              {!p.available && p.unavailableReason !== undefined && (
+              {!p.available && p.unavailableReason !== null && (
                 <span className="small block">{T.unavailableReason[p.unavailableReason]}</span>
               )}
             </li>

@@ -27,7 +27,7 @@ export function Strip({ pendingCount }: { readonly pendingCount: number }) {
   const wide = useRoomy()
   const [choice, setChoice] = useState<boolean | null>(null)
   const [confirming, setConfirming] = useState(false)
-  const rows = team === null ? [] : stripRows(team.team, team.entries, team.git)
+  const rows = team === null ? [] : stripRows(team.team, team.entries)
   const statuses = rows.map((r) => `${r.agent.id}:${r.status}`).join(",")
   const [last, setLast] = useState(statuses)
 

@@ -7,7 +7,8 @@
     "build": "vite build && node scripts/checkDist.ts",
     "preview": "vite preview",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test && pnpm run e2e:server",
+    "e2e:server": "vite build && node scripts/checkDist.ts && playwright test -c playwright.server.config.ts"
   },
   "dependencies": {
     "@c3code/contracts": "workspace:*",

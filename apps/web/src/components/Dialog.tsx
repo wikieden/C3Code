@@ -1,18 +1,30 @@
 /**
- * Confirmation before stopping the whole team. A native modal dialog: it keeps focus
- * inside, Esc cancels it (and stops nothing), and focus returns to where it was opened from.
+ * Confirmation before stopping the whole team, or one agent (M7 3.3). A native modal dialog:
+ * it keeps focus inside, Esc cancels it (and stops nothing), and focus returns to where it
+ * was opened from.
  */
 import { useEffect, useId, useRef } from "react"
 import { T } from "../text/zh.ts"
 
-export function ConfirmStop({
-  open,
-  onCancel,
-  onConfirm,
-}: {
+interface ConfirmProps {
   readonly open: boolean
   readonly onCancel: () => void
   readonly onConfirm: () => void
+}
+
+export const ConfirmStop = (props: ConfirmProps) => <Confirm {...props} text={T.confirmStop} />
+
+export const ConfirmStopAgent = ({ who, ...props }: ConfirmProps & { readonly who: string }) => (
+  <Confirm {...props} text={{ ...T.confirmStopAgent, title: T.confirmStopAgent.title(who) }} />
+)
+
+function Confirm({
+  open,
+  onCancel,
+  onConfirm,
+  text,
+}: ConfirmProps & {
+  readonly text: { readonly title: string; readonly body: string; readonly confirm: string; readonly cancel: string }
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const back = useRef<HTMLElement | null>(null)
@@ -39,14 +51,14 @@ export function ConfirmStop({
         onCancel()
       }}
     >
-      <h2 id={`${id}-t`}>{T.confirmStop.title}</h2>
-      <p id={`${id}-b`}>{T.confirmStop.body}</p>
+      <h2 id={`${id}-t`}>{text.title}</h2>
+      <p id={`${id}-b`}>{text.body}</p>
       <div className="acts">
         <button className="btn" autoFocus onClick={onCancel}>
-          {T.confirmStop.cancel}
+          {text.cancel}
         </button>
         <button className="btn danger" onClick={onConfirm}>
-          {T.confirmStop.confirm}
+          {text.confirm}
         </button>
       </div>
     </dialog>

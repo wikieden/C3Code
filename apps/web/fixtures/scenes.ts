@@ -1,9 +1,10 @@
 /**
  * The scenes the interface is built and tested against: the prototype's 10, and the states
- * the prototype did not show (ui-design section 8). Each is reached by playing commands
- * through M5's own rules (world.ts), so no scene is a state the server could not be in.
+ * the prototype did not show (ui-design section 8), and M6's Git states. Each is reached by
+ * playing commands through the server's own rules (world.ts), so no scene is a state the
+ * server could not be in.
  */
-import { DEFAULT_SCRIPT, GOAL, MockWorld, NO_PROCESSES, type Script } from "./world.ts"
+import { DEFAULT_SCRIPT, type FileChange, GOAL, MockWorld, NO_PROCESSES, type Script } from "./world.ts"
 
 export const TEAM = "login-limit"
 /** Two older teams, so the task list has something in each group. */
@@ -11,7 +12,7 @@ const OTHERS = { done: "docs-typos", active: "cache-headers" }
 
 export interface Scene {
   readonly label: string
-  /** True when the scene needs the Git layer (M6) to be real. */
+  /** True for the Git layer's states (M6): the checks of plan step 10 run on these again. */
   readonly git?: boolean
   readonly build: (world: MockWorld) => void
 }
@@ -29,13 +30,27 @@ const create = (world: MockWorld, script: Script = DEFAULT_SCRIPT, team = TEAM) 
 }
 
 const approve = (world: MockWorld, team = TEAM) => {
-  const pending = world.snapshot(team).team.pending
+  const { pending, git } = world.snapshot(team).team
   if (pending === null) throw new Error("no plan to approve")
-  world.user({
+  const acknowledged = [...new Set((git?.inspection?.warnings ?? []).map((w) => w.kind))]
+  const outcome = world.user({
     teamId: team,
     requestId: `${team}-approve-${pending.version}`,
-    command: { _tag: "DecidePlan", version: pending.version, approve: true, note: null },
+    command: { _tag: "DecidePlan", version: pending.version, approve: true, note: null, acknowledged },
   })
+  if (!outcome.ok) throw new Error(outcome.reason)
+}
+
+const user = (world: MockWorld, command: Parameters<MockWorld["user"]>[0]["command"]) => {
+  const outcome = world.user({ teamId: TEAM, requestId: `u-${command._tag}-${Math.random()}`, command })
+  if (!outcome.ok) throw new Error(`${command._tag}: ${outcome.reason}`)
+  world.runUntilIdle()
+}
+
+/** Every task delivered, merged and reviewed: ready to save. */
+const ready = (world: MockWorld, script: Script = DEFAULT_SCRIPT) => {
+  needs(world, script)
+  decideAll(world)
 }
 
 const holdWorkers = (world: MockWorld) => {
@@ -69,6 +84,11 @@ const decideAll = (world: MockWorld) => {
   world.runUntilIdle()
 }
 
+/** The stop of each agent waits, so the team stays "stopping". */
+const holdStops = (world: MockWorld, ids: ReadonlyArray<string>) => {
+  for (const id of ids) world.hold(TEAM, `stop:${id}`)
+}
+
 const stop = (world: MockWorld) => {
   world.user({ teamId: TEAM, requestId: "stop", command: { _tag: "StopTeam" } })
   world.runUntilIdle()
@@ -94,6 +114,13 @@ const background = (world: MockWorld) => {
     })
   }
   world.runUntilIdle()
+  const merged = world.snapshot(OTHERS.done).team.git?.merge.newFiles ?? []
+  world.user({
+    teamId: OTHERS.done,
+    requestId: "bg-save",
+    command: { _tag: "SaveResult", branch: "c3code/docs-typos", newFiles: merged },
+  })
+  world.runUntilIdle()
   create(world, DEFAULT_SCRIPT, OTHERS.active)
 }
 
@@ -105,14 +132,48 @@ const dshScript: Script = {
   },
 }
 
+const conflictScript: Script = { ...DEFAULT_SCRIPT, git: { ...DEFAULT_SCRIPT.git, conflictTask: "tests" } }
+
+/** Long enough to measure (M7 plan criterion 12): 5,000 changed lines. */
+const longChanges: ReadonlyArray<FileChange> = Array.from({ length: 50 }, (_, f) => ({
+  path: `src/auth/generated-${String(f).padStart(2, "0")}.ts`,
+  lines: Array.from({ length: 100 }, (_line, i) => ({
+    kind: i % 3 === 0 ? ("ctx" as const) : ("add" as const),
+    text: `export const limit${f}_${i} = { account: ${i}, ip: ${f}, window: 60 } // ${"x".repeat(i % 40)}`,
+  })),
+}))
+
 export const SCENES = {
   empty: { label: "新任务", build: () => {} },
   plan: { label: "确认计划", build: (w) => create(w) },
   "plan-dsh": { label: "确认计划（有 dsh）", build: (w) => create(w, dshScript) },
   "plan-dirty": {
-    label: "确认计划（有未提交的改动）",
+    label: "确认计划（仓库有提醒）",
     git: true,
-    build: (w) => create(w, { ...DEFAULT_SCRIPT, git: { ...DEFAULT_SCRIPT.git, uncommitted: 3 } }),
+    build: (w) =>
+      create(w, {
+        ...DEFAULT_SCRIPT,
+        git: {
+          ...DEFAULT_SCRIPT.git,
+          warnings: [
+            {
+              kind: "uncommitted-changes",
+              detail:
+                "3 files have changes that are not committed; the agents start from the last commit and do not see them",
+            },
+            { kind: "shallow-clone", detail: "this is a shallow clone: history before it is missing" },
+          ],
+        },
+      }),
+  },
+  "plan-refused": {
+    label: "仓库不能用",
+    git: true,
+    build: (w) =>
+      create(w, {
+        ...DEFAULT_SCRIPT,
+        git: { ...DEFAULT_SCRIPT.git, refused: "this repository has no commit to start from" },
+      }),
   },
   working: {
     label: "工作中",
@@ -144,52 +205,116 @@ export const SCENES = {
       decideAll(w)
     },
   },
-  ready: {
-    label: "等你确认",
+  ready: { label: "等你确认", git: true, build: (w) => ready(w) },
+  conflict: { label: "有冲突", git: true, build: (w) => ready(w, conflictScript) },
+  "conflict-user": {
+    label: "自己解决冲突",
     git: true,
     build: (w) => {
-      needs(w)
-      decideAll(w)
-    },
-  },
-  conflict: {
-    label: "有冲突",
-    git: true,
-    build: (w) => {
-      needs(w, { ...DEFAULT_SCRIPT, git: { ...DEFAULT_SCRIPT.git, conflict: true } })
-      decideAll(w)
+      ready(w, conflictScript)
+      user(w, { _tag: "ResolveConflict", by: "user" })
     },
   },
   "review-stale": {
     label: "审阅已过期",
     git: true,
     build: (w) => {
-      needs(w, { ...DEFAULT_SCRIPT, git: { ...DEFAULT_SCRIPT.git, reviewStale: true } })
-      decideAll(w)
+      ready(w)
+      w.hold(TEAM, "git:review")
+      user(w, { _tag: "ReworkTask", taskId: "tests", note: "把 Retry-After 的测试也加上。" })
     },
   },
   outside: {
     label: "超出范围",
     git: true,
+    build: (w) => ready(w, { ...DEFAULT_SCRIPT, outside: { tests: ["package.json"] } }),
+  },
+  unconfirmed: {
+    label: "没有审批的改动（dsh）",
+    git: true,
+    build: (w) =>
+      ready(w, {
+        ...dshScript,
+        unapproved: {
+          backend: {
+            files: ["src/auth/session.ts"],
+            tools: [{ tool: "write_file", detail: "src/auth/session.ts" }],
+            commands: ["pnpm test -- test/auth/login.test.ts"],
+          },
+        },
+      }),
+  },
+  blocked: {
+    label: "保存前的检查没有通过",
+    git: true,
     build: (w) => {
-      needs(w, { ...DEFAULT_SCRIPT, outside: { tests: ["package.json"] } })
-      decideAll(w)
+      ready(w)
+      w.system(TEAM, {
+        _tag: "RecordGitBlocked",
+        operation: "save",
+        reason: "w-backend's worktree changed after it was recorded: src/auth/login.ts",
+        tasks: ["backend"],
+      })
     },
   },
   saved: {
     label: "已保存",
     git: true,
     build: (w) => {
-      needs(w)
-      decideAll(w)
-      w.gitCommand(TEAM, { _tag: "SaveBranch", branch: "c3code/login-limit" })
+      ready(w)
+      const { git } = w.snapshot(TEAM).team
+      user(w, { _tag: "SaveResult", branch: "c3code/login-limit", newFiles: git?.merge.newFiles ?? [] })
+    },
+  },
+  "save-failed": {
+    label: "没有保存成功",
+    git: true,
+    build: (w) => {
+      ready(w)
+      const { git } = w.snapshot(TEAM).team
+      user(w, { _tag: "SaveResult", branch: "main", newFiles: git?.merge.newFiles ?? [] })
+    },
+  },
+  "conflict-arrives": {
+    label: "冲突快要出现",
+    git: true,
+    build: (w) => {
+      create(w, { ...conflictScript, approvalTask: null, questionTask: null })
+      holdWorkers(w)
+      approve(w)
+      w.runUntilIdle()
+    },
+  },
+  "agent-stopped": {
+    label: "单独停止了一个 agent",
+    build: (w) => {
+      create(w)
+      holdWorkers(w)
+      approve(w)
+      w.runUntilIdle()
+      user(w, { _tag: "StopAgent", agentId: "w-backend" })
+    },
+  },
+  long: {
+    label: "长对话（测量用）",
+    git: true,
+    build: (w) => {
+      ready(w, { ...DEFAULT_SCRIPT, changes: { ...DEFAULT_SCRIPT.changes, backend: longChanges } })
+      for (let i = 0; i < 2_000; i++) {
+        w.user({
+          teamId: TEAM,
+          requestId: `long-${i}`,
+          command: { _tag: "SendToLead", text: `第 ${i + 1} 条消息：请把限制的窗口和次数写进配置文件。` },
+        })
+        w.runUntilIdle()
+      }
     },
   },
   stopping: {
     label: "正在停止",
     build: (w) => {
       needs(w)
-      for (const id of ["lead", "w-backend", "w-tests"]) w.hold(TEAM, id)
+      holdStops(w, ["lead", "w-backend", "w-tests"])
       stop(w)
     },
   },
@@ -265,6 +390,9 @@ export const SCENES = {
 
 export type SceneName = keyof typeof SCENES
 export const SCENE_NAMES = Object.keys(SCENES) as ReadonlyArray<SceneName>
+/** The scenes every check runs on. "long" is only measured (M7 plan criterion 12). */
+export const CHECKED_SCENES = SCENE_NAMES.filter((name) => name !== "long")
+export const GIT_SCENES = CHECKED_SCENES.filter((name) => (SCENES[name] as Scene).git === true)
 
 /** A world in the given scene, with the background teams for the task list. */
 export const buildScene = (name: SceneName, world = new MockWorld()): MockWorld => {

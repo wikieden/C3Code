@@ -7,13 +7,15 @@
  *     offered only to an agent that can take a message mid-turn; in v0.1 none can.
  *   - With an empty box while the team works, the send button stops the team, after a
  *     confirmation. Nothing here stops anything without one.
+ *   - Editing a queued message swaps it with what is in the box; sending replaces the queued
+ *     text (M7 3.3), and the box gets back what it had. Cancelling swaps back.
  */
 import { useId, useRef, useState, type Ref } from "react"
 import { EnterGuard } from "../a11y/enter.ts"
 import { useAnnounce } from "../a11y/live.tsx"
 import { useApp } from "../app/App.tsx"
 import { newTeamId } from "../data/store.ts"
-import { canSendNow, choices, leadNotices, leadOf, queuedForLead } from "../model/team.ts"
+import { agentName, canSendNow, choices, editable, leadNotices, leadOf, queuedForLead, sentTo } from "../model/team.ts"
 import { PROVIDER_NAME, T } from "../text/zh.ts"
 import { ConfirmStop } from "./Dialog.tsx"
 import { Notices } from "./Notices.tsx"
@@ -32,6 +34,7 @@ export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
   const [hint, setHint] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [editing, setEditing] = useState<{ readonly messageId: string; readonly draft: string } | null>(null)
   const leadChoices = choices(providers, "lead").filter((c) => c.allowed)
   const [leadPick, setLeadPick] = useState<string | null>(null)
   const guard = useRef(new EnterGuard())
@@ -66,6 +69,17 @@ export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
       return
     }
     if (!active) return
+    if (editing !== null) {
+      setBusy(true)
+      const outcome = await act({ _tag: "EditQueuedMessage", messageId: editing.messageId, text: value })
+      setBusy(false)
+      if (outcome.ok) {
+        setText(editing.draft)
+        setEditing(null)
+        announce(T.live.edited)
+      }
+      return
+    }
     setBusy(true)
     const outcome = await act({ _tag: "SendToLead", text: value })
     setBusy(false)
@@ -77,12 +91,27 @@ export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
     }
   }
 
-  const showStop = team !== null && working && text.trim() === ""
+  const showStop = team !== null && working && text.trim() === "" && editing === null
   const queued = team === null ? [] : queuedForLead(team.team)
 
   return (
     <>
-      {queued.length > 0 && team !== null && <Queue />}
+      {queued.length > 0 && team !== null && (
+        <Queue
+          editing={editing?.messageId ?? null}
+          onEdit={(messageId, value) => {
+            setEditing({ messageId, draft: editing?.draft ?? text })
+            setText(value)
+            requestAnimationFrame(() => box.current?.focus())
+          }}
+          onCancel={() => {
+            if (editing === null) return
+            setText(editing.draft)
+            setEditing(null)
+            box.current?.focus()
+          }}
+        />
+      )}
       <div className="composer">
         <label className="sr" htmlFor={`${id}-box`}>
           {team === null ? T.composerPlaceholderNew : T.composerLabel}
@@ -98,7 +127,11 @@ export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
           value={text}
           disabled={team !== null && !active}
           placeholder={team === null ? T.composerPlaceholderNew : T.composerPlaceholder}
-          aria-describedby={hint === null ? undefined : `${id}-hint`}
+          aria-describedby={
+            [hint === null ? null : `${id}-hint`, editing === null ? null : "queue-editing"]
+              .filter((x) => x !== null)
+              .join(" ") || undefined
+          }
           onChange={(e) => {
             setText(e.target.value)
             grow(e.target)
@@ -181,7 +214,15 @@ export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
   )
 }
 
-function Queue() {
+function Queue({
+  editing,
+  onEdit,
+  onCancel,
+}: {
+  readonly editing: string | null
+  readonly onEdit: (messageId: string, text: string) => void
+  readonly onCancel: () => void
+}) {
   const { team, act } = useApp()
   if (team === null) return null
   const queued = queuedForLead(team.team)
@@ -191,16 +232,21 @@ function Queue() {
     <section className="queue" aria-label={T.queue.region}>
       {queued.map((m) => {
         const text = (m.body as { text?: unknown } | null)?.text
+        const value = typeof text === "string" ? text : ""
+        const to = sentTo(m)
+        const agent = to === null ? undefined : team.team.agents[to]
+        const own = to === null && editable(m)
         return (
-          <div className="qmsg" key={m.id} data-delivery={m.delivery}>
+          <div className="qmsg" key={m.id} data-delivery={m.delivery} data-editing={editing === m.id || undefined}>
             <span className="small">
               {m.delivery === "queued" || m.delivery === "sending"
                 ? T.queue.queued
                 : m.delivery === "unknown"
                   ? T.queue.unknown
                   : T.queue.unsent}
+              {agent !== undefined && ` · ${T.queue.toAgent(agentName(team.team, agent))}`}
             </span>
-            <span className="grow clip">{typeof text === "string" ? text : ""}</span>
+            <span className="grow clip">{value}</span>
             {(m.delivery === "unsent" || m.delivery === "unknown") && (
               <button
                 className="btn sm"
@@ -210,13 +256,37 @@ function Queue() {
                 {T.queue.resend}
               </button>
             )}
+            {own && editing !== m.id && (
+              <button className="btn sm" aria-label={`${T.queue.edit}：${value}`} onClick={() => onEdit(m.id, value)}>
+                {T.queue.edit}
+              </button>
+            )}
+            {own && (
+              <button
+                className="btn sm"
+                aria-label={`${T.queue.remove}：${value}`}
+                onClick={() => {
+                  if (editing === m.id) onCancel()
+                  void act({ _tag: "DeleteQueuedMessage", messageId: m.id })
+                }}
+              >
+                {T.queue.remove}
+              </button>
+            )}
           </div>
         )
       })}
-      <p className="small">
-        {queued.some((m) => m.delivery === "unsent" || m.delivery === "unknown") ? `${T.queue.notAuto} ` : ""}
-        {T.queue.editLater}
-      </p>
+      {editing !== null && (
+        <p className="small" id="queue-editing">
+          {T.queue.editing}{" "}
+          <button className="btn sm" onClick={onCancel}>
+            {T.queue.cancelEdit}
+          </button>
+        </p>
+      )}
+      {queued.some((m) => m.delivery === "unsent" || m.delivery === "unknown") && (
+        <p className="small">{T.queue.notAuto}</p>
+      )}
     </section>
   )
 }

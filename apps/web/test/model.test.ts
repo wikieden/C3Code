@@ -6,21 +6,23 @@ import {
   agentStatus,
   canSendNow,
   choices,
+  diffFiles,
   leadNotices,
   pendingItems,
   planNotices,
   streamItems,
   stripRows,
+  withChoices,
 } from "../src/model/team.ts"
 
 const at = (scene: Parameters<typeof buildScene>[0]) => {
   const world = buildScene(scene)
-  return { team: world.snapshot(TEAM).team, entries: world.entries(TEAM), git: world.git(TEAM) }
+  return { team: world.snapshot(TEAM).team, entries: world.entries(TEAM) }
 }
 
 const row = (scene: Parameters<typeof at>[0], id: string) => {
   const s = at(scene)
-  return agentStatus(s.team, s.team.agents[id]!, s.git)
+  return agentStatus(s.team, s.team.agents[id]!)
 }
 
 describe("agent states (ui-design 4.2)", () => {
@@ -34,33 +36,45 @@ describe("agent states (ui-design 4.2)", () => {
     expect(row("interrupted", "w-backend")).toBe("unknown")
     expect(row("interrupted", "w-tests")).toBe("interrupted")
     expect(row("failed", "w-tests")).toBe("failed")
-    expect(row("conflict", "w-backend")).toBe("conflict")
+    expect(row("conflict", "w-tests")).toBe("conflict")
+    expect(row("conflict", "w-backend")).toBe("delivered")
+    expect(row("agent-stopped", "w-backend")).toBe("stopped")
   })
 
   it("puts agents that need the user first in the strip", () => {
     const s = at("interrupted")
-    expect(stripRows(s.team, s.entries, s.git)[0]?.status).toBe("unknown")
+    expect(stripRows(s.team, s.entries)[0]?.status).toBe("unknown")
   })
 })
 
 describe("pending items (one at a time, ui-design 2 and 5)", () => {
   it("keeps the order they arrived in", () => {
     const s = at("needs")
-    expect(pendingItems(s.team, s.entries, s.git).map((i) => i.kind)).toEqual(["approval", "question"])
+    expect(pendingItems(s.team, s.entries).map((i) => i.kind)).toEqual(["approval", "question"])
   })
 
   it("puts an agent whose process state is unknown first", () => {
     const s = at("interrupted")
-    const items = pendingItems(s.team, s.entries, s.git)
+    const items = pendingItems(s.team, s.entries)
     expect(items[0]?.kind).toBe("unknown")
   })
 
   it("drops approvals of a stopped team (they were voided) and lists git items", () => {
-    expect(pendingItems(at("stopped").team, at("stopped").entries, null)).toEqual([])
-    const c = at("conflict")
-    expect(pendingItems(c.team, c.entries, c.git).map((i) => i.kind)).toContain("conflict")
+    expect(pendingItems(at("stopped").team, at("stopped").entries)).toEqual([])
+    const kinds = (scene: Parameters<typeof at>[0]) => {
+      const s = at(scene)
+      return pendingItems(s.team, s.entries).map((i) => i.kind)
+    }
+    expect(kinds("conflict")).toEqual(["conflict"])
+    expect(kinds("conflict-user")).toEqual(["conflict"])
+    expect(kinds("outside")).toEqual(["outside"])
+    expect(kinds("unconfirmed")).toEqual(["unconfirmed"])
+    expect(kinds("blocked")).toEqual(["blocked"])
+    expect(kinds("agent-stopped")).toEqual(["agent-stopped"])
+    expect(kinds("ready")).toEqual([])
     const o = at("outside")
-    expect(pendingItems(o.team, o.entries, o.git).map((i) => i.kind)).toContain("outside")
+    const item = pendingItems(o.team, o.entries)[0]
+    expect(item?.kind === "outside" && item.accept).toBe(true)
   })
 })
 
@@ -99,6 +113,15 @@ describe("pre-start notices (M7 plan 2.5)", () => {
     expect(planNotices(plain, PROVIDERS).some((n) => n.provider === "dsh")).toBe(false)
   })
 
+  it("follows the agents the user chose for the tasks", () => {
+    const plain = at("plan").team.pending!.plan
+    const chosen = withChoices(plain, { backend: "dsh" })
+    expect(chosen.tasks.find((t) => t.taskId === "backend")?.provider).toBe("dsh")
+    expect(planNotices(chosen, PROVIDERS).some((n) => n.provider === "dsh" && n.id === "content-to-deepseek")).toBe(
+      true,
+    )
+  })
+
   it("the new-task page always warns that limits are not a spending cap", () => {
     expect(leadNotices(PROVIDERS[0]).map((n) => n.id)).toContain("cost")
   })
@@ -120,5 +143,51 @@ describe("the conversation", () => {
     const last = decisions.at(-1)
     expect(last?.kind === "decision" && last.detail).toBe("pnpm test -- test/auth/login.test.ts")
     expect(last?.kind === "decision" && last.note).toBe("先别跑")
+  })
+})
+
+describe("messages the user changed (M7 3.3)", () => {
+  it("shows the edited text, hides a deleted message, and marks one sent to an agent", () => {
+    const world = buildScene("working")
+    const send = (text: string) => world.user({ teamId: TEAM, requestId: text, command: { _tag: "SendToLead", text } })
+    send("first")
+    send("second")
+    const [first, second] = world
+      .snapshot(TEAM)
+      .team.messages.filter((m) => m.kind === "user")
+      .slice(-2)
+    world.user({
+      teamId: TEAM,
+      requestId: "e",
+      command: { _tag: "EditQueuedMessage", messageId: first!.id, text: "first, edited" },
+    })
+    world.user({ teamId: TEAM, requestId: "d", command: { _tag: "DeleteQueuedMessage", messageId: second!.id } })
+    world.user({ teamId: TEAM, requestId: "a", command: { _tag: "SendToAgent", agentId: "w-tests", text: "hi" } })
+    const users = streamItems(world.snapshot(TEAM).team, world.entries(TEAM)).filter((i) => i.kind === "user")
+    expect(users.map((u) => u.kind === "user" && [u.text, u.to])).toEqual([
+      ["first, edited", null],
+      ["hi", "w-tests"],
+    ])
+  })
+})
+
+describe("the merged changes (M6 GetChanges)", () => {
+  it("splits a git diff into files of marked lines", () => {
+    const world = buildScene("ready")
+    const changes = world.changes(TEAM)!
+    const files = diffFiles(changes.diff)
+    expect(files.map((f) => f.path)).toEqual(changes.files.map((f) => f.path))
+    const login = files.find((f) => f.path === "src/auth/login.ts")!
+    expect(login.lines.map((l) => l.kind)).toEqual(["hunk", "ctx", "add", "ctx"])
+    expect(login.lines[2]?.text).toBe("  await limitLogin(input.account, request.ip)")
+  })
+
+  it("keeps a removed line that looks like a header once the file has started", () => {
+    const diff = ["diff --git a/x b/x", "--- a/x", "+++ b/x", "@@ -1,2 +1,1 @@", "--- not a header", " kept"].join("\n")
+    expect(diffFiles(diff)[0]?.lines).toEqual([
+      { kind: "hunk", text: "@@ -1,2 +1,1 @@" },
+      { kind: "del", text: "-- not a header" },
+      { kind: "ctx", text: "kept" },
+    ])
   })
 })

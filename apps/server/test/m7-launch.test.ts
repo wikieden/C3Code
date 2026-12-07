@@ -55,7 +55,11 @@ const browserSession = async (w: World, credential: string) => {
 
 const start = async (options: { readonly ttlMs?: number } = {}) => {
   const w = (world = new World({ plan: plan([task("api")]) }))
-  await w.start({ webDir: webDir(), exchange: false, launchCredentialTtlMs: options.ttlMs })
+  await w.start({
+    webDir: webDir(),
+    exchange: false,
+    ...(options.ttlMs === undefined ? {} : { launchCredentialTtlMs: options.ttlMs }),
+  })
   return w
 }
 

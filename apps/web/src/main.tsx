@@ -20,9 +20,12 @@ const chooseBackend = async (): Promise<{ backend: Backend; scenes: ReadonlyArra
     const made = mock.makeMockBackend(mock.readOptions(location.search))
     ;(window as { c3mock?: unknown }).c3mock = { world: made.world, team: scenes.TEAM }
     // For the hands-on checks (M7 plan 5.1): `&arrive=10` lets the held backend worker go
-    // after 10 seconds, so an approval arrives while the tester types.
-    const arrive = Number(new URLSearchParams(location.search).get("arrive") ?? 0)
-    if (arrive > 0) setTimeout(() => made.world.release(scenes.TEAM, "w-backend"), arrive * 1000)
+    // after 10 seconds, so an approval arrives while the tester types. In the scene where a
+    // conflict is about to arrive, both workers go, so the merge finds it.
+    const search = new URLSearchParams(location.search)
+    const arrive = Number(search.get("arrive") ?? 0)
+    const held = search.get("scene") === "conflict-arrives" ? ["w-backend", "w-tests"] : ["w-backend"]
+    if (arrive > 0) setTimeout(() => held.forEach((id) => made.world.release(scenes.TEAM, id)), arrive * 1000)
     return { backend: made.backend, scenes: scenes.SCENE_NAMES }
   }
   return { backend: makeRpcBackend(location), scenes: null }

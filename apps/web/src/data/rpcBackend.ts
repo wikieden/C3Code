@@ -95,7 +95,6 @@ export const makeRpcBackend = (
         void runtime.runPromise(Fiber.interrupt(fiber))
       }
     },
-    git: () => Promise.resolve(null),
-    gitCommand: () => Promise.resolve({ ok: false, reason: "the Git layer (M6) is not connected yet" }),
+    getChanges: (teamId) => run((client) => client.GetChanges({ teamId })),
   }
 }

@@ -88,8 +88,7 @@ export const makeMockBackend = (options: MockOptions): { backend: Backend; world
         }
         return wire(world.user(decoded))
       }),
-    git: (teamId) => later(() => wire(world.git(teamId))),
-    gitCommand: (teamId, action) => later(() => wire(world.gitCommand(teamId, action))),
+    getChanges: (teamId) => later(() => wire(world.changes(teamId))),
   }
   return { backend, world }
 }

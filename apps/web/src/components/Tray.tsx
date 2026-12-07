@@ -29,10 +29,26 @@ const describe = (team: Team, item: PendingItem): string => {
       return T.tray.unapprovedTitle(agentName(team, item.agent))
     case "outside":
       return T.tray.outsideTitle(taskTitle(team, item.taskId))
+    case "unconfirmed":
+      return T.tray.unconfirmedTitle(taskTitle(team, item.taskId))
     case "conflict":
-      return T.tray.conflictTitle(item.path)
+      return T.tray.conflictTitle(taskTitle(team, item.conflict.taskId))
+    case "blocked":
+      return T.tray.blockedTitle(T.operation[item.blocked.operation])
+    case "agent-stopped":
+      return T.tray.agentStoppedTitle(agentName(team, item.agent))
   }
 }
+
+const Files = ({ files }: { readonly files: ReadonlyArray<string> }) => (
+  <ul className="files">
+    {files.map((f) => (
+      <li key={f}>
+        <code>{f}</code>
+      </li>
+    ))}
+  </ul>
+)
 
 export function Tray({ items }: { readonly items: ReadonlyArray<PendingItem> }) {
   const { team, focusComposer } = useApp()
@@ -76,7 +92,7 @@ export function Tray({ items }: { readonly items: ReadonlyArray<PendingItem> }) 
   }
   return (
     <section id="tray" aria-label={T.tray.region}>
-      <div className="card attn" data-item={first.kind}>
+      <div className="card attn" data-item={first.kind} data-id={first.id}>
         <header>
           <div className="grow">
             <p className="small">
@@ -102,7 +118,7 @@ function Body({
   readonly team: Team
   readonly onDone: () => void
 }) {
-  const { act, git, openPanel, dismiss } = useApp()
+  const { act, dismiss, focusComposer } = useApp()
   const [busy, setBusy] = useState(false)
   const run = async (f: () => Promise<{ ok: boolean }>) => {
     setBusy(true)
@@ -200,53 +216,222 @@ function Body({
       return (
         <>
           <div className="body">
-            <p>{T.tray.outsideBody}</p>
-            <ul className="files">
-              {item.files.map((f) => (
-                <li key={f}>
-                  <code>{f}</code>
-                </li>
-              ))}
-            </ul>
+            <p>{item.accept ? T.tray.outsideBody : T.tray.outsideNote}</p>
+            <Files files={item.files} />
+          </div>
+          <footer>
+            {item.accept ? (
+              <button
+                className="btn primary"
+                disabled={busy}
+                onClick={() => void run(() => act({ _tag: "AcceptOutOfScope", taskId: item.taskId }))}
+              >
+                {T.tray.acceptOutside}
+              </button>
+            ) : (
+              <button
+                className="btn primary"
+                onClick={() => {
+                  dismiss(item.id)
+                  onDone()
+                }}
+              >
+                {T.tray.acknowledge}
+              </button>
+            )}
+          </footer>
+        </>
+      )
+    case "unconfirmed":
+      return (
+        <>
+          <div className="body">
+            <p>{T.tray.unconfirmedBody}</p>
+            <Files files={item.unapproved.files} />
+            {item.unapproved.tools.length > 0 && (
+              <ul className="files">
+                {item.unapproved.tools.map((u, i) => (
+                  <li key={i}>
+                    <code>{u.tool}</code> {u.detail !== null && <code>{u.detail}</code>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {item.unapproved.commands.length > 0 && (
+              <>
+                <p className="small">{T.tray.unconfirmedCommands}</p>
+                <Files files={item.unapproved.commands} />
+              </>
+            )}
           </div>
           <footer>
             <button
               className="btn primary"
               disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  const outcome = await git({ _tag: "AcceptOutside", taskId: item.taskId })
-                  if (outcome.ok) dismiss(item.id)
-                  return outcome
-                })
-              }
+              onClick={() => void run(() => act({ _tag: "ConfirmUnapproved", taskId: item.taskId }))}
             >
-              {T.tray.acceptOutside}
+              {T.tray.confirmUnapproved}
             </button>
           </footer>
         </>
       )
     case "conflict":
+      return <Conflict item={item} team={team} onDone={onDone} />
+    case "blocked":
       return (
         <>
           <div className="body">
-            <p>{T.tray.conflictBody}</p>
+            <p>{T.tray.blockedBody}</p>
+            <p>
+              <code className="block">{item.blocked.reason}</code>
+            </p>
+            {item.blocked.tasks.length > 0 && (
+              <p className="small">
+                {T.tray.blockedTasks}：{item.blocked.tasks.map((t) => taskTitle(team, t)).join("、")}
+              </p>
+            )}
           </div>
           <footer>
-            <button className="btn" onClick={(e) => openPanel({ kind: "conflict" }, e.currentTarget)}>
-              {T.tray.viewConflict}
-            </button>
             <button
               className="btn primary"
               disabled={busy}
-              onClick={() => void run(() => git({ _tag: "ConfirmConflictProposal" }))}
+              onClick={() => void run(() => act({ _tag: "RetryGitStep", rerecord: false }))}
             >
-              {T.tray.confirmProposal}
+              {T.tray.retry}
+            </button>
+            {item.blocked.tasks.length > 0 && (
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={() => void run(() => act({ _tag: "RetryGitStep", rerecord: true }))}
+              >
+                {T.tray.retryRerecord}
+              </button>
+            )}
+          </footer>
+        </>
+      )
+    case "agent-stopped":
+      return (
+        <>
+          <div className="body">
+            <p>{T.tray.agentStoppedBody}</p>
+            {blocked(team) && <p className="warnText">{T.tray.resumeBlocked}</p>}
+          </div>
+          <footer>
+            <button
+              className="btn primary"
+              disabled={busy || blocked(team)}
+              onClick={() => void run(() => act({ _tag: "ResumeTeam" }))}
+            >
+              {T.tray.agentContinue}
+            </button>
+            <button className="btn" onClick={focusComposer}>
+              {T.tray.agentAdjust}
             </button>
           </footer>
         </>
       )
   }
+}
+
+/**
+ * A merge conflict (M6): the lead's proposal, then how to carry it out. The agent way is a
+ * rework (at most 2 per team); the user way opens a worktree to resolve it in, then "resolved".
+ */
+function Conflict({
+  item,
+  team,
+  onDone,
+}: {
+  readonly item: Extract<PendingItem, { kind: "conflict" }>
+  readonly team: Team
+  readonly onDone: () => void
+}) {
+  const { act, openPanel } = useApp()
+  const [busy, setBusy] = useState(false)
+  const { conflict } = item
+  const lead = team.agents.lead
+  const reworksLeft = (team.git?.reworks ?? 0) < 2
+  const run = async (command: Parameters<typeof act>[0], done: boolean) => {
+    setBusy(true)
+    const outcome = await act(command)
+    setBusy(false)
+    if (outcome.ok && done) onDone()
+  }
+  const view = (
+    <button className="btn" onClick={(e) => openPanel({ kind: "conflict" }, e.currentTarget)}>
+      {T.tray.viewConflict}
+    </button>
+  )
+  return (
+    <>
+      <div className="body">
+        <p>{T.tray.conflictBody}</p>
+        <p className="small">{T.panel.conflictFiles}</p>
+        <Files files={conflict.files} />
+        {conflict.proposal === null ? (
+          <p className="small">{T.tray.conflictWaiting}</p>
+        ) : (
+          <blockquote className="quote" data-source="agent">
+            <span className="by">{T.stream.quote(lead === undefined ? "主 agent" : agentName(team, lead))}</span>
+            <p>{conflict.proposal}</p>
+          </blockquote>
+        )}
+        {conflict.by === null && conflict.proposal !== null && (
+          <p className="small">{reworksLeft ? T.tray.resolveByAgentNote : T.tray.reworksUsed}</p>
+        )}
+        {conflict.by === "user" && conflict.path === null && <p className="small">{T.tray.conflictPreparing}</p>}
+        {conflict.by === "user" && conflict.path !== null && (
+          <>
+            <p>{T.tray.conflictPath}</p>
+            <p>
+              <code className="block">{conflict.path}</code>
+            </p>
+            {conflict.markers.length > 0 && (
+              <>
+                <p className="warnText">{T.tray.markersLeft}</p>
+                <Files files={conflict.markers} />
+              </>
+            )}
+            {conflict.request > 0 && conflict.markers.length === 0 && (
+              <p className="small">{T.tray.conflictChecking}</p>
+            )}
+          </>
+        )}
+      </div>
+      <footer>
+        {view}
+        {conflict.by === null && (
+          <>
+            <button
+              className="btn primary"
+              disabled={busy || conflict.proposal === null || !reworksLeft}
+              onClick={() => void run({ _tag: "ResolveConflict", by: "agent" }, true)}
+            >
+              {T.tray.resolveByAgent}
+            </button>
+            <button
+              className="btn"
+              disabled={busy}
+              onClick={() => void run({ _tag: "ResolveConflict", by: "user" }, false)}
+            >
+              {T.tray.resolveByUser}
+            </button>
+          </>
+        )}
+        {conflict.by === "user" && (
+          <button
+            className="btn primary"
+            disabled={busy || conflict.path === null}
+            onClick={() => void run({ _tag: "MarkResolved" }, false)}
+          >
+            {T.tray.markResolved}
+          </button>
+        )}
+      </footer>
+    </>
+  )
 }
 
 function Approval({

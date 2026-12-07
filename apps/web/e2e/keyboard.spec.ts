@@ -54,10 +54,15 @@ test("from a goal to a saved branch, with the keyboard only", async ({ page }) =
 
   // Results and review arrive; the merged changes can be saved to a new branch.
   await expect(page.getByText("审阅意见")).toBeVisible()
+  await expect(page.locator("[data-finish=ready]")).toBeVisible()
   await go(page, "合并后的改动")
   await page.keyboard.press("Enter")
   await expect(page.locator("#panel-title")).toHaveText("合并后的改动")
   await page.keyboard.press("Escape")
+  expect(await focused(page)).toBe("合并后的改动")
+  // The files the result adds are confirmed first (M6: saving needs exactly this list).
+  await go(page, "我看过这些新增的文件")
+  await page.keyboard.press("Space")
   await go(page, "新分支名")
   await page.keyboard.type("c3code/login-limit")
   await go(page, "保存到新分支")

@@ -3,8 +3,7 @@
  * M5's adapters (`apps/server/src/realAdapters.ts`, `acpAdapter.ts`, `adapters.ts`); a test
  * against the real server compares them with `ListProviders` (test/server.test.ts).
  */
-import type { Capabilities, Provider } from "@c3code/contracts"
-import type { ProviderEntry } from "../src/data/notices.ts"
+import type { Capabilities, Provider, ProviderInfo } from "@c3code/contracts"
 
 const full = (denyNoteInReply: boolean): Capabilities => ({
   resumesSession: false,
@@ -32,14 +31,15 @@ export const CAPABILITIES: Readonly<Record<Provider, Capabilities>> = {
   },
 }
 
-export const PROVIDERS: ReadonlyArray<ProviderEntry> = [
-  { provider: "claude", capabilities: CAPABILITIES.claude, available: true, notices: [] },
-  { provider: "codex", capabilities: CAPABILITIES.codex, available: true, notices: [] },
+export const PROVIDERS: ReadonlyArray<ProviderInfo> = [
+  { provider: "claude", capabilities: CAPABILITIES.claude, available: true, notices: [], unavailableReason: null },
+  { provider: "codex", capabilities: CAPABILITIES.codex, available: true, notices: [], unavailableReason: null },
   {
     provider: "dsh",
     capabilities: CAPABILITIES.dsh,
     available: true,
-    notices: ["network-not-sandboxed", "every-action-asks", "content-to-deepseek"],
+    notices: ["cooperative-gate", "network-not-sandboxed", "every-action-asks", "content-to-deepseek"],
+    unavailableReason: null,
   },
   {
     provider: "sim-a",
