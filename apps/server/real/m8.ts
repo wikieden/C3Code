@@ -59,6 +59,8 @@ export interface M8Options {
   readonly providers: Readonly<Record<string, Program>>
   /** Per-provider environment changes (the server's `providerEnv`). */
   readonly providerEnv?: Readonly<Record<string, Readonly<Record<string, string | null>>>>
+  /** The variables the server reads providers' API keys from (the server's `secretEnv`). */
+  readonly secretEnv?: Readonly<Record<string, string>>
   /** The server's environment: the login shell's for a real run. */
   readonly serverEnv: Readonly<Record<string, string>>
   /** Values that must not appear in any file the run creates or changes. */
@@ -229,6 +231,7 @@ const startServer = async (options: M8Options, repo: string) => {
     access: "worker-tools",
     repo,
     providerEnv: options.providerEnv,
+    secretEnv: options.secretEnv,
   }
   writeFileSync(join(options.runDir, "config.json"), JSON.stringify(config, null, 2), { mode: 0o600 })
   let output = ""

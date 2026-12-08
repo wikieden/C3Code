@@ -4,6 +4,14 @@
 > 依据：[接入检查](work/m1-collab/results/CLI-FINDINGS.md) 第 2 节（2026-12-01 读的官方文档），[ACP 接入检查](work/m1-collab/results/ACP-FINDINGS.md) 2.6，[release-plan.md](release-plan.md) 4.4。**文档可能已经改过，发出前请再看一遍链接里的原文。**
 > 不是法律意见。2026-12-08 重新核对过一次，结果见第 6 节。
 
+## 你的决定（2026-12-08）
+
+- **第 4 项：免费、开源，Apache-2.0。** 仓库根目录加了 `LICENSE`（Apache-2.0 原文，和 apache.org 的文件逐字节相同），各 `package.json` 写了 `"license": "Apache-2.0"`。
+- **第 1、5 项：先在 v0.1 里接上 Claude 的 API key，再发信。** `pnpm c3code init` 默认让 Claude 用 `ANTHROPIC_API_KEY`（只交给 Claude 的 bridge），`--claude-auth subscription` 仍可用订阅。这推翻了 2026-12-07 的「这个版本不测」。API key 的真实运行要花 API 费用，运行前单独问你。信由你发出（第 1 和 5 节，许可证一行已填）。
+- **第 2 项**：免费、开源、本地运行，按 OpenAI 的说明不用申请（第 6 节核对过）。**有结论。**
+- **第 3 项**：条款已重新核对（第 6 节）。界面上 dsh 的名字「DeepSeek Harness」**保持不变**（你的决定）。**有结论。**
+- **M8 通过条件 6**：CI 不能运行，你接受本机在 Node 26.13.1 和 24.22.3 上的结果（同 M5–M7）。
+
 ## 建议的顺序
 
 1. **先定许可证和收费方式**（第 4 项）：Anthropic 和 OpenAI 的回答都取决于它。
@@ -19,9 +27,9 @@
 >
 > Hello,
 >
-> I am building C3Code, a local application that coordinates several coding agents (Claude Code, Codex, and others) on the user's own machine. It runs entirely on the user's computer; there is no hosted service. [License and pricing: fill in after decision 4.]
+> I am building C3Code, a local application that coordinates several coding agents (Claude Code, Codex, and others) on the user's own machine. It runs entirely on the user's computer; there is no hosted service. C3Code is free and open source under the Apache License 2.0; we do not charge for it and do not resell or pay for Claude usage. Each user brings their own Claude credentials.
 >
-> C3Code uses the Claude Agent SDK to start the Claude Code program that the user has installed and signed in to themselves. C3Code does not collect, store or forward Claude.ai credentials, and does not modify Claude Code.
+> C3Code uses the Claude Agent SDK to start the Claude Code program that the user has installed themselves. By default it signs Claude Code in with the user's own Anthropic API key (ANTHROPIC_API_KEY from the user's shell, passed only to Claude Code). As an option, the user can instead let Claude Code use the Claude subscription they already signed in to with Claude Code's own sign-in. C3Code does not collect, store or forward Claude.ai credentials, and does not modify Claude Code.
 >
 > We would like written confirmation on these points before our first release:
 >

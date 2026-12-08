@@ -2,7 +2,8 @@
  * The C3Code command line:
  *
  *   pnpm c3code init --repo <path> [--claude-model <id>] [--codex-model <id>] [--dir <folder>]
- *                    [--port <n>] [--claude-cli <path>] [--codex-cli <path>] [--force]
+ *                    [--port <n>] [--claude-cli <path>] [--codex-cli <path>]
+ *                    [--claude-auth api-key|subscription] [--force]
  *     (M8) finds Claude Code, Codex and dsh, checks their versions and writes <folder>/config.json
  *     (default ~/.c3code). See src/init.ts.
  *
@@ -20,7 +21,7 @@ import { homedir } from "node:os"
 import { delimiter, join, resolve } from "node:path"
 import { findDsh } from "./dsh.ts"
 import { checkVersion, makeGit } from "./git/runner.ts"
-import { buildConfig, type Found } from "./init.ts"
+import { buildConfig, CLAUDE_AUTHS, CLAUDE_KEY_ENV, type ClaudeAuth, type Found } from "./init.ts"
 import { LAUNCH_CREDENTIAL_FILE } from "./security/files.ts"
 import { LAUNCH_PATH } from "./security/Security.ts"
 import { captureShellEnv } from "./shellEnv.ts"
@@ -33,7 +34,7 @@ const fail = (message: string): never => {
 
 const USAGE = [
   "usage: pnpm c3code init --repo <path> [--claude-model <id>] [--codex-model <id>] [--dir <folder>] [--port <n>]",
-  "                        [--claude-cli <path>] [--codex-cli <path>] [--force]",
+  "                        [--claude-cli <path>] [--codex-cli <path>] [--claude-auth api-key|subscription] [--force]",
   "       pnpm c3code open <config.json>",
 ].join("\n")
 
@@ -68,6 +69,9 @@ if (command === "init") {
     if (value !== undefined && !/^[A-Za-z0-9._:-]{2,80}$/.test(value)) fail(`--${name}-model is not a model id.`)
     return value ?? null
   }
+
+  const claudeAuth = (option("claude-auth") ?? "api-key") as ClaudeAuth
+  if (!CLAUDE_AUTHS.includes(claudeAuth)) fail("--claude-auth must be api-key or subscription.")
 
   // The user's login shell, as the agents will see it: its PATH finds the CLIs.
   const shell = await captureShellEnv()
@@ -105,6 +109,7 @@ if (command === "init") {
     home,
     codexHome: join(home, ".codex"),
     claude: { ...find("claude"), model: model("claude") },
+    claudeAuth,
     codex: { ...find("codex"), model: model("codex") },
     dsh,
     tested: TESTED_CLIS,
@@ -113,6 +118,12 @@ if (command === "init") {
   for (const note of result.notes) console.log(`  ${note}`)
   if (dsh !== null && !("problem" in dsh) && (shell.env.DEEPSEEK_API_KEY ?? "") === "") {
     console.log("  DEEPSEEK_API_KEY is not set in your login shell: dsh will have no key until it is.")
+  }
+  const config = result.config as { providers?: { claude?: unknown } } | null
+  if (config?.providers?.claude !== undefined && claudeAuth === "api-key" && (shell.env[CLAUDE_KEY_ENV] ?? "") === "") {
+    console.log(
+      `  ${CLAUDE_KEY_ENV} is not set in your login shell: Claude Code will not start until it is (or use --claude-auth subscription).`,
+    )
   }
   if (result.config === null) fail(result.problems.map((p) => `  ${p}`).join("\n"))
   writeFileSync(configPath, `${JSON.stringify(result.config, null, 2)}\n`, { mode: 0o600 })

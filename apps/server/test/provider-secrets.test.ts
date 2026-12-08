@@ -31,9 +31,26 @@ describe("provider API keys", () => {
     })
   })
 
+  it("adds Claude's API key when the config names it, and keeps dsh's default (M8 §6)", () => {
+    const env = { ANTHROPIC_API_KEY: "sk-ant-test-not-real-0000", DEEPSEEK_API_KEY: "sk-test-not-real-0000" }
+    expect(providerSecrets({ claude: program, dsh: program }, { claude: "ANTHROPIC_API_KEY" }, env)).toEqual({
+      secrets: { claude: "sk-ant-test-not-real-0000", dsh: "sk-test-not-real-0000" },
+      missing: [],
+    })
+    expect(providerSecrets({ claude: program }, { claude: "ANTHROPIC_API_KEY" }, {})).toEqual({
+      secrets: {},
+      missing: [{ provider: "claude", name: "ANTHROPIC_API_KEY" }],
+    })
+  })
+
   it("no agent inherits the key from the user's environment", () => {
-    const { env, removed } = agentBaseEnv({ DEEPSEEK_API_KEY: "sk-test-not-real-0000", PATH: "/bin" })
+    const { env, removed } = agentBaseEnv({
+      DEEPSEEK_API_KEY: "sk-test-not-real-0000",
+      ANTHROPIC_API_KEY: "sk-ant-test-not-real-0000",
+      PATH: "/bin",
+    })
     expect(env.DEEPSEEK_API_KEY).toBeUndefined()
-    expect(removed).toContain("DEEPSEEK_API_KEY")
+    expect(env.ANTHROPIC_API_KEY).toBeUndefined()
+    expect(removed).toEqual(expect.arrayContaining(["DEEPSEEK_API_KEY", "ANTHROPIC_API_KEY"]))
   })
 })

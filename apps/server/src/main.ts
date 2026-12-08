@@ -41,8 +41,8 @@ interface Config {
   /** M7: the built interface to serve at /. Default: apps/web/dist in this repository. */
   readonly webDir?: string
   /**
-   * M8: the environment variable that holds a provider's own API key. Default: dsh's
-   * DEEPSEEK_API_KEY. The server reads it once, keeps it in memory, and gives it to that
+   * M8: the environment variable that holds a provider's own API key, added to the default
+   * (dsh's DEEPSEEK_API_KEY); `init` adds Claude's ANTHROPIC_API_KEY when Claude uses a key. The server reads it once, keeps it in memory, and gives it to that
    * provider's bridge on stdin only; agents never inherit it.
    */
   readonly secretEnv?: Readonly<Partial<Record<Provider, string>>>

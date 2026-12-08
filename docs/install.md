@@ -10,7 +10,7 @@
 | Node | 24.22.3 或更新（开发用 26.13.1） | M8 决定 F |
 | Git | 2.38 或更新 | 合并用 `git merge-tree --write-tree` |
 | pnpm | 用 Node 自带的 `corepack` | 不用单独安装 |
-| Claude Code | 测试过 2.1.337 | 用你自己的订阅登录。**v0.1 不支持 Claude 的 API key**（你的决定，见 limitations.md） |
+| Claude Code | 测试过 2.1.337 | 默认用你的 Anthropic API key（`ANTHROPIC_API_KEY`），按 token 计费；也可以用你自己的订阅登录（`--claude-auth subscription`，见第 3 节） |
 | Codex | 测试过 codex-cli 0.174.0 | 用你自己的登录（`~/.codex`） |
 | dsh（可选） | **只能是** 0.2.2-rc.5 | 只做执行 agent。其他版本 C3Code 不启动，要先测试 |
 
@@ -30,7 +30,7 @@ cd c3code && corepack pnpm install --frozen-lockfile && corepack pnpm build
 
 C3Code 不替你登录，也不读你的密码。用各 CLI 自己的方式登录一次：
 
-- Claude Code：运行 `claude`，按提示用订阅登录。
+- Claude Code：默认用 API key。在**启动 C3Code server 的 shell** 里设置 `ANTHROPIC_API_KEY`（Claude Console 里创建的 key）。C3Code 启动时读一次，只交给 Claude 的 bridge，Claude Code 在每次启动的新空文件夹里用它，别的 agent 看不到它。用订阅时，改为运行 `claude` 按提示登录，并在第 3 节加 `--claude-auth subscription`。
 - Codex：运行 `codex`，按提示登录。登录信息在 `~/.codex`，C3Code 直接用这里的登录。
 - dsh（可选）：在**启动 C3Code server 的 shell** 里设置 `DEEPSEEK_API_KEY`（例如写进 `~/.zshrc`）。C3Code 启动时读一次，只交给 dsh，别的 agent 看不到它。不要把 key 粘贴到聊天或任何 agent 的对话里。
 
@@ -48,7 +48,9 @@ corepack pnpm c3code init --repo <你的项目> --claude-model <Claude 模型 id
 - 把配置写到 `~/.c3code/config.json`（只有你能读），数据放在 `~/.c3code/data`，agent 的 worktree 放在 `~/.c3code/agents`；
 - 没找到的 CLI 不放进配置；找到 Claude Code 或 Codex 却没给模型 id 时停下来告诉你。
 
-可选：`--dir <文件夹>` 换一个位置，`--port <端口>`（默认 5420），`--claude-cli <路径>`、`--codex-cli <路径>` 指定 CLI 的位置，`--force` 覆盖已有的配置。
+可选：`--claude-auth subscription` 让 Claude Code 用你已有的订阅登录（默认 `api-key`），`--dir <文件夹>` 换一个位置，`--port <端口>`（默认 5420），`--claude-cli <路径>`、`--codex-cli <路径>` 指定 CLI 的位置，`--force` 覆盖已有的配置。
+
+为什么默认用 API key：Anthropic 的文档要求用 Agent SDK 做的产品使用 API key（[Agent SDK 说明](https://code.claude.com/docs/en/agent-sdk/overview)）。C3Code 正在向 Anthropic 书面确认订阅登录能否这样用；有答复前，订阅登录只作为选项，不是 C3Code 的功能。
 
 ## 4. 启动和打开
 
@@ -66,5 +68,5 @@ corepack pnpm c3code open ~/.c3code/config.json
 
 ## 运行时会用到什么
 
-- 每个 agent 用你自己的订阅或账号，按各自的规则计费。dsh 按 DeepSeek API 的 token 计费。
+- 每个 agent 用你自己的 key、订阅或账号，按各自的规则计费。Claude 用 API key 时按 Anthropic API 的 token 计费，dsh 按 DeepSeek API 的 token 计费。
 - C3Code 只在你的项目里建 worktree 和新分支，不改你当前的分支和未提交的改动，不推送。

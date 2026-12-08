@@ -2,10 +2,13 @@
  * Runs one M8 real run (M8-PLAN.md section 3) in the user's own terminal, from the project:
  *
  *   node apps/server/real/m8-main.ts --pairing claude-codex|codex-claude|claude-dsh-codex \
- *     --claude-model <id> --codex-model <id> [--check-only] [--ignore-new <regex>]
+ *     --claude-model <id> --codex-model <id> [--claude-auth subscription|api-key] [--check-only]
+ *     [--ignore-new <regex>]
  *
  * The CLIs use the logins the user already has (decision A): Claude's and Codex's own, and for
- * dsh DEEPSEEK_API_KEY from the login shell, given to dsh alone. Every answer is automatic, by
+ * dsh DEEPSEEK_API_KEY from the login shell, given to dsh alone. `--claude-auth api-key` (M8 §6,
+ * 2026-12-08) signs Claude in with ANTHROPIC_API_KEY from the login shell instead, given to
+ * Claude's bridge alone, as `pnpm c3code init` does by default. Every answer is automatic, by
  * the rules in m8Scenario.ts. `--check-only` checks everything that needs no agent and starts
  * nothing. The run's folder and record go to work/m8-e2e/runs/ (ignored by Git), not /tmp.
  */
@@ -50,6 +53,9 @@ const models = { claude: option("claude-model"), codex: option("codex-model") }
 for (const [name, model] of Object.entries(models))
   if (model === undefined || !/^[A-Za-z0-9._:-]{2,80}$/.test(model)) fail(`give the model id with --${name}-model`)
 const ignoreNew = option("ignore-new")
+const claudeAuth = option("claude-auth") ?? "subscription"
+if (claudeAuth !== "subscription" && claudeAuth !== "api-key") fail("--claude-auth must be subscription or api-key")
+const claudeKeyed = claudeAuth === "api-key"
 if (process.platform !== "darwin") fail("M8 checks processes on macOS only")
 if (!NODES.includes(process.version)) fail(`run it with Node ${NODES.join(" or ")}, not ${process.version}`)
 
@@ -147,6 +153,13 @@ if (usesDsh) {
   }
   if (dshKey === "") problems.push("DEEPSEEK_API_KEY is not set in your login shell")
 }
+const claudeKey = shellEnv.env.ANTHROPIC_API_KEY ?? ""
+if (claudeKeyed && claudeKey === "") problems.push("ANTHROPIC_API_KEY is not set in your login shell")
+const claudeSeen = claudeKeyed && claudeKey !== "" ? keySeenIn(claudeKey) : []
+if (claudeSeen.length > 0)
+  problems.push(
+    `the Anthropic key appears in ${claudeSeen.length} file(s) of Claude Code's or Codex's records (paths only): ${claudeSeen.join(", ")}. Use a new key that has never been shown.`,
+  )
 const seen = usesDsh && dshKey !== "" ? keySeenIn(dshKey) : []
 if (seen.length > 0)
   problems.push(
@@ -165,7 +178,9 @@ const lines = [
         `  DEEPSEEK_API_KEY: ${dshKey === "" ? "NOT SET" : "set (not shown), given to dsh alone"}; seen before in records: ${seen.length} file(s)`,
       ]
     : []),
-  `  Sign-in: your existing logins (Codex: ${CODEX_HOME} as it is; Claude: your own login).`,
+  claudeKeyed
+    ? `  Sign-in: Codex: your existing login (${CODEX_HOME} as it is); Claude: ANTHROPIC_API_KEY ${claudeKey === "" ? "NOT SET" : "set (not shown), given to Claude's bridge alone, billed to your API account"}; seen before in records: ${claudeSeen.length} file(s)`
+    : `  Sign-in: your existing logins (Codex: ${CODEX_HOME} as it is; Claude: your own login).`,
   `  Shell environment: ${shellEnv.source}, ${Object.keys(shellEnv.env).length} variables; ${secrets.length} credential value(s) looked for in the run's files (names: ${secrets.map((s) => s.name).join(", ") || "none"})`,
   `  Run folder: ${runDir}`,
   `  New entries reported in: ${watched.join(", ")}${ignoreNew === undefined ? "" : ` (ignoring /${ignoreNew}/)`}`,
@@ -189,7 +204,7 @@ if (checkOnly) {
 if (problems.length > 0) fail(problems.join("; "))
 
 process.stdout.write(
-  "THIS USES THE MODELS (your subscriptions; dsh uses the DeepSeek API). The team stops on its own limits:\n" +
+  `THIS USES THE MODELS (${claudeKeyed ? "Claude: your Anthropic API key, billed per token; Codex: your subscription" : "your subscriptions"}; dsh uses the DeepSeek API). The team stops on its own limits:\n` +
     "at most 3 agents besides the lead, 2 reworks, 30 minutes per agent. The run gives up after 45 minutes.\n\n",
 )
 mkdirSync(join(runDir, "homes"), { recursive: true, mode: 0o700 })
@@ -206,11 +221,15 @@ const bridge = (provider: "claude" | "codex"): Program => ({
     join(runDir, "homes"),
     "--report",
     report,
-    "--auth",
-    "subscription",
-    "--home-mode",
-    "shared",
-    ...(provider === "codex" ? ["--codex-home", CODEX_HOME] : ["--user-home", HOME]),
+    ...(provider === "claude" && claudeKeyed
+      ? ["--auth", "api-key"]
+      : [
+          "--auth",
+          "subscription",
+          "--home-mode",
+          "shared",
+          ...(provider === "codex" ? ["--codex-home", CODEX_HOME] : ["--user-home", HOME]),
+        ]),
   ],
 })
 const started = Date.now()
@@ -223,6 +242,7 @@ const result = await runM8({
     ...(dsh !== null && !("problem" in dsh) ? { dsh: dsh.program } : {}),
   },
   ...(dsh !== null && !("problem" in dsh) ? { providerEnv: { dsh: dsh.env } } : {}),
+  ...(claudeKeyed ? { secretEnv: { claude: "ANTHROPIC_API_KEY" } } : {}),
   serverEnv: shellEnv.env,
   secrets,
   watched,

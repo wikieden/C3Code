@@ -36,7 +36,7 @@ export const realBridges = (dir: string) => {
   mkdirSync(join(dir, "homes"), { recursive: true, mode: 0o700 })
   const report = join(dir, "bridge-{launch}.json")
 
-  const bridge = (provider: "claude" | "codex", cli: string, model: string) => ({
+  const bridge = (provider: "claude" | "codex", cli: string, model: string, auth = "subscription") => ({
     command: process.execPath,
     args: [
       join(root, "agents", `${provider}-bridge.ts`),
@@ -49,17 +49,23 @@ export const realBridges = (dir: string) => {
       "--report",
       report,
       "--auth",
-      "subscription",
+      auth,
       "--max-life-ms",
       String(10 * 60_000),
       ...(provider === "codex"
         ? ["--codex-home", codexHome, "--home-mode", "shared"]
-        : ["--home-mode", "shared", "--user-home", userHome, "--sdk", join(fixtures, "fake-claude-sdk.ts")]),
+        : [
+            // M8 §6: with an API key, Claude gets a new empty home per launch, as `init` writes it.
+            ...(auth === "api-key" ? [] : ["--home-mode", "shared", "--user-home", userHome]),
+            "--sdk",
+            join(fixtures, "fake-claude-sdk.ts"),
+          ]),
     ],
   })
   return {
     codexHome,
-    claude: (model = "fake-ok") => bridge("claude", wrap("claude", "fake-cli.ts"), model),
+    claude: (model = "fake-ok", auth: "subscription" | "api-key" = "subscription") =>
+      bridge("claude", wrap("claude", "fake-cli.ts"), model, auth),
     codex: (model = "fake-ok") => bridge("codex", wrap("codex", "fake-codex.ts"), model),
     /** What the bridge wrote about one launch. */
     report: (launchId: string) =>

@@ -3,6 +3,11 @@
  * and dsh on this computer, checks their versions, and writes a config.json the server can
  * start with. Nothing here runs a model or signs in; the CLIs use the logins the user has.
  *
+ * Claude Code signs in with the user's API key by default (M8 §6, the user's decision of
+ * 2026-12-08, as Anthropic asks of products built on the Agent SDK): the server reads
+ * ANTHROPIC_API_KEY from the shell that starts it and gives it to Claude's bridge alone.
+ * `--claude-auth subscription` uses the Claude login the user already has instead.
+ *
  * Layout under the folder it is given (default ~/.c3code):
  *   config.json        what `node apps/server/src/main.ts` and `pnpm c3code open` read
  *   data/              the database and the launch credential (0700)
@@ -24,6 +29,12 @@ export interface Found {
   readonly version: string | null
 }
 
+/** How Claude Code signs in: the user's API key, or the Claude login they already have. */
+export type ClaudeAuth = "api-key" | "subscription"
+export const CLAUDE_AUTHS: ReadonlyArray<ClaudeAuth> = ["api-key", "subscription"]
+/** The variable the server reads Claude's API key from. */
+export const CLAUDE_KEY_ENV = "ANTHROPIC_API_KEY"
+
 export interface InitInput {
   readonly dir: string
   readonly repo: string
@@ -31,6 +42,7 @@ export interface InitInput {
   readonly home: string
   readonly codexHome: string
   readonly claude: Found & { readonly model: string | null }
+  readonly claudeAuth: ClaudeAuth
   readonly codex: Found & { readonly model: string | null }
   readonly dsh: DshLaunch | { readonly problem: string } | null
   readonly tested: Readonly<Record<"claude" | "codex", string>>
@@ -44,7 +56,10 @@ export interface InitResult {
   readonly problems: ReadonlyArray<string>
 }
 
-/** The bridge command for Claude Code or Codex, with the user's own login (decision A). */
+/**
+ * The bridge command for Claude Code or Codex. Codex uses the user's own login (decision A);
+ * Claude uses the API key, in a new empty home per launch, or the user's own login.
+ */
 const bridge = (provider: "claude" | "codex", cli: string, model: string, input: InitInput): ProgramConfig => ({
   command: process.execPath,
   args: [
@@ -55,11 +70,15 @@ const bridge = (provider: "claude" | "codex", cli: string, model: string, input:
     model,
     "--home-root",
     join(input.dir, "homes"),
-    "--auth",
-    "subscription",
-    "--home-mode",
-    "shared",
-    ...(provider === "codex" ? ["--codex-home", input.codexHome] : ["--user-home", input.home]),
+    ...(provider === "claude" && input.claudeAuth === "api-key"
+      ? ["--auth", "api-key"]
+      : [
+          "--auth",
+          "subscription",
+          "--home-mode",
+          "shared",
+          ...(provider === "codex" ? ["--codex-home", input.codexHome] : ["--user-home", input.home]),
+        ]),
   ],
 })
 
@@ -86,8 +105,14 @@ export const buildConfig = (input: InitInput): InitResult => {
       continue
     }
     const tested = input.tested[provider]
+    const login =
+      provider === "codex"
+        ? "your Codex login"
+        : input.claudeAuth === "api-key"
+          ? `your API key, ${CLAUDE_KEY_ENV} from the shell that starts the server (billed to your Claude Console account)`
+          : "your Claude login (subscription)"
     notes.push(
-      `${name}: ${found.path}, ${found.version}${found.version === tested ? "" : ` (not the tested ${tested}; it is still used)`}, model ${found.model}.`,
+      `${name}: ${found.path}, ${found.version}${found.version === tested ? "" : ` (not the tested ${tested}; it is still used)`}, model ${found.model}, signs in with ${login}.`,
     )
     providers[provider] = bridge(provider, found.path, found.model, input)
   }
@@ -117,6 +142,9 @@ export const buildConfig = (input: InitInput): InitResult => {
       readyTimeoutMs: 120_000,
       providers,
       ...(Object.keys(providerEnv).length > 0 ? { providerEnv } : {}),
+      ...(providers.claude !== undefined && input.claudeAuth === "api-key"
+        ? { secretEnv: { claude: CLAUDE_KEY_ENV } }
+        : {}),
     },
     notes,
     problems,
