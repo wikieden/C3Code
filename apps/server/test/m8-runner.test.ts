@@ -5,7 +5,7 @@
  * No model runs.
  */
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
@@ -15,8 +15,9 @@ import { fakeDsh } from "./fakeDsh.ts"
 import { LOGIN, realBridges } from "./realBridges.ts"
 import { M8_CONFIG } from "./fixtures/fake-role.ts"
 
-/** Not a real key. */
+/** Not real keys. */
 const FAKE_DSH_KEY = "sk-fake-dsh-key-for-m8-runner-test"
+const FAKE_CLAUDE_KEY = "sk-ant-fake-claude-key-for-m8-runner-test"
 
 const dirs: Array<string> = []
 afterEach(() => {
@@ -82,4 +83,39 @@ describe("M8 runner with fake CLIs", () => {
     },
     240_000,
   )
+
+  it("claude-codex with Claude on an API key (M8 §6): every check passes, the key reaches Claude alone", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "m8-runner-"))
+    dirs.push(dir)
+    const bridges = realBridges(dir)
+    const lines: Array<string> = []
+    const result = await runM8({
+      roles: PAIRINGS["claude-codex"],
+      runDir: join(dir, "run"),
+      providers: { claude: bridges.claude("fake-m8", "api-key"), codex: bridges.codex("fake-m8") },
+      secretEnv: { claude: "ANTHROPIC_API_KEY" },
+      serverEnv: { PATH: process.env.PATH ?? "", ANTHROPIC_API_KEY: FAKE_CLAUDE_KEY },
+      secrets: [
+        { name: "fake Codex login", value: LOGIN },
+        { name: "ANTHROPIC_API_KEY", value: FAKE_CLAUDE_KEY },
+      ],
+      watched: [dir],
+      ignoreNew: /^(run|bridge-.*\.json|homes|bin|codex-home|home)$/,
+      reportPattern: join(dir, "bridge-{launch}.json"),
+      timeoutMs: 120_000,
+      pollMs: 100,
+      say: (line) => lines.push(line),
+    })
+    const failed = result.checks.filter((c) => !c.ok)
+    expect(failed, `${JSON.stringify(failed, null, 1)}\n${lines.join("\n")}`).toEqual([])
+    const reports = readdirSync(dir)
+      .filter((name) => /^bridge-.*\.json$/.test(name))
+      .map((name) => readFileSync(join(dir, name), "utf8"))
+    const claude = reports.filter((text) => text.includes('"apiKeySource"'))
+    expect(claude.length).toBeGreaterThan(0)
+    // Claude Code saw the key as ANTHROPIC_API_KEY, in a home of its own.
+    expect(claude.every((text) => text.includes('"apiKeySource": "ANTHROPIC_API_KEY"'))).toBe(true)
+    // No bridge wrote the key down.
+    expect(reports.some((text) => text.includes(FAKE_CLAUDE_KEY))).toBe(false)
+  }, 240_000)
 })

@@ -24,6 +24,7 @@ const input = (over: Partial<InitInput> = {}): InitInput => ({
   home: "/home/u",
   codexHome: "/home/u/.codex",
   claude: { path: "/bin/claude", version: TESTED_CLIS.claude, model: "claude-model" },
+  claudeAuth: "subscription",
   codex: { path: "/bin/codex", version: TESTED_CLIS.codex, model: "codex-model" },
   dsh: null,
   tested: TESTED_CLIS,
@@ -43,6 +44,24 @@ describe("init: the config", () => {
     expect(config.providers.codex!.args.join(" ")).toContain("--codex-home /home/u/.codex")
     expect(result.notes.join("\n")).toContain("not the tested codex-cli 0.174.0; it is still used")
     expect(result.notes.join("\n")).toContain("dsh: not found")
+  })
+
+  it("signs Claude in with the API key from the server's shell, given to Claude alone (M8 §6)", () => {
+    const result = buildConfig(input({ claudeAuth: "api-key" }))
+    const config = result.config as { providers: Record<string, { args: Array<string> }> } & Record<string, unknown>
+    const claude = config.providers.claude!.args.join(" ")
+    expect(claude).toContain("--auth api-key")
+    expect(claude).not.toContain("--home-mode shared")
+    expect(claude).not.toContain("--user-home")
+    expect(config.secretEnv).toEqual({ claude: "ANTHROPIC_API_KEY" })
+    // Codex keeps the user's own login.
+    expect(config.providers.codex!.args.join(" ")).toContain("--auth subscription --home-mode shared")
+    expect(result.notes.join("\n")).toContain("signs in with your API key, ANTHROPIC_API_KEY")
+    // No Claude, no key to read.
+    const codexOnly = buildConfig(input({ claudeAuth: "api-key", claude: { path: null, version: null, model: null } }))
+    expect(codexOnly.config).not.toHaveProperty("secretEnv")
+    // A subscription needs no key.
+    expect(buildConfig(input()).config).not.toHaveProperty("secretEnv")
   })
 
   it("needs a model for each CLI it found, and a lead", () => {
@@ -116,6 +135,11 @@ describe("pnpm c3code init", () => {
     expect(config.providers.claude.args).toEqual(expect.arrayContaining(["--cli", join(bin, "claude")]))
     expect(config.repo).toBe(repo)
     expect(Object.keys(config.providers)).toEqual(["claude", "codex"])
+    // The default: Claude signs in with ANTHROPIC_API_KEY, which this shell does not set.
+    expect(config.providers.claude.args).toEqual(expect.arrayContaining(["--auth", "api-key"]))
+    expect(config.secretEnv).toEqual({ claude: "ANTHROPIC_API_KEY" })
+    expect(ok.stdout).toContain("ANTHROPIC_API_KEY is not set in your login shell")
+    expect(run(["--claude-auth", "key", "--force"]).stderr).toContain("--claude-auth must be api-key or subscription")
 
     // Not replaced without --force.
     const again = run(["--claude-model", "claude-model", "--codex-model", "codex-model"])

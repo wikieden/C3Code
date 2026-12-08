@@ -1,6 +1,6 @@
 # C3Code v0.1 的限制
 
-> 2026-12-07（M8）按 M6、M7 和 M8 真实运行后的行为核对过。安装和登录见 [install.md](install.md)。依据：[ui-design.md](../ui-design.md) 4.2、4.3、4.3.1，[v0.1-plan.md](../v0.1-plan.md) 第 9 节第 6 项、第 11 节，[M4 报告](../work/m1-collab/results/M4-REPORT.md)。
+> 2026-12-08（M8）按 M6、M7 和 M8 真实运行后的行为核对过，登录部分按 M8 第 6 节的决定更新。安装和登录见 [install.md](install.md)。依据：[ui-design.md](../ui-design.md) 4.2、4.3、4.3.1，[v0.1-plan.md](../v0.1-plan.md) 第 9 节第 6 项、第 11 节，[M4 报告](../work/m1-collab/results/M4-REPORT.md)。
 
 使用前请读完这一页。这些是 v0.1 **做不到**或**不保证**的事。
 
@@ -19,7 +19,7 @@
 
 ## 登录和平台
 
-- **Claude 只能用订阅登录。** v0.1 不支持、也没有测试 Claude 的 API key（你的决定，2026-12-07）。Codex 用你 `~/.codex` 里的登录。
+- **Claude 默认用 API key**（M8 第 6 节，你的决定，2026-12-08），也可以用订阅登录。API key 由 server 从启动它的 shell 读一次，只交给 Claude 的 bridge；Claude Code 每次启动用一个新的空文件夹，不读你的 `~/.claude`。M8 的 6 次真实运行用的是订阅登录；API key 的路径用模拟的 CLI 测试过，真实运行见 M8-REPORT。Codex 用你 `~/.codex` 里的登录。
 - **Codex 会在 `~/.codex` 里留下 SQLite 的锁文件**（`*.sqlite-shm`、`*.sqlite-wal`）。Codex 0.174 启动时会打开它自己的数据库，即使 C3Code 关掉了 memories。数据库本身不变。这是共享登录下 Codex 自己的行为。
 - **只在 macOS 上测试过。** 检查 agent 进程的办法只在 macOS 上实现；别的系统上 C3Code 无法检查，就不会继续、合并或保存。
 - 从源码运行（`pnpm c3code init`，见 install.md），没有安装包。
@@ -49,12 +49,11 @@
 
 - **中文拼音输入法没有实际测试**（你的决定「dont test chinese」）；只有自动测试覆盖了输入法组字时按回车不发送。
 - **屏幕阅读器只检查了读屏区域的内容，没有听 VoiceOver 实际读出来的声音。**
-- Claude 的 API key 登录（见上）。
 
 ## 费用
 
 - **v0.1 不能限制费用**，只限制 agent 数量（主 agent 之外最多 3 个）、委派层数（1 层）、返工次数（2 次）和每个 agent 的连续工作时间（30 分钟）。
-- dsh 按 DeepSeek API 的 token 计费，它不报告费用，C3Code 只能显示 token 数。
+- **C3Code 不显示 token 数或费用。** Claude 用 API key 时按 Anthropic API 的 token 计费，dsh 按 DeepSeek API 的 token 计费；用量请看 Claude Console 和 DeepSeek 开放平台。用订阅时消耗的是订阅额度。
 
 ## 结果
 

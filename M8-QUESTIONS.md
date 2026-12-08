@@ -2,7 +2,15 @@
 
 > 日期：2026-12-06。对应 [M8-PLAN.md](M8-PLAN.md) 第 6 节。这里是 C3Code 准备的问题和信件草稿，**由你决定是否、何时、向谁发出**；C3Code 不会代你发送。
 > 依据：[接入检查](work/m1-collab/results/CLI-FINDINGS.md) 第 2 节（2026-12-01 读的官方文档），[ACP 接入检查](work/m1-collab/results/ACP-FINDINGS.md) 2.6，[release-plan.md](release-plan.md) 4.4。**文档可能已经改过，发出前请再看一遍链接里的原文。**
-> 不是法律意见。
+> 不是法律意见。2026-12-08 重新核对过一次，结果见第 6 节。
+
+## 你的决定（2026-12-08）
+
+- **第 4 项：免费、开源，Apache-2.0。** 仓库根目录加了 `LICENSE`（Apache-2.0 原文，和 apache.org 的文件逐字节相同），各 `package.json` 写了 `"license": "Apache-2.0"`。
+- **第 1、5 项：先在 v0.1 里接上 Claude 的 API key，再发信。** `pnpm c3code init` 默认让 Claude 用 `ANTHROPIC_API_KEY`（只交给 Claude 的 bridge），`--claude-auth subscription` 仍可用订阅。这推翻了 2026-12-07 的「这个版本不测」。API key 的真实运行要花 API 费用，运行前单独问你。信由你发出（第 1 和 5 节，许可证一行已填）。
+- **第 2 项**：免费、开源、本地运行，按 OpenAI 的说明不用申请（第 6 节核对过）。**有结论。**
+- **第 3 项**：条款已重新核对（第 6 节）。界面上 dsh 的名字「DeepSeek Harness」**保持不变**（你的决定）。**有结论。**
+- **M8 通过条件 6**：CI 不能运行，你接受本机在 Node 26.13.1 和 24.22.3 上的结果（同 M5–M7）。
 
 ## 建议的顺序
 
@@ -19,9 +27,9 @@
 >
 > Hello,
 >
-> I am building C3Code, a local application that coordinates several coding agents (Claude Code, Codex, and others) on the user's own machine. It runs entirely on the user's computer; there is no hosted service. [License and pricing: fill in after decision 4.]
+> I am building C3Code, a local application that coordinates several coding agents (Claude Code, Codex, and others) on the user's own machine. It runs entirely on the user's computer; there is no hosted service. C3Code is free and open source under the Apache License 2.0; we do not charge for it and do not resell or pay for Claude usage. Each user brings their own Claude credentials.
 >
-> C3Code uses the Claude Agent SDK to start the Claude Code program that the user has installed and signed in to themselves. C3Code does not collect, store or forward Claude.ai credentials, and does not modify Claude Code.
+> C3Code uses the Claude Agent SDK to start the Claude Code program that the user has installed themselves. By default it signs Claude Code in with the user's own Anthropic API key (ANTHROPIC_API_KEY from the user's shell, passed only to Claude Code). As an option, the user can instead let Claude Code use the Claude subscription they already signed in to with Claude Code's own sign-in. C3Code does not collect, store or forward Claude.ai credentials, and does not modify Claude Code.
 >
 > We would like written confirmation on these points before our first release:
 >
@@ -59,3 +67,36 @@
 | 收费 | OpenAI 要先申请；Anthropic 可能要求商业条款 |
 
 注意：Claude Agent SDK 不是开源许可证（release-plan 4.4），所以无论选哪种，第 5 项都要问。
+
+## 6. 重新核对的结果（2026-12-08）
+
+2026-12-08 在内置浏览器里重新读了上面引用的官方页面，以及本机安装的 dsh 和 Agent SDK 的许可证。**和 2026-12-01 读到的相比，规则没有变**。下面是和这份清单有关的部分；仍然不是法律意见。
+
+### Anthropic（第 1、5 项）
+
+- [法律和合规](https://code.claude.com/docs/en/legal-and-compliance)：没有变。开发者应使用 API key，不能代表用户使用订阅凭据；但这「不妨碍用户用自己的订阅登录**未修改的** Claude Code」。在产品里运行 Claude Code 时不能去掉或限制任何登录方式，每位用户用自己的凭据、自己付费。名字：可以如实写「运行 Claude Code」，不能把 Claude Code 或 Anthropic 的名字、标志用在自己的产品名、功能名里，也不能暗示 Anthropic 认可或合作。
+- [Agent SDK 说明](https://code.claude.com/docs/en/agent-sdk/overview)：没有变。「除非事先批准，不允许第三方开发者在产品里提供 claude.ai 登录或订阅额度，包括用 Agent SDK 做的 agent。」
+- [登录说明](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account)：没有变。「给别人用的产品」应使用 API key 或 linked billing。
+- [在 Claude 订阅中使用 Agent SDK](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan)（页面日期 2026-10-30）：没有新的更新。登录订阅时 Agent SDK 和 `claude -p` 仍用订阅额度。
+- **和 v0.1 的关系**：你在 2026-12-07 决定 v0.1 的 Claude 只用订阅登录（M8-REPORT 第 3 节第 2 项）。只给自己用时，上面的「用户用自己的订阅登录未修改的 Claude Code」覆盖这种做法；**发给别人用**时，Agent SDK 说明和登录说明都要求 API key。所以第 1 项的信仍然是发布前要解决的问题。
+- **Agent SDK 的许可证**（本机 0.3.333 的 `LICENSE.md`）：「© Anthropic PBC. All rights reserved」，按上面的法律页面使用。v0.1 从源码运行（决定 E），SDK 由用户自己的 `pnpm install` 从 npm 下载，C3Code 的仓库里没有 SDK 的文件。**打包发布（npm 包、Mac app）时才会一起分发 SDK**，那时第 5 项必须先有答复。
+
+### OpenAI（第 2 项）
+
+- [开源和本地应用](https://developers.openai.com/siwc/token-sharing-open-source)：没有变。开源、本地运行的应用可以请用户同意使用 ChatGPT 订阅；收费或远程托管的应用要先填申请表。
+- [App Server](https://learn.chatgpt.com/docs/app-server)：没有变。已经用 app-server 登录的本地或开源应用可以继续用，建议改用 Sign in with ChatGPT；「商业或托管服务从来不允许使用 app-server 登录」。
+- 结论不变：免费、开源、本地运行时不用申请；收费时要申请。等第 4 项。
+
+### DeepSeek 和 dsh（第 3 项）
+
+- [开放平台条款](https://cdn.deepseek.com/policies/en-US/deepseek-open-platform-terms-of-service.html)：仍是 2026-04-22 发布、2026-04-29 生效的版本。和 C3Code 有关的几条：
+  - 2.2：API key 要保管好，不能放在浏览器或客户端代码里。C3Code 只在 server 里把 key 交给 dsh（发现 7），符合。
+  - 5.2、5.3：没有许可不能以任何方式使用「DeepSeek」等商标，不能暗示合作或认可。**界面现在把 dsh 写成「DeepSeek Harness」**（`apps/web/src/text/zh.ts`，这是 dsh 自己的名字），提示里写「内容会发到 DeepSeek」。这些是如实说明，不是品牌用法，但条款写得很宽。**建议**：界面只写「dsh」，说明数据去向时写「DeepSeek」，不用标志、不放在产品名旁边。要不要改由你决定。
+  - 8.1：要告诉用户输出是 AI 生成的、可能有错。C3Code 面向开发者，文档可以加一句。
+  - 10：适用中国大陆法律。
+- dsh 0.2.2-rc.5：MIT 许可证（© 2026 DeepSeek）；ACP 是它正式支持的运行方式（`dsh --profile acp`）。没有别的使用限制。
+
+### Antigravity（第 3 项，v0.5 用）
+
+- [FAQ](https://antigravity.google/docs/faq/)：现在写得更清楚。**允许**通过支持的接口运行未修改的 Antigravity，包括用 ACP 套第三方界面、作为另一个 harness 的工具或子 agent、headless 模式（`agy -p`）。**不允许**在第三方软件里直接用 Antigravity 的权益或凭据（例如 OAuth token），不能修改或绕过它的运行时，不能把它当作原始模型代理，不能多人共用账号。违反时暂停 Antigravity 的使用，不影响 Google 账号。
+- [ACP 页面](https://antigravity.google/docs/ide/extensions/acp/)：第三方模型只提供给列出的几个客户端（JetBrains、Android Studio、Zed、Xcode 等），**C3Code 这样的客户端只能用 Gemini 模型**。v0.5 的计划要写进这一点。
