@@ -8,6 +8,7 @@ import {
   canSendNow,
   choices,
   diffFiles,
+  diffPartEnd,
   leadNotices,
   pendingItems,
   planNotices,
@@ -190,6 +191,22 @@ describe("the merged changes (M6 GetChanges)", () => {
       { kind: "del", text: "-- not a header" },
       { kind: "ctx", text: "kept" },
     ])
+  })
+})
+
+describe("the merged changes in parts (M7 report 4, choice B)", () => {
+  const sized = (...n: ReadonlyArray<number>) => n.map((k) => ({ lines: Array.from({ length: k }) }))
+  it("takes whole files up to the line budget, at least one file", () => {
+    const files = sized(100, 100, 100, 300, 700, 50)
+    expect(diffPartEnd(files, 0, 500)).toBe(3)
+    expect(diffPartEnd(files, 3, 500)).toBe(4)
+    // A file larger than the budget is still shown whole, on its own.
+    expect(diffPartEnd(files, 4, 500)).toBe(5)
+    expect(diffPartEnd(files, 5, 500)).toBe(6)
+    expect(diffPartEnd(files, 6, 500)).toBe(6)
+  })
+  it("draws the long scene's 50 files in parts of 5", () => {
+    expect(diffPartEnd(sized(...Array.from({ length: 50 }, () => 100)), 0)).toBe(5)
   })
 })
 

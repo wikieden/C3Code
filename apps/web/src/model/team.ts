@@ -479,6 +479,27 @@ export const diffFiles = (
   return files
 }
 
+/**
+ * The merged changes are drawn in parts (M7 report 4, the user's choice B): drawing 5,000
+ * lines at once blocked the page for 1.4–1.9 s. A part is whole files, at least one, adding
+ * files while the part stays within PART_LINES lines. Returns where the part after `from` ends.
+ */
+export const PART_LINES = 500
+
+export const diffPartEnd = (
+  files: ReadonlyArray<{ readonly lines: ReadonlyArray<unknown> }>,
+  from: number,
+  budget: number = PART_LINES,
+): number => {
+  let end = from
+  let lines = 0
+  while (end < files.length && (end === from || lines + files[end]!.lines.length <= budget)) {
+    lines += files[end]!.lines.length
+    end++
+  }
+  return end
+}
+
 /** The lead's own state, for the top bar. */
 export const leadOf = (team: Team): Agent | undefined => own(team.agents, "lead")
 

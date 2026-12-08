@@ -275,3 +275,5 @@ ui-design 要求、M5 的 `UserCommand` 里没有的：
 > 你的原话：「dont test chinese」。第 5.1 节的手动拼音检查（M7-CHECKLIST-1 和 M7-CHECKLIST-2 的 A 节）不做。通过条件第 2 条只留自动部分：单元测试（Chrome 和 Safari 的两种事件顺序）、Chromium 里用 CDP 的真实组合输入、WebKit 里同样顺序的事件。
 
 > 第 1 轮手动检查：你选择由主会话在 Claude 桌面 App 的内置浏览器（Chromium）里做，用英文打字。VoiceOver 实际读出的声音没有检查，改为检查读屏区域的内容和时间。结果记在 M7-CHECKLIST-1 的「记录」里。
+
+> 大的「合并后的改动」（M7-REPORT 第 4 节）：你选了 B，「Fix in v0.1」。改动面板分段显示：先画不超过 500 行的整个文件（至少一个），下面一个按钮说还有几个文件、几行没有显示，按一下画下一段，焦点到新一段的第一个文件。不加新包。前后的数字都用 `MEASURE=1` 在两个浏览器里量，记在报告第 4 节。

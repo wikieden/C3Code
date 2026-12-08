@@ -7,5 +7,15 @@
     "types": ["vite/client", "node"],
     "lib": ["ES2024", "DOM", "DOM.Iterable"]
   },
-  "include": ["src", "fixtures", "test", "e2e", "vite.config.ts", "vitest.config.ts", "playwright.config.ts"]
+  "include": [
+    "src",
+    "fixtures",
+    "test",
+    "e2e",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "playwright.config.ts",
+    "playwright.measure.config.ts",
+    "vite.measure.config.ts"
+  ]
 }

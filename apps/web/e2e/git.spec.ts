@@ -262,3 +262,39 @@ test("a save that fails says why and puts focus back in the branch field", async
   await expect(page.locator("#live")).toContainText("没有保存成功：")
   await expect(page.locator("#live")).toContainText("main")
 })
+
+test("big merged changes are drawn in parts; the rest is one key away and focus follows", async ({ page }) => {
+  test.setTimeout(90_000)
+  const errors = errorsOf(page)
+  await open(page, "long")
+  await expect(page.locator("[data-finish=ready]")).toBeVisible({ timeout: 30_000 })
+  await go(page, "合并后的改动", { back: true })
+  await page.keyboard.press("Enter")
+  await expect(page.locator("#panel-title")).toBeFocused()
+  const panel = page.locator("aside.panel")
+  const files = panel.locator("details.diff")
+  const more = panel.locator("[data-more]")
+
+  // The first part only; the button says how many files and lines are not drawn yet. The
+  // scene has 51 files: the 50 long ones and the tests task's one.
+  const first = await files.count()
+  expect(first).toBeGreaterThan(0)
+  await expect(panel).not.toContainText("src/auth/generated-49.ts")
+  await expect(more).toHaveText(new RegExp(`还有 ${51 - first} 个文件、[\\d,]+ 行没有显示`))
+
+  // Each press draws the next part and puts focus on its first file.
+  let drawn = first
+  for (let parts = 0; (await more.count()) > 0; parts++) {
+    expect(parts).toBeLessThan(51)
+    await go(page, /^再显示 \d+ 个文件/)
+    await page.keyboard.press("Enter")
+    await expect(files).not.toHaveCount(drawn)
+    await expect(files.nth(drawn).locator("summary")).toBeFocused()
+    await visible(page)
+    drawn = await files.count()
+  }
+  expect(drawn).toBe(51)
+  await expect(panel).toContainText("src/auth/generated-49.ts")
+  await expectNoPointer(page)
+  expect(errors).toEqual([])
+})

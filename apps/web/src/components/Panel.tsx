@@ -4,11 +4,11 @@
  * Esc) returns focus to where it was opened from (App.tsx).
  */
 import type { Agent, ChangesView, Team } from "@c3code/contracts"
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react"
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { EnterGuard } from "../a11y/enter.ts"
 import { useAnnounce } from "../a11y/live.tsx"
 import { useApp } from "../app/App.tsx"
-import { agentName, agentStatus, diffFiles, taskTitle } from "../model/team.ts"
+import { agentName, agentStatus, diffFiles, diffPartEnd, taskTitle } from "../model/team.ts"
 import { PROVIDER_NAME, ROLE_NAME, STATUS, STATUS_ICON, T } from "../text/zh.ts"
 import { ConfirmStopAgent } from "./Dialog.tsx"
 
@@ -50,7 +50,7 @@ export function Panel({ view }: { readonly view: PanelView }) {
       {view.kind === "messages" && <Messages team={team.team} />}
       {view.kind === "agent" && agent !== undefined && <AgentView team={team.team} agent={agent} />}
       {view.kind === "conflict" && <ConflictView />}
-      {view.kind === "merged" && <Changes changes={team.changes} team={team.team} />}
+      {view.kind === "merged" && <Changes key={team.changes?.commit ?? ""} changes={team.changes} team={team.team} />}
     </aside>
   )
 }
@@ -338,19 +338,54 @@ function AgentChanges({ team, agent }: { readonly team: Team; readonly agent: Ag
 }
 
 function Changes({ changes, team }: { readonly changes: ChangesView | null; readonly team: Team }) {
+  const files = useMemo(() => (changes === null ? [] : diffFiles(changes.diff)), [changes])
   if (team.git === null) return <div className="pbody small">{T.panel.noRepo}</div>
   if (changes === null || changes.commit === null) return <div className="pbody small">{T.panel.loading}</div>
-  const files = diffFiles(changes.diff)
   if (files.length === 0) return <div className="pbody small">{T.panel.noChanges}</div>
   return (
     <div className="pbody">
       <p className="small">{T.panel.sourceNote}</p>
       {changes.truncated && <p className="note">{T.panel.truncated}</p>}
-      {files.map((file) => {
+      <DiffParts files={files} changes={changes} team={team} />
+    </div>
+  )
+}
+
+/**
+ * The files are drawn a part at a time (M7 report 4, choice B). The button says how many
+ * files and lines are not shown; pressing it draws the next part and moves focus to its first
+ * file, so the keyboard and the screen reader carry on from there.
+ */
+function DiffParts({
+  files,
+  changes,
+  team,
+}: {
+  readonly files: ReturnType<typeof diffFiles>
+  readonly changes: ChangesView
+  readonly team: Team
+}) {
+  const [shown, setShown] = useState(() => diffPartEnd(files, 0))
+  const firstNew = useRef<number | null>(null)
+  const summaries = useRef<Array<HTMLElement | null>>([])
+  useEffect(() => {
+    if (firstNew.current === null) return
+    summaries.current[firstNew.current]?.focus()
+    firstNew.current = null
+  }, [shown])
+  const next = diffPartEnd(files, shown)
+  const left = files.slice(shown)
+  return (
+    <>
+      {files.slice(0, shown).map((file, at) => {
         const tasks = changes.files.find((f) => f.path === file.path)?.tasks ?? []
         return (
           <details className="diff" key={file.path} open>
-            <summary>
+            <summary
+              ref={(n) => {
+                summaries.current[at] = n
+              }}
+            >
               <code>{file.path}</code>
               {tasks.length > 0 && (
                 <span className="small"> · {tasks.map((t) => T.panel.source(taskTitle(team, t))).join("、")}</span>
@@ -367,7 +402,23 @@ function Changes({ changes, team }: { readonly changes: ChangesView | null; read
           </details>
         )
       })}
-    </div>
+      {left.length > 0 && (
+        <button
+          className="btn sm self-start"
+          data-more
+          onClick={() => {
+            firstNew.current = shown
+            setShown(next)
+          }}
+        >
+          {T.panel.more(
+            next - shown,
+            left.length,
+            left.reduce((n, f) => n + f.lines.length, 0),
+          )}
+        </button>
+      )}
+    </>
   )
 }
 

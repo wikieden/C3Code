@@ -321,6 +321,8 @@ export const T = {
     noRepo: "这个团队没有仓库，不合并，也不保存。",
     loading: "正在读取改动…",
     truncated: "改动太多，只显示了一部分。",
+    more: (next: number, left: number, lines: number) =>
+      `再显示 ${next} 个文件（还有 ${left} 个文件、${lines.toLocaleString("en-US")} 行没有显示）`,
     changedFiles: "改动的文件",
     outsideMark: "范围以外",
     startupFiles: "启动时生成的文件",

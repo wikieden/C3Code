@@ -5,7 +5,11 @@ import { open } from "./helpers.ts"
  * M7 plan criterion 12, measured only: 2,000 messages and 5,000 changed lines (the "long"
  * scene). It has no pass line, so it runs only with MEASURE=1 and prints the numbers:
  *
- *   MEASURE=1 pnpm exec playwright test e2e/long.spec.ts
+ *   MEASURE=1 pnpm exec playwright test e2e/long.spec.ts                      (development server)
+ *   MEASURE=1 pnpm exec playwright test -c playwright.measure.config.ts       (production React)
+ *
+ * The development build of React compares every rerendered component's props for its
+ * performance log, so on the development server most of the time is that log.
  */
 test.skip(process.env.MEASURE !== "1", "measurement only: set MEASURE=1")
 
@@ -76,18 +80,40 @@ test("long conversation: open, typing, merged changes", async ({ page }, info) =
   )
   await box.fill("")
 
-  // The merged changes: 50 files, 5,000 lines, from the press to the last file on screen.
+  // The merged changes: 50 files, 5,000 lines, drawn in parts (M7 report 4, choice B).
+  // Opening: from the press to the panel's first part on screen. Each "show more": from the
+  // press to its first file on screen. All: the parts one after another, to the last file.
   const merged = page.getByRole("button", { name: "合并后的改动" })
-  const panels: Array<number> = []
+  const panel = page.locator("aside.panel")
+  const files = panel.locator("details.diff")
+  const more = panel.locator("[data-more]")
+  const firstParts: Array<number> = []
+  const parts: Array<number> = []
+  const alls: Array<number> = []
   for (let i = 0; i < 3; i++) {
     const t = Date.now()
     await merged.click()
-    await expect(page.locator("aside.panel")).toContainText("src/auth/generated-49.ts", { timeout: 30_000 })
-    panels.push(Date.now() - t)
+    await expect(files.first()).toBeVisible({ timeout: 30_000 })
+    firstParts.push(Date.now() - t)
+    while ((await more.count()) > 0) {
+      const drawn = await files.count()
+      const p = Date.now()
+      await more.click()
+      await expect(files).not.toHaveCount(drawn, { timeout: 30_000 })
+      parts.push(Date.now() - p)
+    }
+    await expect(panel).toContainText("src/auth/generated-49.ts")
+    alls.push(Date.now() - t)
     await page.keyboard.press("Escape")
-    await expect(page.locator("aside.panel")).toHaveCount(0)
+    await expect(panel).toHaveCount(0)
   }
-  lines.push(`merged changes panel: ${panels.map(ms).join(", ")}`)
+  lines.push(`merged changes panel, first part: ${firstParts.map(ms).join(", ")}`)
+  lines.push(
+    parts.length === 0
+      ? "merged changes, each next part: none (all drawn at once)"
+      : `merged changes, each next part (${parts.length}): median ${ms(median(parts))}, max ${ms(Math.max(...parts))}`,
+  )
+  lines.push(`merged changes, all parts one after another: ${alls.map(ms).join(", ")}`)
 
   const report = `[${info.project.name}]\n${lines.join("\n")}`
   console.log(report)
