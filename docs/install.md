@@ -68,6 +68,25 @@ corepack pnpm c3code open ~/.c3code/config.json
 
 第一条启动 server（只监听 127.0.0.1），在另一个终端运行第二条，用系统浏览器打开界面。打开用的凭证只能用一次，不会显示出来；再打开时重新运行第二条。
 
+## 5. 桌面 app（可选，macOS）
+
+和 Orca、T3 Code 一样，C3Code 也可以作为一个独立的 Mac app 使用：一个窗口里就是 C3Code 的界面，不用开终端和浏览器。它是用 Electron 做的。
+
+在 C3Code 的目录里生成它（第一次会下载 Electron，约 130 MB，并按 Electron 包里的 SHA-256 核对）：
+
+```bash
+corepack pnpm --filter @c3code/desktop package
+```
+
+生成的是 `apps/desktop/out/C3Code.app`，可以拖到「应用程序」文件夹。打开后它会：
+
+- 读 `~/.c3code/config.json`（第 3 节生成的）。没有配置时，窗口里会告诉你怎么生成；
+- 用你登录 shell 的环境（包括 `ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY`）和这个目录固定的 Node，从**生成它的这个 C3Code 目录**启动 server，然后自动登录窗口；
+- 如果 server 已经在运行（例如你在终端里启动的），直接用它，退出时也不停它；
+- 关掉窗口时 app 和 server 继续运行，点 Dock 图标重新打开；按 Cmd-Q 退出时，先停 agent 再停它自己启动的 server。
+
+server 的输出写在 `~/.c3code/logs/desktop-server.log`（只有你能读），菜单「Server」里可以打开它，也可以改用浏览器打开界面。
+
 ## 运行时会用到什么
 
 - 每个 agent 用你自己的 key、订阅或账号，按各自的规则计费。Claude 用 API key 时按 Anthropic API 的 token 计费，dsh 按 DeepSeek API 的 token 计费。

@@ -5,15 +5,15 @@
   "type": "module",
   "scripts": {
     "versions": "node scripts/versions.ts",
-    "typecheck": "effect-tsgo tsc -p packages/contracts/tsconfig.json && effect-tsgo tsc -p apps/server/tsconfig.json && effect-tsgo tsc -p apps/web/tsconfig.json",
-    "typecheck:plain": "tsc -p packages/contracts/tsconfig.json && tsc -p apps/server/tsconfig.json && tsc -p apps/web/tsconfig.json",
+    "typecheck": "effect-tsgo tsc -p packages/contracts/tsconfig.json && effect-tsgo tsc -p apps/server/tsconfig.json && effect-tsgo tsc -p apps/web/tsconfig.json && effect-tsgo tsc -p apps/desktop/tsconfig.json",
+    "typecheck:plain": "tsc -p packages/contracts/tsconfig.json && tsc -p apps/server/tsconfig.json && tsc -p apps/web/tsconfig.json && tsc -p apps/desktop/tsconfig.json",
     "lint": "oxlint --deny-warnings",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "test": "pnpm -r --workspace-concurrency=1 test",
     "build": "pnpm -r build",
     "check": "pnpm versions && pnpm typecheck && pnpm typecheck:plain && pnpm lint && pnpm fmt:check && pnpm test && pnpm build",
-    "e2e": "pnpm --filter @c3code/web e2e",
+    "e2e": "pnpm --filter @c3code/web e2e && pnpm --filter @c3code/desktop e2e",
     "c3code": "node apps/server/src/cli.ts"
   },
   "devDependencies": {

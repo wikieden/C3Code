@@ -1,0 +1,22 @@
+{
+  "name": "@c3code/desktop",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "dist/main.mjs",
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "electron": "node scripts/electron.ts",
+    "start": "pnpm build && node scripts/electron.ts && electron .",
+    "package": "pnpm build && node scripts/electron.ts && node scripts/package.ts",
+    "e2e": "pnpm package && vitest run --config vitest.e2e.config.ts"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "electron": "catalog:",
+    "playwright-core": "catalog:",
+    "tsdown": "catalog:",
+    "vitest": "catalog:"
+  }
+}

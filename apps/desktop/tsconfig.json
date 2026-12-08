@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "types": ["node"], "lib": ["ES2024", "DOM"] },
+  "include": ["src", "test", "scripts", "tsdown.config.ts", "vitest.config.ts", "vitest.e2e.config.ts"]
+}

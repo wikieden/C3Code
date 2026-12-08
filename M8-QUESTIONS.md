@@ -31,14 +31,19 @@
 >
 > C3Code uses the Claude Agent SDK to start the Claude Code program that the user has installed themselves. By default it signs Claude Code in with the user's own Anthropic API key (ANTHROPIC_API_KEY from the user's shell, passed only to Claude Code). As an option, the user can instead let Claude Code use the Claude subscription they already signed in to with Claude Code's own sign-in. C3Code does not collect, store or forward Claude.ai credentials, and does not modify Claude Code.
 >
+> Before our first release we are also moving to a second way of running Claude Code, which would become the default: C3Code starts the user's own `claude` program in a terminal inside C3Code, exactly as if the user had started it themselves. The user sees Claude Code's own interface and can type into it, and Claude Code uses whatever sign-in the user set up (their subscription or an API key). C3Code hands Claude Code the task as its first prompt, and adds a hook to the user's `~/.claude/settings.json` (with a backup; removed on uninstall). Outside C3Code the hook does nothing; inside, it reports Claude Code's status to C3Code on the same machine and, when the user chose to approve actions, lets the user answer permission prompts from C3Code's window. The Agent SDK path stays as an optional chat view.
+>
 > We would like written confirmation on these points before our first release:
 >
 > 1. Is it permitted for C3Code to drive, through the Agent SDK, a Claude Code installation that the user signed in to with their own Claude subscription? Or must C3Code require an API key (or linked billing)?
 > 2. If C3Code supports only API keys, does that conflict with the requirement not to remove or restrict Claude Code's sign-in methods when running Claude Code inside a product?
 > 3. May we distribute the Claude Agent SDK package together with C3Code (for example as an npm dependency installed with our app), or should users install it themselves?
-> 4. Is there anything else we must show users or agree to (for example the commercial terms) for this setup?
+> 4. Is the terminal setup above (the user's own `claude` in a terminal, with their own sign-in, including a Claude subscription, plus a status and permission hook) permitted for a free, open-source local app like C3Code?
+> 5. Is there anything else we must show users or agree to (for example the commercial terms) for these setups?
 >
 > Thank you.
+
+**2026-12-08 照 Orca 的路线改了信**（[ORCA-ROUTE-PLAN.md](ORCA-ROUTE-PLAN.md)，你选了完全照 Orca，v0.1 等它做完）：加了终端里运行 `claude` 和全局 hook 的说明，以及第 4 个问题。**你的决定（2026-12-08）**：API key 的真实运行从 M8 去掉；信由你发出，发出后 M8 算完成（**你已于 2026-12-08 发出**），Anthropic 的回复改为 v0.1 的发布条件。
 
 **收到回复前**：C3Code 的文档写「请用 Anthropic API key」，不把订阅登录写成功能（M8 计划第 6 节第 1 项）。
 
