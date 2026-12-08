@@ -51,12 +51,14 @@
 | 11 | 本机安全 | `security.test.ts`、`access.test.ts`、`m7-launch.test.ts` | — |
 | 12 | ACP agent（dsh） | `m4.test.ts`（2.5 的 6 项）、`m6-flow.test.ts`（没有审批的改动）、M4 的 R2 两次真实运行、M7 的说明（`ListProviders.notices`） | dsh 组合的 2 次真实运行 |
 
-第 10 条：6.2 写的是「中文输入、屏幕阅读器状态提示……都经过实际测试」。按你的决定，拼音输入法没有实际测试，读屏只检查了读屏区域的内容，没有听 VoiceOver。**这一条是否算通过，由你决定。**
+第 10 条：6.2 写的是「中文输入、屏幕阅读器状态提示……都经过实际测试」。按你的决定，拼音输入法没有实际测试，读屏只检查了读屏区域的内容，没有听 VoiceOver。**你的决定（2026-12-07）：算通过，注明缺口**（报告和 `docs/limitations.md` 写明哪些没有实际测试）。
 
 ## 3. 发布前发现的问题（要你决定）
 
 1. **没有生成配置的命令。** 现在启动 C3Code 要自己写 `config.json`：端口、数据目录、仓库，以及每个 agent 的 bridge 命令（`agents/claude-bridge.ts --cli … --model … --auth … --home-mode …`）。用户很难写对。建议加一个 `pnpm c3code init`：找到本机的 Claude Code、Codex、dsh，检查版本，写出配置（约半天，不加新包）。
+   **你的决定（2026-12-07）：在 v0.1 里加。**
 2. **Claude 只能用订阅登录。** 计划第 6 节第 1 项说：Anthropic 书面确认之前，文档写「请用 API key」。但 server 的配置现在没有办法把 API key 交给 Claude 的 bridge（`Supervisor` 有 `secrets`，`main.ts` 没有接上），所以从源码运行时实际上只能用共享登录（订阅）。要么在 v0.1 里接上 API key（从登录 shell 的 `ANTHROPIC_API_KEY` 读，只交给 Claude 的 bridge，和 dsh 的做法一样），要么在 Anthropic 回复之前不发布。
+   **你的决定（2026-12-07）：「这个版本不测」**——v0.1 的 Claude 只用订阅登录，不加、不测 API key 的路径，留到以后的版本。文档如实写明这一点。
 
 ## 4. 界面实际操作（决定 B ①，模拟 agent）
 
