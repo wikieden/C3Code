@@ -3,7 +3,7 @@
 > 日期：2026-12-08。你的要求：「architecture deepdive 继续深挖，然后把 t3code 和 orca 看明白，要挖细节」。
 > 读的版本：**T3 Code** `pingdotgg/t3code` main `c2c02575`（2026-12-08，浅克隆，只读，没有安装和运行）；**Orca** `stablyai/orca` main `519f4982`（2026-12-08，同样只读）。两个都是 MIT。
 > 文件路径都是相对各自仓库的。行数只算产品代码（不含测试、testkit、fixture、生成的代码和 T3 的 `.repos/`）。
-> 这份文档只是调研，**没有改 C3Code 的代码**。对 [ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md) 的修改建议在第 9 节，等你决定。
+> 这份文档只是调研，**没有改 C3Code 的代码**。对 [ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md) 的修改建议在第 9 节，已全部采纳（2026-12-08）。
 
 ## 0. 结论
 
@@ -209,7 +209,7 @@ C3Code 是单用户、只听 127.0.0.1，T3 的 scope 体系现在用不上；�
 - 之前写「T3 约 68 条 oxlint 规则」不准：现在是 **36 条**，而且**分层主要靠 `no-restricted-imports` 和包的 `./server`、`./client` 导出**，不是自定义插件。我们的导入测试（决定 D）做的是同一件事。
 - T3 的服务模块形状和错误规则可以直接写进 C3Code 的约定（C3Code 已经用 Effect）。
 
-## 9. 对 ARCHITECTURE-PLAN.md 的修改建议（等你决定）
+## 9. 对 ARCHITECTURE-PLAN.md 的修改建议（2026-12-08 你选「Apply all 7」，已写进那份设计的 2.1 节和第 10 节）
 
 | # | 建议 | 来自 | 放在哪一步 |
 | --- | --- | --- | --- |

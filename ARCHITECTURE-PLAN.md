@@ -1,6 +1,6 @@
 # C3Code 的分层子系统架构：现状和设计
 
-> 日期：2026-12-08。状态：**已批准（2026-12-08）**：第 8 节的 4 个决定全部按建议（见第 9 节）。迁移（第 6 节）开始前等你说开始。
+> 日期：2026-12-08。状态：**已批准（2026-12-08）**：第 8 节的 4 个决定全部按建议（见第 9 节）。迁移（第 6 节）开始前等你说开始。2026-12-08 按 [ARCHITECTURE-DEEPDIVE.md](ARCHITECTURE-DEEPDIVE.md) 第 9 节加了 7 处（见第 10 节）。
 > 你的要求：「我需要设计个合理的分层子系统架构」。这份设计同时考虑了 [ORCA-ROUTE-PLAN.md](ORCA-ROUTE-PLAN.md)：终端 daemon、hook、`c3code` 命令和信箱要放进哪一层。
 > 依据：`main` 的 179d89e（M8 和桌面 app 合并之后）。**写这份设计时没有改代码。**
 
@@ -73,23 +73,39 @@
 
 **进程之外的客户端**（不在 server 里）：Web 界面、桌面 app、`c3code` 命令、ptyd。它们只通过 L0 的协议和 server 说话。
 
+### 2.1 各层的规则（深挖后加的，见 [ARCHITECTURE-DEEPDIVE.md](ARCHITECTURE-DEEPDIVE.md)）
+
+1. **条件写入（L2 团队存储）**：写 agent 发来的事件时带上前提：「这个 run / agent / turn 还是当前的」「这个 agent 的进程还是同一个」。前提不成立，事务里拒绝这次写入，记一条「迟到，已忽略」，不覆盖新状态。终端路线的 hook 事件经常迟到，这一条是 O4 的前提。（来自 T3 `EventSink.writeIfRunCurrent` 等）
+2. **outbox 记次数和错误（L2 执行器）**：每个意图记 `attempt_count`、`last_error`、`available_at`（下次可以重试的时间）；超过次数上限就停下来，作为卡片告诉用户，不无限重试。仍然一个队列按顺序执行：C3Code 的规模不需要 T3 的租约和并发 worker。（来自 T3 `orchestration_v2_effect_outbox`）
+3. **恢复规则（L2 执行器）**：重启后，绑定在已经不存在的 agent 进程上的意图**标为退役，不重放**；pending 的照常执行；started 的按记录的状态判断，判断不了的交给用户。（来自 T3 01_architecture）
+4. **能力和权限诚实（L4）**：每种运行方式只声明真的能做到的能力。终端运行时 Codex 的审批不能被 C3Code 挂起，就不声明「C3Code 能回答 Codex 的审批」；不靠自动回答来假装有某种权限模式。状态和版本检查必须是被动的：不打开会启动 MCP、运行 hook 或登录的会话。（来自 T3 03_providers）
+5. **ptyd 协议和端点（独立进程）**：协议带版本号，改协议必须升版本、已发布的版本不能改（有测试检查）；socket 端点照 Orca 的所有权协议：只替换刚证明已死的条目，「说不清」不算死，不写清扫器，关闭时不删端点。（来自 Orca `src/main/daemon/AGENTS.md`）
+6. **hook 和 OSC 7501 的优先规则（L4 终端运行）**：hook 优先；hook 关掉、没装、或者在 agent 已经离开的状态上沉默 2 分钟时，OSC 7501 补上；下一个 hook 事件把状态拿回来。OSC 7501 的报告始终作为附加信息显示，但从不决定状态；显示由一个函数统一决定。状态都标明来源。（来自 Orca `src/main/agent-hooks/README.md`）
+7. **模块约定（所有层）和端点的调用者（L5）**：
+   - 一个能力是一个服务的方法；传输层只解码、调一个方法、映射错误。
+   - 服务模块的顺序：错误和 schema → `Context.Service` tag（接口写在里面）→ `make` → `layer`；依赖从环境 `yield*` 取，不当参数传；用 `import * as Foo` 导入服务模块。
+   - 可复用的函数用 `Effect.fn("Service.op")`；`runPromise` 只出现在应用边界（`main.ts`、CLI、bridge）。
+   - 错误是 `Schema.TaggedError`，带结构化属性；消息不拼 `cause`；属性里不放原始负载、命令参数、凭据。
+   - L5 的路由表里，每个端点写明调用者：用户（会话 cookie）、agent 命令（启动凭据）、hook（hook token）。一个端点只接受一种调用者。
+   （来自 T3 02_effect-services、`RpcAuthorization.ts`、`McpToolAccess.ts`）
+
 ## 3. 子系统
 
 | 子系统 | 层 | 负责 | 现在的代码 → 以后的位置 |
 | --- | --- | --- | --- |
 | **contracts** | L0 | 所有 schema 和协议 | `packages/contracts`（不变）；加 hook 事件、agent 命令、ptyd 协议 |
 | **core** | L1 | 协作规则；加信箱规则（Orca 路线） | `apps/server/src/domain` → `packages/core` |
-| **team-store** | L2 | 一个事务存事件、投影、回执、意图；启动时重建并核对 | `TeamStore.ts`、`store/*` → `server/src/app/store` |
-| **executor** | L2 | 按顺序执行 outbox 意图，先记录再执行，崩溃恢复 | `supervisor/Supervisor.ts`、`outbox/runOutbox.ts` → `app/executor` |
+| **team-store** | L2 | 一个事务存事件、投影、回执、意图；启动时重建并核对；**条件写入**（2.1 第 1 条） | `TeamStore.ts`、`store/*` → `server/src/app/store` |
+| **executor** | L2 | 按顺序执行 outbox 意图，先记录再执行，崩溃恢复；**次数、错误、退役**（2.1 第 2、3 条） | `supervisor/Supervisor.ts`、`outbox/runOutbox.ts` → `app/executor` |
 | **approvals** | L2 | 审批的等待、回答、超时 | `approvals/answer.ts` → `app/approvals` |
 | **git-flow** | L2 | 范围检查、合并、冲突、保存分支（通过 `GitPort`） | `outbox/gitSteps.ts`、`checkScope.ts` 拆开 → `app/git-flow` |
-| **mailbox**（新） | L2 | 信箱投递：agent 空闲时送一行提示，送不了就留着（同 Orca） | 新：`app/mailbox` |
-| **agent-runtime** | L4 | `AgentRuntime` 的两种实现：终端、聊天 | `supervisor/launches.ts`、`runtime.ts`、`adapters.ts`、`realAdapters.ts`、`acpAdapter.ts`、`adapterKit.ts`、`prompts.ts` → `runtime/terminal`、`runtime/chat` |
-| **providers** | L4 | 每个 agent 一份定义；第一版 Claude、Codex（决定 C），之后 dsh、Antigravity | `dsh.ts`、`tested.ts`、`init.ts` 的探测部分 → `runtime/providers/{claude,codex,dsh}` |
+| **mailbox**（新） | L2 | 信箱投递：agent 空闲时送一行提示，送不了就留着（同 Orca）；信件和投递是团队事件（`mail.sent`、`mail.pointer_typed`、`mail.checked`），投递是 outbox 意图（决定 C） | 新：`app/mailbox` |
+| **agent-runtime** | L4 | `AgentRuntime` 的两种实现：终端、聊天；hook / OSC 7501 优先规则（2.1 第 6 条） | `supervisor/launches.ts`、`runtime.ts`、`adapters.ts`、`realAdapters.ts`、`acpAdapter.ts`、`adapterKit.ts`、`prompts.ts` → `runtime/terminal`、`runtime/chat` |
+| **providers** | L4 | 每个 agent 一份定义；第一版 Claude、Codex（Orca 路线计划的决定 C），之后 dsh、Antigravity；只声明真有的能力，检查是被动的（2.1 第 4 条） | `dsh.ts`、`tested.ts`、`init.ts` 的探测部分 → `runtime/providers/{claude,codex,dsh}` |
 | **bridges** | L4（独立进程） | 聊天视图用的 bridge | `apps/server/agents` → `apps/bridges`（不变的协议） |
 | **infra** | L3 | git runner、processes、shellEnv、providerSecrets、security files、proxy、hook 文件安装 | `git/*`、`processes.ts`、`shellEnv.ts`、`providerSecrets.ts`、`proxy.ts`、`outsideCheck.ts` → `server/src/infra` |
 | **transport** | L5 | RPC、HTTP、登录、hook 端点、agent 命令端点；MCP 在换完前保留 | `transport/*`、`http.ts`、`security/Security.ts` → `server/src/transport` |
-| **ptyd**（新） | 独立进程 | 持有所有终端；server、app 重启不影响 | 新：`apps/ptyd`（node-pty） |
+| **ptyd**（新） | 独立进程 | 持有所有终端；server、app 重启不影响；协议版本和端点所有权（2.1 第 5 条） | 新：`apps/ptyd`（node-pty） |
 | **cli** | 客户端 | 给用户：`init`、`open`、`check`；给 agent：`c3code mail check/send`、`report` | `cli.ts`、`init.ts` 的命令部分 → `apps/cli` |
 | **web** | 客户端 | 界面；加终端视图（xterm.js） | `apps/web`（不变的结构） |
 | **desktop** | 客户端 | Electron 外壳；以后也管 ptyd | `apps/desktop` |
@@ -108,7 +124,7 @@
           c3code 命令 ───HTTP + token──▶ server 的 agent 命令端点
 ```
 
-- 每条线都是 L0 里定义的协议，有版本号；不兼容时拒绝连接，不猜。
+- 每条线都是 L0 里定义的协议，有版本号；不兼容时拒绝连接，不猜。ptyd 的协议改了就升版本（2.1 第 5 条）。
 - ptyd 不知道团队和任务，只管终端；它重启时 server 把 agent 标为「已断开」，不自动重开。
 - 聊天视图走现有的 bridge（stdin/stdout JSON 行），和终端视图实现同一个 `AgentRuntime`。
 
@@ -120,28 +136,33 @@
 - `app` 不能导入 `runtime`、`infra`、`transport`；
 - `infra` 不能导入 `runtime`、`transport`；`runtime` 不能导入 `transport`；
 - `src` 不能导入 `test`、`sim`；
-- provider 的名字（`claude`、`codex`、`dsh` …）只能出现在 `runtime/providers` 和组装根。
+- provider 的名字（`claude`、`codex`、`dsh` …）只能出现在 `runtime/providers` 和组装根；
+- `runPromise` / `runPromiseExit` 只能出现在组装根、CLI 和 bridge（2.1 第 7 条）；
+- L5 路由表里每个端点都写了调用者（2.1 第 7 条）。
 
 迁移期间，现有的违规列成「已知例外」，每一步删掉几条；例外清单变长时测试失败。
 
 ## 6. 迁移步骤
 
-每一步只搬代码、换导入，不改行为；每一步结束时 `pnpm check` 和 `pnpm e2e` 在 Node 26 和 24 上都通过。
+A1–A6 只搬代码、换导入，不改行为；R1–R3 是改行为的加固，每一步都带测试。每一步结束时 `pnpm check` 和 `pnpm e2e` 在 Node 26 和 24 上都通过。
 
 | 步骤 | 内容 |
 | --- | --- |
-| **A1 目录和检查** | server 的 `src` 分成 `app/`、`runtime/`、`infra/`、`transport/`；加第 5 节的测试，现有违规列为例外 |
-| **A2 切断 app → transport** | 在 L2 定义 `AgentChannel` 端口（现在由 MCP 实现）；supervisor 不再导入 `http.ts` |
+| **A1 目录和检查** | server 的 `src` 分成 `app/`、`runtime/`、`infra/`、`transport/`；加第 5 节的测试，现有违规列为例外；模块约定（2.1 第 7 条）写进 `AGENTS.md` / 本文档，新代码照做 |
+| **A2 切断 app → transport** | 在 L2 定义 `AgentChannel` 端口（现在由 MCP 实现）；supervisor 不再导入 `http.ts`；路由表写明每个端点的调用者 |
 | **A3 拆 executor 和 git-flow** | `gitSteps.ts` 拆成 git-flow（只用 `GitPort`、`ProcessPort`）；executor 不再被 outbox 反向导入 |
 | **A4 抽出 core** | `domain` → `packages/core`；replay 移进 `test/` |
-| **A5 `AgentRuntime` 端口** | 现有 adapter 和 bridge 变成「聊天运行」，provider 定义集中到 `runtime/providers` |
+| **A5 `AgentRuntime` 端口** | 现有 adapter 和 bridge 变成「聊天运行」，provider 定义集中到 `runtime/providers`；能力声明按 2.1 第 4 条核对 |
+| **R1 条件写入** | `TeamStore` 的写入带前提（2.1 第 1 条）；测试：turn 结束后到达的事件、旧进程发来的事件都被拒绝并记录 |
+| **R2 outbox 次数和错误** | 意图加 `attempt_count`、`last_error`、`available_at` 和次数上限（2.1 第 2 条）；数据库迁移一版；测试：失败重试、到上限后出卡片 |
+| **R3 恢复规则** | 重启后，丢失进程的意图退役（2.1 第 3 条）；测试：在各个崩溃点重启 |
 | **A6 `apps/cli`** | 用户命令搬出 server |
 
-之后 Orca 路线的 O1–O7 直接接在这些端口上：O1 ptyd 是新进程，O3–O4 是「终端运行」，O5 是 mailbox + agent 命令端点，O6 走 approvals。
+A1–A5 在 O1 之前做（决定 B）；R1–R3 建议也放在 O1 之前，最晚 R1 要在 O4 之前；A6 可以和 O5 一起做。之后 Orca 路线的 O1–O7 直接接在这些端口上：O1 ptyd 是新进程（2.1 第 5 条），O3–O4 是「终端运行」（第 4、6 条，O4 依赖 R1），O5 是 mailbox + agent 命令端点，O6 走 approvals。
 
 ## 7. 和 T3 Code、Orca 的对比
 
-依据：[t3code-research.md](t3code-research.md)（T3 Code `main` 的 c959fac，2026-11-26）、[competitor-architecture.md](competitor-architecture.md)、[mechanisms-orca-vs-t3.md](mechanisms-orca-vs-t3.md)，以及 2026-12-08 读的 Orca 源码。
+依据：[ARCHITECTURE-DEEPDIVE.md](ARCHITECTURE-DEEPDIVE.md)（T3 Code c2c02575、Orca 519f4982，2026-12-08 读的源码，细节以它为准）、[t3code-research.md](t3code-research.md)（T3 Code `main` 的 c959fac，2026-11-26）、[competitor-architecture.md](competitor-architecture.md)、[mechanisms-orca-vs-t3.md](mechanisms-orca-vs-t3.md)，以及 2026-12-08 读的 Orca 源码。
 
 ### 7.1 两家的分层（按同样的 5 行画）
 
@@ -164,15 +185,15 @@
 | **状态来源** | 适配器事件 | hook、OSC 7501、transcript 文件 | **Orca 的来源**，但结果写进 C3Code 自己的事件存储 |
 | **agent 反过来调用** | 每个线程一个 MCP server | `orca` 命令 + skill + 信箱，空闲时往终端里输入一行提示 | **Orca**（[ORCA-ROUTE-PLAN.md](ORCA-ROUTE-PLAN.md) 的决定 D）；信箱放不放进事件存储见第 8 节决定 C |
 | **审批** | 界面里的请求卡片，只开放 provider 原生支持的模式 | agent 自己的终端；只有 Claude 能通过 hook 挂起 | **Orca**；默认完全访问 |
-| **分层和规则检查** | 薄传输层、一个模块一个服务、自定义 oxlint 插件（约 68 条规则）、knip 禁止没用的导出 | 看不到分层规则；「测试是例外」 | 6 层 + 规则检查（第 5 节，第 8 节决定 D） |
+| **分层和规则检查** | 薄传输层、一个模块一个服务；包边界靠 5 组 `no-restricted-imports` 和包的 `./server`、`./client` 导出；另有 36 条自定义 oxlint 规则（多数是测试和界面约定）、knip 禁止没用的导出 | 看不到分层规则；「测试是例外」 | 6 层 + 规则检查（第 5 节，第 8 节决定 D） |
 | **包结构** | 很多包（每个 provider、每个代码托管平台各一个） | 一个大 `src/`（main、renderer、shared）+ 单独的 `cloud/` | server 内用目录分层，只把 core 抽成包（第 8 节决定 A） |
-| **规模** | 约 127 万行 | 约 370 万行 | 约 1.5 万行 |
+| **规模**（产品代码，不含测试） | 约 137 万行 | 约 377 万行 | 约 1.5 万行 |
 
 所以 C3Code 的设计是 **T3 Code 的编排核心 + Orca 的 agent 接入**：L1、L2 照 T3（已经有），L4 的终端运行和 L5 的 hook、agent 命令端点照 Orca。
 
 ### 7.3 对第 8 节决定的影响
 
-- **决定 D（检查方式）**：T3 Code 用 oxlint 插件强制架构约定，说明 lint 规则在大项目里可行。C3Code 现在的规模用自己的导入测试足够，而且能检查 agent 名字出现在哪里；如果你更想跟 T3 一样用 lint，选 ②。
+- **决定 D（检查方式）**：T3 Code 的分层主要靠 `no-restricted-imports` 和包的导出边界（自定义 oxlint 插件 36 条，多数管测试和界面），说明导入规则在大项目里可行。C3Code 现在的规模用自己的导入测试足够，而且能检查 agent 名字出现在哪里；如果你更想跟 T3 一样用 lint，选 ②。
 - **决定 C（信箱存在哪）**：选 ① 是在这一点上取 T3（一份记录），选 ② 是完全照 Orca。
 
 ## 8. 你的决定
@@ -192,3 +213,19 @@
 - **B**：在 Orca 路线的 O1 之前做 A1–A5（A6 `apps/cli` 可以和 O5 一起做）。
 - **C**：信箱和团队事件放在同一个 SQLite（事件 + 投影 + outbox）。这是对 Orca 的一处偏离：Orca 的信箱有自己的数据库。
 - **D**：用自己写的导入测试检查分层（`apps/server/test/layers.test.ts`），不用 oxlint 规则。
+
+## 10. 深挖后的修改（2026-12-08）
+
+你选「Apply all 7」：按 [ARCHITECTURE-DEEPDIVE.md](ARCHITECTURE-DEEPDIVE.md) 第 9 节改了这份设计：
+
+| # | 修改 | 在哪 |
+| --- | --- | --- |
+| 1 | 条件写入 | 2.1 第 1 条；team-store；步骤 R1 |
+| 2 | outbox 记次数、错误和重试时间 | 2.1 第 2 条；executor；步骤 R2 |
+| 3 | 丢失进程的意图退役，不重放 | 2.1 第 3 条；executor；步骤 R3 |
+| 4 | 能力和权限诚实、检查是被动的 | 2.1 第 4 条；providers；步骤 A5 |
+| 5 | ptyd 协议版本和端点所有权 | 2.1 第 5 条；ptyd；第 4 节；O1 |
+| 6 | hook 和 OSC 7501 的优先规则 | 2.1 第 6 条；agent-runtime；O4 |
+| 7 | 模块约定和端点的调用者 | 2.1 第 7 条；第 5 节的检查；步骤 A1、A2 |
+
+同时改正第 7 节：T3 Code 的自定义 oxlint 规则是 36 条，分层靠 `no-restricted-imports`；规模按产品代码算，T3 Code 约 137 万行、Orca 约 377 万行。
