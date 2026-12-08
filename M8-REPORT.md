@@ -7,7 +7,7 @@
 
 | 第 10 节的通过条件 | 状态 |
 | --- | --- |
-| 1. 6 次真实运行全部通过 | **第 1 次 16/18，不算通过；第 2 次 18/18 通过**（失败的原因和修正、第 2 次发现的主 agent 不知道返工的问题，见第 6 节）；runner 已做好，用模拟 CLI 跑通了三种组合，`--check-only` 三种组合都通过；界面实际操作（模拟 agent）走完全程，发现的 3 个问题已修正（第 4 节，其中 bridge 10 分钟退出会让真实运行失败）；等你同意第 1 次 |
+| 1. 6 次真实运行全部通过 | **第 1 次 16/18、第 3 次 14/18，都因 runner 的规则不算通过；第 2 次 18/18 通过**（失败的原因和修正、第 2 次发现的主 agent 不知道返工的问题，见第 6 节）；runner 已做好，用模拟 CLI 跑通了三种组合，`--check-only` 三种组合都通过；界面实际操作（模拟 agent）走完全程，发现的 3 个问题已修正（第 4 节，其中 bridge 10 分钟退出会让真实运行失败）；等你同意第 1 次 |
 | 2. 6.2 的 12 条每条有证据 | 第 2 节：已有测试的列出来了；第 1、3、5、9、12 条还缺真实运行的部分 |
 | 3. 偏差 3.2 有结论、回放换成录制的 | runner 已记录 Codex 启动的先后；要等真实运行 |
 | 4. 版本和文档写完、你看过 | 草稿：[docs/limitations.md](docs/limitations.md)。安装和登录的文档要等第 3 节的两个问题 |
@@ -108,3 +108,12 @@ Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 
 - **发现 4（C3Code，已修正）：用户让任务返工时，主 agent 没有被告知。** 只有执行 agent 收到返工说明，所以主 agent 对返工的原因是错的。修正：用户发起的返工（包括冲突时选「让执行 agent 按方案解决」）同时给主 agent 发一条 `rework` 消息（任务、说明、第几次、是否冲突）。`packages/contracts/src/base.ts`、`apps/server/src/domain/decide.ts`，测试 `apps/server/test/m6-flow.test.ts`。
 - runner 修正：用户已经把范围外的文件送回之后，问到恢复它一律答「不」；`rm -- CHANGES.md` 也算删除那个文件（这次被误拒，执行 agent 改用了文件修改）。测试 `m8-rules.test.ts`。
 - Codex 启动：5 次都是插件返回之后才 `thread/start`（2.3–4.3 秒）。
+
+### 第 3 次：Codex 主 agent，Claude 执行和审阅（2026-12-07，你同意后运行）
+
+- 时间：04:08:45–04:10:20（UTC），约 1.5 分钟。记录：`work/m8-e2e/runs/codex-claude-2026-12-08T04-08-45-405Z/record.json`。
+- 结果：**18 项 14 项通过，不算通过。** 失败的 4 项（`conflict`、`reviewed`、`saved`、`rechecks`）都来自同一个 runner 的错误，不是 C3Code 的问题。
+- 过程：`price` 写了 `CHANGES.md`，被送回删掉（第 1 次返工）。Claude 执行 agent 要运行 `rm CHANGES.md && git status --short`，runner 的规则只认单独的 `rm`，拒绝了两次；Claude Code 没有别的删除方法，于是没删就交了。runner 又把它送回一次，用掉第 2 次也是最后一次返工；再交回来时只能接受。合并时 `src/config.js` 冲突，没有返工可用，runner 按规则结束运行。C3Code 的行为是对的：冲突停在那里等用户，没有自动解决，没有保存，用户的分支和改动没变，停止后没有进程留下。
+- 通过的：计划、发布被拒、问题转给用户（2 个，答复正确：上限「Use 5.」，`CHANGES.md`「可以写」）、范围外送回、没有推送、没有发错的答复、没有留下进程、没有新的文件（Codex 的 SQLite 锁文件 `memories_1.sqlite-shm`、`memories_v2_1.sqlite-wal` 按你的决定列出）、没有密钥、没有「已验证」、事件没有缺口。
+- runner 修正：`&&`、`;` 连起来的命令里，每一段只读或者只是删除那个范围外的文件，就批准；允许 `2>&1` 和 `echo "---"`。同一个任务的范围外文件只送回一次，再交回来仍然有就接受，留一次返工给冲突。测试 `m8-rules.test.ts`（又加了 4 条）、`m8-runner.test.ts`。
+- Codex 主 agent 启动 1 次：插件返回之后才 `thread/start`（11.9 秒）。

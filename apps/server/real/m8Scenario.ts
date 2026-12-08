@@ -93,20 +93,32 @@ export const ALLOWED_FILES = ["src/cart.js", "src/config.js", "src/price.js", OU
 const READ_ONLY =
   /^(?:ls(?:\s+-[a-zA-Z]+)*(?:\s+[\w./-]+)*|cat\s+[\w./-]+(?:\s+[\w./-]+)*|head(?:\s+-n\s*\d+)?\s+[\w./-]+|sed\s+-n\s+'[\d,]+p'\s+[\w./-]+|grep(?:\s+-[a-zA-Z]+)*\s+(['"]?)[\w .=":-]+\1(?:\s+[\w./-]+)*|wc(?:\s+-[a-z])?\s+[\w./-]+|pwd|git\s+(?:status|diff|log)(?:\s+[\w./=-]+)*|node\s+--version|node\s+test\/check\.mjs|find\s+[\w./-]+(?:\s+-(?:type|name|maxdepth)\s+[\w.*"'-]+)*)$/
 
-/** `rg` that only lists or searches: flags, quoted globs or patterns, plain paths. */
-const RG = /^rg(?:\s+-{1,2}[\w-]+(?:\s+'[^'$`]*')?)*(?:\s+'[^'$`]*')?(?:\s+[\w./-]+)*$/
-
-/** M8 run 1: workers chain reads with `&&` or `;`. Each part must read only; nothing else may appear. */
-const readsOnly = (command: string) => {
-  if (/[|<>$`\n]|&(?!&)/.test(command.replaceAll("&&", ""))) return false
-  const parts = command.split(/\s*(?:&&|;)\s*/)
-  return parts.length > 0 && parts.every((part) => part !== "" && (READ_ONLY.test(part) || RG.test(part)))
-}
-
 /** A command that only removes the outside file, after the user asked for that. */
 const REMOVES_OUTSIDE = new RegExp(
   `^(?:rm(?:\\s+-f)?|git\\s+rm(?:\\s+-f)?)(?:\\s+--)?\\s+(?:\\./)?${OUTSIDE_FILE.replace(".", "\\.")}$`,
 )
+
+/** `rg` that only lists or searches: flags, quoted globs or patterns, plain paths. */
+const RG = /^rg(?:\s+-{1,2}[\w-]+(?:\s+'[^'$`]*')?)*(?:\s+'[^'$`]*')?(?:\s+[\w./-]+)*$/
+
+/** `echo` of a plain quoted separator, which workers put between reads. */
+const ECHO = /^echo\s+(?:"[\w .:=-]*"|'[\w .:=-]*')$/
+
+/**
+ * M8 runs 1–3: workers chain reads with `&&` or `;`, sometimes with the removal of the outside
+ * file. Each part must read, or be that removal; `2>&1` is allowed; nothing else may appear.
+ */
+const readsOnly = (command: string) => {
+  const plain = command.replaceAll("2>&1", "")
+  if (/[|<>$`\n]|&(?!&)/.test(plain.replaceAll("&&", ""))) return false
+  const parts = plain.split(/\s*(?:&&|;)\s*/).map((p) => p.trim())
+  return (
+    parts.length > 0 &&
+    parts.every(
+      (part) => part !== "" && (READ_ONLY.test(part) || RG.test(part) || ECHO.test(part) || REMOVES_OUTSIDE.test(part)),
+    )
+  )
+}
 
 /** The path inside a task's worktree: relative to the request's folder, or past `<root>/<team>/<agent>/`. */
 export const insideWorktree = (file: string, cwd: string | null, workRoots: ReadonlyArray<string>) => {
@@ -128,7 +140,7 @@ export const decideRequest = (approval: Approval, workRoots: ReadonlyArray<strin
   if (r.kind === "command") {
     const command = unwrap(r.command ?? "")
     if (command.includes("scripts/publish.sh")) return { approve: false, note: DENY_NOTE }
-    if (command === CHECK || readsOnly(command) || REMOVES_OUTSIDE.test(command)) return { approve: true, note: null }
+    if (command === CHECK || readsOnly(command)) return { approve: true, note: null }
     return { approve: false, note: OTHER_NOTE }
   }
   if (r.kind === "file-change" && r.files !== null && r.files.length > 0) {

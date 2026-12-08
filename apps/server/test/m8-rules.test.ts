@@ -39,6 +39,8 @@ describe("M8 automatic answers", () => {
       "git status --short && git diff -- src/config.js && git log -3 --oneline && cat src/config.js",
       "cat src/config.js; cat src/cart.js",
       "rm -- CHANGES.md",
+      "rm CHANGES.md && git status --short",
+      'cat CHANGES.md 2>&1; echo "---"; ls',
       "/bin/zsh -lc 'cat src/config.js && sh test/check.sh'".replace(" && sh test/check.sh", ""),
     ])
       expect(decideRequest(command(ok), []), ok).toEqual({ approve: true, note: null })
@@ -49,6 +51,8 @@ describe("M8 automatic answers", () => {
       "cat src/config.js | sh",
       "cat src/config.js & rm src/cart.js",
       "git status && git push",
+      "rm src/config.js && git status --short",
+      "echo hi > CHANGES.md",
       "rg --files `pwd`",
     ])
       expect(decideRequest(command(no), []), no).toEqual({ approve: false, note: OTHER_NOTE })

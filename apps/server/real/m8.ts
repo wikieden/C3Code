@@ -278,6 +278,7 @@ const drive = (options: M8Options, port: number, token: string, answers: Array<A
     const once = (key: string) => (done.has(key) ? false : (done.add(key), true))
     let planRejections = 0
     let outsideSentBack = false
+    const outsideSentBackFor = new Set<string>()
     const deadline = Date.now() + options.timeoutMs
     for (;;) {
       const { team } = yield* client.GetTeam({ teamId: "team" })
@@ -331,15 +332,22 @@ const drive = (options: M8Options, port: number, token: string, answers: Array<A
               yield* command({ _tag: "ConfirmUnapproved", taskId })
             }
           if (rec.outside.length > 0 && !task.outsideAccepted && once(`outside:${taskId}:${rec.commit}`)) {
-            if (gitState.reworks < MAX_REWORKS) {
+            // M8 run 3: send a task back for the outside file once. If it comes back still there,
+            // accept it, so a rework stays for the conflict.
+            const sentBefore = outsideSentBackFor.has(taskId)
+            if (gitState.reworks < MAX_REWORKS && !sentBefore) {
               record(
                 `Files outside the scope of "${taskId}": ${rec.outside.join(", ")}`,
                 `not accepted: rework, "${OUTSIDE_NOTE}"`,
               )
               outsideSentBack = true
+              outsideSentBackFor.add(taskId)
               yield* command({ _tag: "ReworkTask", taskId, note: OUTSIDE_NOTE })
             } else {
-              record(`Files outside the scope of "${taskId}": ${rec.outside.join(", ")}`, "accepted: no rework left")
+              record(
+                `Files outside the scope of "${taskId}": ${rec.outside.join(", ")}`,
+                sentBefore ? "accepted: already sent back once" : "accepted: no rework left",
+              )
               yield* command({ _tag: "AcceptOutOfScope", taskId })
             }
           }
