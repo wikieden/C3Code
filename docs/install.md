@@ -1,6 +1,6 @@
 # 安装和登录（C3Code v0.1）
 
-> 2026-12-07，M8。v0.1 从源码运行（M8 决定 E），只在 macOS 上测试过。使用前请先读 [limitations.md](limitations.md)。
+> 2026-12-08，M8。v0.1 从源码运行（M8 决定 E），只在 macOS 上测试过。C3Code 免费，按 Apache-2.0 许可证开源（见仓库的 `LICENSE`）。使用前请先读 [limitations.md](limitations.md)。
 
 ## 需要什么
 

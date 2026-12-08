@@ -1,6 +1,6 @@
 # C3Code v0.1 的限制
 
-> 2026-12-07（M8）按 M6、M7 和 M8 真实运行后的行为核对过。安装和登录见 [install.md](install.md)。依据：[ui-design.md](../ui-design.md) 4.2、4.3、4.3.1，[v0.1-plan.md](../v0.1-plan.md) 第 9 节第 6 项、第 11 节，[M4 报告](../work/m1-collab/results/M4-REPORT.md)。
+> 2026-12-08（M8）按 M6、M7 和 M8 真实运行后的行为核对过，登录部分按 M8 第 6 节的决定更新。安装和登录见 [install.md](install.md)。依据：[ui-design.md](../ui-design.md) 4.2、4.3、4.3.1，[v0.1-plan.md](../v0.1-plan.md) 第 9 节第 6 项、第 11 节，[M4 报告](../work/m1-collab/results/M4-REPORT.md)。
 
 使用前请读完这一页。这些是 v0.1 **做不到**或**不保证**的事。
 
@@ -53,7 +53,7 @@
 ## 费用
 
 - **v0.1 不能限制费用**，只限制 agent 数量（主 agent 之外最多 3 个）、委派层数（1 层）、返工次数（2 次）和每个 agent 的连续工作时间（30 分钟）。
-- dsh 按 DeepSeek API 的 token 计费，它不报告费用，C3Code 只能显示 token 数。
+- **C3Code 不显示 token 数或费用。** Claude 用 API key 时按 Anthropic API 的 token 计费，dsh 按 DeepSeek API 的 token 计费；用量请看 Claude Console 和 DeepSeek 开放平台。用订阅时消耗的是订阅额度。
 
 ## 结果
 
