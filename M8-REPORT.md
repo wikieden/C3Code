@@ -212,4 +212,4 @@ Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 
 - 数据来自通过的第 2 次和第 5 次：`test/recorded/claude-codex.jsonl`（974 行）、`codex-claude.jsonl`（813 行），共 12 次启动（主 agent、执行 agent、审阅 agent，Claude 和 Codex 都有）。
 - `apps/server/test/recorded.test.ts` 把每次启动的行按顺序交给 C3Code 的 adapter，C3Code 自己发出的回复（轮次、审批）照原样应用：**没有一行是不认识的或出错的**，每次启动都就绪，每一轮都结束（最后一轮可以被停止截断）。另有一项检查：加一行不认识的消息，测试会失败。
 - 以后 CLI 升级：跑一次真实运行，用 `make.ts` 生成新数据，再跑这个测试。
-- dsh 没有这样的数据：dsh 组合还没有通过的运行。之后通过的 dsh 运行用同样的办法加上（dsh 的行是 ACP bridge 的格式，要给测试加 ACP adapter）。
+- dsh：第 7 次通过之后加上了 `test/recorded/claude-dsh-codex.jsonl`（345 行，6 次启动：Claude 主 agent、dsh 执行 agent 4 次、Codex 审阅）。dsh 的行是 C3Code 的 ACP bridge 发出的格式，交给 ACP adapter；没有一行不认识，每次启动都就绪。dsh 的 key 在记录里本来就是 `[REDACTED]`，生成时也按你登录 shell 里的密钥变量查过。另加一项检查：dsh 的 bridge 发一行不认识的消息，测试会失败。按这份数据，第 5 节的 server 测试是 375 通过、4 跳过。

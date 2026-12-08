@@ -1,6 +1,6 @@
 /**
- * Recorded lines (M8, your decision on M5 deviation 3.3): every line real Claude Code 2.1.337
- * and Codex 0.174.0 sent in M8's passing runs, fed through C3Code's adapters in order, launch
+ * Recorded lines (M8, your decision on M5 deviation 3.3): every line real Claude Code 2.1.337,
+ * Codex 0.174.0 and dsh 0.2.2-rc.5 (through C3Code's ACP bridge) sent in M8's passing runs, fed through C3Code's adapters in order, launch
  * by launch, with C3Code's own replies (turns, approvals) applied as they were sent. No line
  * may be unknown or a fault, and every launch must get ready and end its turns. The M5 replays
  * (test/replays) stay as they were built: they replay whole teams, which real runs cannot.
@@ -12,6 +12,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import type { Adapter, AgentSignal, Hello } from "../src/adapterKit.ts"
+import { acp } from "../src/acpAdapter.ts"
 import { claude, codex } from "../src/realAdapters.ts"
 import type { Entry } from "./recorded/make.ts"
 
@@ -39,7 +40,8 @@ interface Outcome {
 /** Plays one launch through a fresh adapter, as the supervisor would. */
 export const play = (entries: ReadonlyArray<Entry>): Outcome => {
   const hello = JSON.parse(entries.find((e) => e.dir === "to")!.text) as Hello & { kind: string }
-  const adapter: Adapter = (entries[0]!.provider === "claude" ? claude : codex)({ access: hello.access ?? "none" })
+  const make = { claude, codex, dsh: acp }[entries[0]!.provider]
+  const adapter: Adapter = make({ access: hello.access ?? "none" })
   const faults: Array<{ at: number; reason: string; line: string }> = []
   const signals: Array<AgentSignal["type"]> = []
   const unknownReplies: Array<string> = []
@@ -74,8 +76,8 @@ export const play = (entries: ReadonlyArray<Entry>): Outcome => {
 }
 
 describe("recorded lines from real CLIs (M8)", () => {
-  it("has fixtures for both pairings", () => {
-    expect(files.toSorted()).toEqual(["claude-codex.jsonl", "codex-claude.jsonl"])
+  it("has fixtures for the three pairings", () => {
+    expect(files.toSorted()).toEqual(["claude-codex.jsonl", "claude-dsh-codex.jsonl", "codex-claude.jsonl"])
   })
 
   for (const file of files) {
@@ -101,6 +103,15 @@ describe("recorded lines from real CLIs (M8)", () => {
     const changed: Array<Entry> = [
       ...entries,
       { ...entries[0]!, dir: "from", text: JSON.stringify({ kind: "sdk", message: { type: "brand_new_kind" } }) },
+    ]
+    expect(play(changed).faults.length).toBeGreaterThan(0)
+  })
+
+  it("would catch a line from dsh's bridge that C3Code does not know", () => {
+    const [, entries] = [...launchesOf("claude-dsh-codex.jsonl")].find(([, e]) => e[0]!.provider === "dsh")!
+    const changed: Array<Entry> = [
+      ...entries,
+      { ...entries[0]!, dir: "from", text: JSON.stringify({ kind: "brand-new" }) },
     ]
     expect(play(changed).faults.length).toBeGreaterThan(0)
   })

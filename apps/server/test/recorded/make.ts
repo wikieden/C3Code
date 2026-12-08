@@ -5,7 +5,7 @@
  *
  * Each run folder is one M8 real run (work/m8-e2e/runs/<pairing>-<time>, ignored by Git). Its
  * raw.jsonl holds every line between C3Code and each agent's bridge, with C3Code's credential
- * already removed. This keeps the Claude Code and Codex lines, in order, per launch, and:
+ * already removed. This keeps the Claude Code, Codex and dsh (ACP bridge) lines, in order, per launch, and:
  *
  * - replaces the run's folder with {{run}} and the user's home with {{home}};
  * - replaces values no adapter reads and that say something about the account or are opaque:
@@ -31,7 +31,7 @@ const OPAQUE: Readonly<Record<string, string>> = {
 
 export interface Entry {
   readonly agent: string
-  readonly provider: "claude" | "codex"
+  readonly provider: "claude" | "codex" | "dsh"
   /** 1 for the agent's first launch. */
   readonly launch: number
   readonly dir: "to" | "from"
@@ -72,7 +72,7 @@ export const fixtureOf = (runDir: string) => {
     const row = JSON.parse(raw) as { agent_id: string; launch_id: string; direction: string; text: string }
     if (row.direction !== "to-agent" && row.direction !== "from-agent") continue
     const provider = record.team.agents[row.agent_id]?.provider
-    if (provider !== "claude" && provider !== "codex") continue
+    if (provider !== "claude" && provider !== "codex" && provider !== "dsh") continue
     if (!launches.has(row.launch_id)) {
       const n = (perAgent.get(row.agent_id) ?? 0) + 1
       perAgent.set(row.agent_id, n)
