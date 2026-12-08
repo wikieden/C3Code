@@ -43,7 +43,7 @@
 >
 > Thank you.
 
-**2026-12-08 照 Orca 的路线改了信**（[ORCA-ROUTE-PLAN.md](ORCA-ROUTE-PLAN.md)，你选了完全照 Orca，v0.1 等它做完）：加了终端里运行 `claude` 和全局 hook 的说明，以及第 4 个问题。v0.1 默认改成 Claude 用你自己的 CLI 登录以后，「API key 的真实运行」还要不要做，由你决定。
+**2026-12-08 照 Orca 的路线改了信**（[ORCA-ROUTE-PLAN.md](ORCA-ROUTE-PLAN.md)，你选了完全照 Orca，v0.1 等它做完）：加了终端里运行 `claude` 和全局 hook 的说明，以及第 4 个问题。**你的决定（2026-12-08）**：API key 的真实运行从 M8 去掉；信由你发出，M8 算完成，Anthropic 的回复改为 v0.1 的发布条件。
 
 **收到回复前**：C3Code 的文档写「请用 Anthropic API key」，不把订阅登录写成功能（M8 计划第 6 节第 1 项）。
 
