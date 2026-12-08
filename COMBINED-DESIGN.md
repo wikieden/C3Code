@@ -1,6 +1,6 @@
 # 结合 T3 Code 和 Orca 的长处、避开它们的问题：C3Code 的设计
 
-> 日期：2026-12-08。状态：**设计草稿，没有改代码**；第 4 节有要你定的事。
+> 日期：2026-12-08。状态：**第 4 节的决定已定（2026-12-08，见第 6 节）**；没有改代码。
 > 依据：[COMMUNITY-RESEARCH.md](COMMUNITY-RESEARCH.md)（issue、PR、社区评价）、[ARCHITECTURE-DEEPDIVE.md](ARCHITECTURE-DEEPDIVE.md)（源码）、[ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md)（分层和 A/R 步骤）、[ORCA-ROUTE-PLAN.md](ORCA-ROUTE-PLAN.md)（O 步骤）、两边的用户文档（T3 `docs/user`，Orca `docs/site`）。
 > 第 1 节回答「怎样结合优点、避开问题」；第 2–3 节回答「对不同类型的开发者有没有特殊设计」。
 
@@ -93,3 +93,12 @@
 
 - 游戏、机器人、AI 的需求是按这些领域的常见做法推出来的，**两个项目的 issue 里这类需求很少**（游戏、机器人几乎没有），所以没有用户数据支撑；第 3.2 节里各引擎、工具的具体参数要实测后再写进配方。
 - T3 的 Devices、Orca 的 computer use 和模拟器 skill 只读了文档，没读实现。
+
+## 6. 你的决定（2026-12-08）
+
+你选「Approve as recommended」：
+
+- **E**：第 1 节现在就并进计划：[ORCA-ROUTE-PLAN.md](ORCA-ROUTE-PLAN.md) 第 9 节、[ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md) 第 11 节；成为 v0.1 发布条件的一部分。第 3 节（四个机制和配方）放到 v0.1 之后的里程碑。
+- **F**：先服务 Web / 后端开发者；机制 2 的「独占资源」先把设计定好（事实的格式、排队规则），实现放到 v0.1 之后。
+- **G**：做守护命令：完全访问下，清单里的命令仍要批准；Claude 用 PreToolUse hook 挡住；Codex 目前挡不住，界面和 limitations.md 说明。放进 O6。
+- **H**：不做任何遥测；写进 docs 和 v0.1 的检查。
