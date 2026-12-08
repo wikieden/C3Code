@@ -19,8 +19,10 @@ Claude Code 或 Codex 的版本和测试过的不同时，C3Code 照常使用，
 ## 1. 取得源码并构建
 
 ```bash
-git clone <C3Code 的仓库地址> c3code
+git clone https://github.com/wikieden/C3Code.git c3code
 ```
+
+仓库现在是私有的，要有访问权限才能取得。
 
 ```bash
 cd c3code && corepack pnpm install --frozen-lockfile && corepack pnpm build
