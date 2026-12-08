@@ -1,6 +1,6 @@
 # 插件系统：T3 Code、Orca、dsh、Claude Code、Codex 各怎么做，C3Code 怎么做
 
-> 日期：2026-12-08。状态：**草稿，没有改代码**；第 4 节有要你定的事。
+> 日期：2026-12-08。状态：**第 4 节的决定已定（2026-12-08，见第 6 节）**；没有改代码。
 > 依据：
 > - Orca 源码（519f4982）：`skill-guides/orca-plugin-authoring/`（含 `references/manifest.md`、`cli.md`）、`src/main/plugins/`、`docs/site/content/docs/cli/skills.mdx`；
 > - T3 Code 源码（c2c02575）：`CONTRIBUTING.md`、`docs/user/{tools,workflows,outside-agents,managed-policy,t3-json}.md`；
@@ -99,3 +99,20 @@ skill 怎样装进 Claude 和 Codex，在 O5 时定。有两个办法：
 - Claude Code、Codex 的插件系统只看了命令帮助，没读文档，权限和隔离方式未核对。
 - Orca 的插件代码只读了说明文档和目录结构；「worker 不受限」来自它自己的文档（`cli.md`、`workflow.md` 里的 unsandboxed 说明），没有实测。
 - Node 权限模型能限制到什么程度（文件、子进程、网络）要按 C3Code 固定的 Node 版本（26 和 24）实测，并且它不是完整的沙箱。
+
+## 6. 你的决定（2026-12-08）
+
+你选「Approve as recommended」：
+
+- **K**：选 ①。v0.1 不做插件系统，用 3.1 的三种方式扩展：
+  - `c3code.yaml` 里自己加 agent；
+  - `c3code` skill 做成存根；
+  - MCP server 由 C3Code 统一配给 agent。
+
+  v0.1 之后如果要做，按 3.2 做：照 Orca 的分级和批准流程，能跑代码的插件在系统层面受限。
+- **J**：选折中版。
+  - 放进 v0.1：
+    - 「结果未知」：重启后，没完成的副作用不重试，出卡片让你决定；它不能算通过的证据。
+    - 「执行前落盘」的测试：数据库写不进去就不执行。
+  - 放到 v0.1 之后：信箱回放、交付物对照、jobs、goal、guard。
+  - 写进 [ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md) 第 12 节（R2、R3）。

@@ -1,6 +1,6 @@
 # DeepSeek Harness（dsh）和 T3 Code、Orca、C3Code：生态和架构对比，怎样结合
 
-> 日期：2026-12-08。状态：**决定 I 已定（照 Orca，见第 7 节）**；J 待定；K 改到 [PLUGIN-SYSTEMS.md](PLUGIN-SYSTEMS.md)。没有改代码。
+> 日期：2026-12-08。状态：**决定 I、J、K 已定（见第 7 节）**；没有改代码。
 > 依据：
 > - 本地 dsh 克隆 `/Users/wiki/Documents/GitHub/deepseek-harness`（`841f76d3`，2026-11-28，`0.2.3-alpha.3`）：`docs/architecture.md` 和 `guard`、`jobs`、`goal`、`deliverables`、`team`、`experimental/hooks-claude-code` 等包的 README；
 > - 上一份对比 [deepseek-harness-comparison.md](deepseek-harness-comparison.md)（2026-11-30），这份不重复它的细节；
@@ -134,8 +134,8 @@
   - 这取代你原来「不改 dsh 设置」的规定，**只限 C3Code 自己的区域和 hook 包**。
   - 仍然**不读 `~/.dsh` 里的登录文件**。
   - 时间照决定 C：排在 Claude、Codex 之后。
-- **J**：还没定（见 PLUGIN-SYSTEMS.md 第 4 节）。
-- **K**：你要先看各家的插件系统，见 [PLUGIN-SYSTEMS.md](PLUGIN-SYSTEMS.md)。
+- **J**（2026-12-08，折中版）：v0.1 只放「结果未知」和「执行前落盘」的测试（R3、R2，见 [ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md) 第 12 节）；信箱回放、交付物对照、jobs、goal、guard 放到 v0.1 之后。
+- **K**（2026-12-08）：看过各家后，v0.1 不做插件系统；之后照 Orca 的分级做，并补上隔离。见 [PLUGIN-SYSTEMS.md](PLUGIN-SYSTEMS.md) 第 6 节。
 
 ## 来源
 
