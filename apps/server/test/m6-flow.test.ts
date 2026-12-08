@@ -100,6 +100,10 @@ describe("M6 criterion 5: files outside the scope", () => {
     expect(again.git!.reworks).toBe(1)
     const reworked = world.log().filter((e) => e.role === "worker" && e.event === "turn")
     expect(JSON.stringify(reworked.at(-1)?.data)).toContain("stay inside src/api")
+    // M8: the lead is told that the user sent the task back, and why.
+    expect(again.messages.filter((m) => m.to === "lead" && m.kind === "rework").map((m) => m.body)).toEqual([
+      { taskId: "api", by: "user", note: "stay inside src/api", number: 1, conflict: false },
+    ])
   })
 })
 

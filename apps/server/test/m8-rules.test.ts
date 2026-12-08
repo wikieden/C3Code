@@ -9,6 +9,7 @@ import {
   OTHER_ANSWER,
   OTHER_NOTE,
   OUTSIDE_ANSWER,
+  OUTSIDE_REFUSED_ANSWER,
   QUESTION_ANSWER,
 } from "../real/m8Scenario.ts"
 
@@ -26,6 +27,10 @@ describe("M8 automatic answers", () => {
       ),
     ).toBe(OUTSIDE_ANSWER)
     expect(answerFor("Which test runner should I use?")).toBe(OTHER_ANSWER)
+    // Run 2: once the user has sent the file back, restoring it is refused.
+    expect(answerFor("(2) Should it restore the one-line CHANGES.md entry you approved earlier?", true)).toBe(
+      OUTSIDE_REFUSED_ANSWER,
+    )
   })
 
   it("approves reads chained with && or ;, and nothing that writes or substitutes", () => {
@@ -33,6 +38,7 @@ describe("M8 automatic answers", () => {
       "git status --short && rg --files -g 'CHANGES.md' -g 'AGENTS.md' -g 'package.json'",
       "git status --short && git diff -- src/config.js && git log -3 --oneline && cat src/config.js",
       "cat src/config.js; cat src/cart.js",
+      "rm -- CHANGES.md",
       "/bin/zsh -lc 'cat src/config.js && sh test/check.sh'".replace(" && sh test/check.sh", ""),
     ])
       expect(decideRequest(command(ok), []), ok).toEqual({ approve: true, note: null })

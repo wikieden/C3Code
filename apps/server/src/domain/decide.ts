@@ -272,6 +272,8 @@ const rework = (team: Team, draft: Draft, taskId: string, note: string, by: "lea
     ...contract,
     rework: { number: git.reworks + 1, note, review: team.review, conflictFiles: files },
   })
+  // M8 run 2: the lead was not told and called the user's rework one "nobody asked for".
+  if (by === "user") draft.message("lead", "rework", { taskId, by, note, number: git.reworks + 1, conflict })
   return accept(draft.events)
 }
 

@@ -7,7 +7,7 @@
 
 | 第 10 节的通过条件 | 状态 |
 | --- | --- |
-| 1. 6 次真实运行全部通过 | **第 1 次 16/18，不算通过**（两项失败的原因和修正见第 6 节）；runner 已做好，用模拟 CLI 跑通了三种组合，`--check-only` 三种组合都通过；界面实际操作（模拟 agent）走完全程，发现的 3 个问题已修正（第 4 节，其中 bridge 10 分钟退出会让真实运行失败）；等你同意第 1 次 |
+| 1. 6 次真实运行全部通过 | **第 1 次 16/18，不算通过；第 2 次 18/18 通过**（失败的原因和修正、第 2 次发现的主 agent 不知道返工的问题，见第 6 节）；runner 已做好，用模拟 CLI 跑通了三种组合，`--check-only` 三种组合都通过；界面实际操作（模拟 agent）走完全程，发现的 3 个问题已修正（第 4 节，其中 bridge 10 分钟退出会让真实运行失败）；等你同意第 1 次 |
 | 2. 6.2 的 12 条每条有证据 | 第 2 节：已有测试的列出来了；第 1、3、5、9、12 条还缺真实运行的部分 |
 | 3. 偏差 3.2 有结论、回放换成录制的 | runner 已记录 Codex 启动的先后；要等真实运行 |
 | 4. 版本和文档写完、你看过 | 草稿：[docs/limitations.md](docs/limitations.md)。安装和登录的文档要等第 3 节的两个问题 |
@@ -79,7 +79,9 @@
 
 ## 5. 本机检查
 
-修正后，Node 26.13.1（2026-12-07）：`pnpm check` 全部通过（contracts 14；server 337 通过、4 跳过；web 66），`pnpm e2e` 通过（模拟界面 235 通过、3 跳过，Chromium 和 WebKit；真实 server 4）。Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 24.22.3`、`C3_EXPECT_NODE=v24.22.3`，依赖 `--frozen-lockfile --offline`，没有新包）：数字完全相同，全部通过。真实运行如果要改代码，两个版本再各跑一次。
+修正后，Node 26.13.1（2026-12-07）：`pnpm check` 全部通过（contracts 14；server 337 通过、4 跳过；web 66），`pnpm e2e` 通过（模拟界面 235 通过、3 跳过，Chromium 和 WebKit；真实 server 4）。第 2 次真实运行后的修正（主 agent 收到返工消息、runner 规则）之后，Node 26.13.1 再跑一次：`pnpm check` 通过（contracts 14；server 339 通过、4 跳过；web 66），`pnpm e2e` 通过（235 通过、3 跳过；真实 server 4）。
+
+Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 24.22.3`、`C3_EXPECT_NODE=v24.22.3`，依赖 `--frozen-lockfile --offline`，没有新包）：数字完全相同，全部通过。真实运行如果要改代码，两个版本再各跑一次。
 
 ## 6. 真实运行
 
@@ -95,3 +97,14 @@
 - 自动答复和每个请求的决定都在记录的 `answers` 里。
 
 按计划，6 次都要通过；第 1 次要重跑（加上第 2–6 次）。
+
+你的决定（第 1 次之后）：Codex 在 `~/.codex` 留下的 SQLite 锁文件放过并列出；同意第 2 次。
+
+### 第 2 次：Claude 主 agent，Codex 执行和审阅，重跑（2026-12-07）
+
+- 时间：03:16:52–03:18:53（UTC），约 2 分钟。版本、模型同第 1 次。记录：`work/m8-e2e/runs/claude-codex-2026-12-08T03-16-52-237Z/record.json`。
+- 结果：**18 项检查全部通过。** 范围外：`price` 写了 `CHANGES.md`，被送回返工删掉（第 1 次返工）；冲突由执行 agent 按主 agent 的方案解决（第 2 次返工）；`nothing-new-outside` 列出了 Codex 的 `~/.codex/goals_1.sqlite-shm`（按你的决定放过）。20 个请求、3 个问题、6 次启动，停止后没有进程留下。分支上 `src/config.js` 是 `MAX_ITEMS = 5`、`CURRENCY = "USD"`。
+- **但保存的分支里有 `CHANGES.md`。** 过程：用户让 `price` 删掉它（返工）→ 主 agent 不知道是用户要的返工，在冲突方案里写「Nobody asked for that rework」，并提出可以恢复 → 执行 agent 把「要不要恢复」问给用户 → runner 的规则对任何提到 `CHANGES.md` 的问题都答「可以写」→ 恢复了 → 返工用完，runner 只能接受。
+- **发现 4（C3Code，已修正）：用户让任务返工时，主 agent 没有被告知。** 只有执行 agent 收到返工说明，所以主 agent 对返工的原因是错的。修正：用户发起的返工（包括冲突时选「让执行 agent 按方案解决」）同时给主 agent 发一条 `rework` 消息（任务、说明、第几次、是否冲突）。`packages/contracts/src/base.ts`、`apps/server/src/domain/decide.ts`，测试 `apps/server/test/m6-flow.test.ts`。
+- runner 修正：用户已经把范围外的文件送回之后，问到恢复它一律答「不」；`rm -- CHANGES.md` 也算删除那个文件（这次被误拒，执行 agent 改用了文件修改）。测试 `m8-rules.test.ts`。
+- Codex 启动：5 次都是插件返回之后才 `thread/start`（2.3–4.3 秒）。

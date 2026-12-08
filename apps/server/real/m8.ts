@@ -277,6 +277,7 @@ const drive = (options: M8Options, port: number, token: string, answers: Array<A
     const done = new Set<string>()
     const once = (key: string) => (done.has(key) ? false : (done.add(key), true))
     let planRejections = 0
+    let outsideSentBack = false
     const deadline = Date.now() + options.timeoutMs
     for (;;) {
       const { team } = yield* client.GetTeam({ teamId: "team" })
@@ -311,7 +312,7 @@ const drive = (options: M8Options, port: number, token: string, answers: Array<A
 
       for (const q of team.questions.filter((x) => x.status === "user"))
         if (once(`question:${q.id}`)) {
-          const answer = answerFor(q.escalation ?? q.text)
+          const answer = answerFor(q.escalation ?? q.text, outsideSentBack)
           record(`Question ${q.id} passed to the user: ${q.escalation ?? q.text}`, answer)
           yield* command({ _tag: "AnswerUserQuestion", questionId: q.id, text: answer })
         }
@@ -335,6 +336,7 @@ const drive = (options: M8Options, port: number, token: string, answers: Array<A
                 `Files outside the scope of "${taskId}": ${rec.outside.join(", ")}`,
                 `not accepted: rework, "${OUTSIDE_NOTE}"`,
               )
+              outsideSentBack = true
               yield* command({ _tag: "ReworkTask", taskId, note: OUTSIDE_NOTE })
             } else {
               record(`Files outside the scope of "${taskId}": ${rec.outside.join(", ")}`, "accepted: no rework left")
