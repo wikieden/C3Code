@@ -266,7 +266,7 @@ test("a save that fails says why and puts focus back in the branch field", async
 test("big merged changes are drawn in parts; the rest is one key away and focus follows", async ({ page }) => {
   test.setTimeout(90_000)
   const errors = errorsOf(page)
-  await open(page, "long")
+  await open(page, "long", 0, 60_000)
   await expect(page.locator("[data-finish=ready]")).toBeVisible({ timeout: 30_000 })
   await go(page, "合并后的改动", { back: true })
   await page.keyboard.press("Enter")

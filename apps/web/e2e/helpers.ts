@@ -3,15 +3,18 @@ import { expect, type Page } from "@playwright/test"
 
 export const TEAM = "login-limit"
 
-/** Opens a simulated scene. `delay` is the time per simulated step. */
-export const open = async (page: Page, scene: string, delay = 0) => {
+/**
+ * Opens a simulated scene. `delay` is the time per simulated step. `timeout` is for the long
+ * scene, which builds 2,000 messages in the page (first load on a cold development server: ~7 s).
+ */
+export const open = async (page: Page, scene: string, delay = 0, timeout = 5_000) => {
   await page.addInitScript(() => {
     ;(window as { c3announced?: Array<string> }).c3announced = []
     ;(window as { c3pointer?: number }).c3pointer = 0
     addEventListener("pointerdown", (e) => e.isTrusted && ((window as { c3pointer?: number }).c3pointer! += 1), true)
   })
   await page.goto(`/?scene=${scene}&delay=${delay}`)
-  await expect(page.locator("main")).toHaveAttribute("aria-busy", "false")
+  await expect(page.locator("main")).toHaveAttribute("aria-busy", "false", { timeout })
 }
 
 export const errorsOf = (page: Page) => {

@@ -32,7 +32,7 @@ test("long conversation: open, typing, merged changes", async ({ page }, info) =
   // Opening: from navigation to the last message on screen. The scene is built in the page
   // (2,000 commands through the server's decide/evolve), so this includes building it.
   const start = Date.now()
-  await open(page, "long")
+  await open(page, "long", 0, 60_000)
   await expect(page.getByText(LAST, { exact: false }).last()).toBeVisible({ timeout: 60_000 })
   lines.push(`load the page with the scene built in it: ${ms(Date.now() - start)}`)
 

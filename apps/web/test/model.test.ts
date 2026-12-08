@@ -194,8 +194,9 @@ describe("the merged changes (M6 GetChanges)", () => {
   })
 })
 
+const sized = (...n: ReadonlyArray<number>) => n.map((k) => ({ lines: Array.from({ length: k }) }))
+
 describe("the merged changes in parts (M7 report 4, choice B)", () => {
-  const sized = (...n: ReadonlyArray<number>) => n.map((k) => ({ lines: Array.from({ length: k }) }))
   it("takes whole files up to the line budget, at least one file", () => {
     const files = sized(100, 100, 100, 300, 700, 50)
     expect(diffPartEnd(files, 0, 500)).toBe(3)
