@@ -180,7 +180,7 @@ export const unzstd = (raw: Buffer): Buffer => {
   starts.push(raw.length)
   const out: Array<Buffer> = []
   // The magic can also occur inside a frame: grow the slice until it decompresses.
-  for (let i = 0; i < starts.length - 1; ) {
+  for (let i = 0; i < starts.length - 1;) {
     let j = i + 1
     for (; j < starts.length; j++) {
       try {
