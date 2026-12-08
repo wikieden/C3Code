@@ -2,7 +2,7 @@
  * Runs the user's installed Claude Code through the Claude Agent SDK, for one agent.
  *
  *   node claude-bridge.ts --cli <claude program> --model <id> --home-root <dir>
- *     [--auth api-key|subscription] [--home-mode own|shared --user-home <dir>] [--report <file>]
+ *     [--auth api-key|subscription] [--home-mode own|shared --user-home <dir>] [--report <file>] [--max-life-ms <ms>]
  *
  * It starts Claude Code, connects C3Code's MCP server and reports ready. Each turn
  * from C3Code goes in as one user message whose uuid is C3Code's turn id, so Claude
@@ -75,7 +75,7 @@ export const workerSettings = {
 const args = readArgs(
   process.argv.slice(2),
   ["cli", "model", "home-root"],
-  ["report", "sdk", "auth", "home-mode", "user-home"],
+  ["report", "sdk", "auth", "home-mode", "user-home", "max-life-ms"],
 )
 const auth = args.auth ?? "api-key"
 if (!isAuth(auth)) throw new Error(`unknown --auth ${auth}`)
@@ -239,6 +239,7 @@ const start = async (hello: BridgeHello) => {
   const builtinTools = hello.access === "worker-tools" ? [...WORKER_TOOLS] : []
   // M6 plan 2.6: a reviewer reads only. Plan mode, and C3Code refuses its requests anyway.
   const permissionMode = hello.role === "reviewer" ? "plan" : "default"
+  const ownTools = new Set(toolsForRole(hello.role as Role).map((name) => `mcp__${SERVER}__${name}`))
   const flagSettings = hello.access === "worker-tools" ? workerSettings : pluginSettings
   report.set("settings", {
     auth,
@@ -306,6 +307,10 @@ const start = async (hello: BridgeHello) => {
       spawnClaudeCodeProcess: spawnCli,
       canUseTool: async (toolName, input, options) => {
         report.count(`can-use-tool:${toolName}`)
+        // Plan mode (the reviewer) asks even about C3Code's own tools, whatever their policy
+        // says (M8 run 4: submit_review was asked about, denied, and the team faulted). They run
+        // without asking, as for every other role; C3Code's server checks each call.
+        if (ownTools.has(toolName)) return { behavior: "allow", updatedInput: input, toolUseID: options.toolUseID }
         const id = randomUUID()
         const answered = new Promise<PermissionAnswer>((done) => permissions.set(id, done))
         if (hello.access === "worker-tools") {
@@ -481,5 +486,11 @@ readStdin(
   () => void exit(0),
 )
 
-// Never outlive a test run that went wrong.
-setTimeout(() => void exit(9), 10 * 60_000).unref()
+// Tests pass --max-life-ms so a test run that went wrong cannot leave a bridge behind. A real
+// team has no limit: the lead lives as long as the team, and the bridge already ends when
+// C3Code closes its input (M8: a fixed 10 minutes interrupted longer teams).
+if (args["max-life-ms"] !== undefined) {
+  const ms = Number(args["max-life-ms"])
+  if (!Number.isInteger(ms) || ms <= 0) throw new Error(`bad --max-life-ms ${args["max-life-ms"]}`)
+  setTimeout(() => void exit(9), ms).unref()
+}

@@ -50,6 +50,19 @@
       ],
       "port": 5417,
       "url": "http://127.0.0.1:5417"
+    },
+    {
+      "name": "m8-ui",
+      "runtimeExecutable": "corepack",
+      "runtimeArgs": [
+        "pnpm",
+        "exec",
+        "node",
+        "apps/server/real/m8-ui.ts",
+        "5421"
+      ],
+      "port": 5421,
+      "url": "http://127.0.0.1:5421"
     }
   ]
 }

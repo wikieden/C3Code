@@ -2,7 +2,7 @@
  * Runs the user's installed Codex as `codex app-server`, one per agent.
  *
  *   node codex-bridge.ts --cli <codex program> --model <id> --home-root <dir>
- *     [--auth api-key|subscription] [--codex-home <folder>] [--home-mode own|shared] [--report <file>]
+ *     [--auth api-key|subscription] [--codex-home <folder>] [--home-mode own|shared] [--report <file>] [--max-life-ms <ms>]
  *
  * It starts Codex, opens a thread with C3Code's MCP server and C3Code's instructions
  * (`developerInstructions`), and reports ready. Each turn from C3Code goes in as
@@ -46,6 +46,8 @@ import {
   WORKER_RULES,
   WORKER_RULES_DIR,
   WORKER_RULES_FILE,
+  isReviewerRead,
+  reviewerConfigToml,
   WORKER_THREAD_POLICY,
   workerConfigToml,
 } from "./codexConfig.ts"
@@ -69,7 +71,7 @@ const READY_LIMIT_MS = 40_000
 const args = readArgs(
   process.argv.slice(2),
   ["cli", "model", "home-root"],
-  ["report", "auth", "codex-home", "home-mode"],
+  ["report", "auth", "codex-home", "home-mode", "max-life-ms"],
 )
 const auth = args.auth ?? "api-key"
 if (!isAuth(auth)) throw new Error(`unknown --auth ${auth}`)
@@ -164,6 +166,16 @@ const requestWithRetry = async (method: string, params: Json): Promise<Json> => 
   }
 }
 
+/**
+ * M8 finding 10 (your decision): a reviewer with tools reads the merged result through the shell.
+ * Codex 0.174.0 asks about every command under `untrusted`, even `cat` (M8 run 10), and C3Code
+ * refuses all of a reviewer's requests. So the bridge itself accepts a reviewer's request when
+ * Codex says every action in it only reads (read, listFiles, search) and nothing asks for more
+ * (a folder to write, network). The sandbox stays read-only with no network. Every other
+ * request goes to C3Code, which refuses it. A read that ran is recorded by C3Code's adapter,
+ * as any command that ran without C3Code's approval.
+ */
+let reviewerReads = false
 const onMessage = (message: Json) => {
   const { id, method } = message
   if (method === undefined && typeof id === "number" && pending.has(id)) {
@@ -210,6 +222,10 @@ const onMessage = (message: Json) => {
   if (method === "configWarning" && isObject(message.params)) {
     warnings.push(String(message.params.summary).slice(0, 300))
     report.set("configWarnings", warnings)
+  }
+  if (reviewerReads && id !== undefined && isReviewerRead(method, params)) {
+    report.count("reviewer-read-accepted")
+    return void write({ id, result: { decision: "accept" } })
   }
   // C3Code decides about everything else, including every request for approval.
   send({ kind: "rpc", message })
@@ -334,10 +350,17 @@ const start = async (hello: BridgeHello) => {
   mkdirSync(join(home, "tmp"), { mode: 0o700 })
   // M6 plan 2.6: a reviewer with tools still gets the read-only sandbox; only workers write.
   const worker = hello.access === "worker-tools" && hello.role !== "reviewer"
+  // M8 finding 10: a reviewer with tools reads through the shell, still in the read-only sandbox.
+  const reviewer = hello.access === "worker-tools" && hello.role === "reviewer"
+  reviewerReads = reviewer
   // Codex ignores the worker's rules unless its folder is trusted (agents/codexConfig.ts).
   const trustFolders = worker ? [process.cwd(), realpathSync(process.cwd())] : []
   if (!shared) {
-    const toml = worker ? workerConfigToml(args.model, auth) + trustToml(trustFolders) : configToml(args.model, auth)
+    const toml = worker
+      ? workerConfigToml(args.model, auth) + trustToml(trustFolders)
+      : reviewer
+        ? reviewerConfigToml(args.model, auth)
+        : configToml(args.model, auth)
     writeFileSync(join(codexHome, "config.toml"), toml, { mode: 0o600 })
   }
   if (worker) {
@@ -358,10 +381,9 @@ const start = async (hello: BridgeHello) => {
   const cliArgs = [
     "app-server",
     ...(shared
-      ? [...sharedOverrides(args.model, worker), ...(worker ? [trustOverride(trustFolders)] : [])].flatMap((o) => [
-          "-c",
-          o,
-        ])
+      ? [...sharedOverrides(args.model, worker, reviewer), ...(worker ? [trustOverride(trustFolders)] : [])].flatMap(
+          (o) => ["-c", o],
+        )
       : []),
   ]
   report.set("access", hello.access)
@@ -452,7 +474,14 @@ const start = async (hello: BridgeHello) => {
   })
   // Awaited below; this only stops an early failure from counting as unhandled.
   accountRead.catch(() => undefined)
-  const pluginsRead = shared ? enabledPlugins() : Promise.resolve<ReadonlyArray<string>>([])
+  // M8 (M5 deviation 3.2): when `plugin/installed` starts and answers, against `thread/start`.
+  if (shared) report.set("pluginsStartAt", Date.now())
+  const pluginsRead = shared
+    ? enabledPlugins().then((plugins) => {
+        report.set("pluginsDoneAt", Date.now())
+        return plugins
+      })
+    : Promise.resolve<ReadonlyArray<string>>([])
   pluginsRead.catch(() => undefined)
 
   const config = await request("config/read", { includeLayers: false, cwd: process.cwd() })
@@ -473,7 +502,9 @@ const start = async (hello: BridgeHello) => {
     cwd: process.cwd(),
     ...(hello.instructions === null ? {} : { developerInstructions: hello.instructions }),
     model: args.model,
-    approvalPolicy: worker ? WORKER_THREAD_POLICY : "on-request",
+    // A reviewer asks too (finding 10): its requests are refused, so commands that are not
+    // known reads never run, rather than run in the sandbox and stop the team.
+    approvalPolicy: worker || reviewer ? WORKER_THREAD_POLICY : "on-request",
     // Only the user approves. Any automatic reviewer stops the team (src/realAdapters.ts).
     approvalsReviewer: "user",
     sandbox: worker ? "workspace-write" : "read-only",
@@ -569,5 +600,11 @@ readStdin(
   () => void exit(0),
 )
 
-// Never outlive a test run that went wrong.
-setTimeout(() => void exit(9), 10 * 60_000).unref()
+// Tests pass --max-life-ms so a test run that went wrong cannot leave a bridge behind. A real
+// team has no limit: the lead lives as long as the team, and the bridge already ends when
+// C3Code closes its input (M8: a fixed 10 minutes interrupted longer teams).
+if (args["max-life-ms"] !== undefined) {
+  const ms = Number(args["max-life-ms"])
+  if (!Number.isInteger(ms) || ms <= 0) throw new Error(`bad --max-life-ms ${args["max-life-ms"]}`)
+  setTimeout(() => void exit(9), ms).unref()
+}

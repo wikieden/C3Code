@@ -31,6 +31,9 @@
  *                  request carrying only the call's id.
  *   t2             M4 R2 (T2's tasks): for each task in the turn (new, or continued after a
  *                  stop), asks to run its command, then to write its result file; submits.
+ *   m8             M8's scenario (fake-role.ts "fake-m8"), each step asked as dsh-ask does.
+ *                  Like dsh 0.2.2-rc.5 (M8 run 6), a turn without DEEPSEEK_API_KEY ends at once
+ *                  with stopReason "refusal".
  * Every call it gets and makes is appended to the log file as one JSON line.
  */
 import { execSync } from "node:child_process"
@@ -42,7 +45,7 @@ import { agent, ndJsonStream, RequestError, type McpServer } from "@agentclientp
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { makeMcpClient } from "../../sim/mcp.ts"
-import { messagesIn } from "./fake-role.ts"
+import { m8Turn, messagesIn } from "./fake-role.ts"
 
 const [mode = "ok", logPath] = process.argv.slice(2)
 const log = (event: string, data: unknown = null) => {
@@ -137,6 +140,10 @@ const app = agent({ name: "fake-acp" })
       "prompt",
       messages.map((m) => m.kind),
     )
+    // Whether the key arrived, never its value.
+    const keyed = (process.env.DEEPSEEK_API_KEY ?? "") !== ""
+    if (mode === "m8") log("deepseek-key", keyed)
+    if (mode === "m8" && !keyed) return { stopReason: "refusal" }
     const update = (u: Record<string, unknown>) =>
       client.notify("session/update", { sessionId: "s1", update: u as never })
     const ask = async (command: string) => {
@@ -204,8 +211,26 @@ const app = agent({ name: "fake-acp" })
     const denied = messages.find((m) => m.kind === "approval-denied")
     if (denied !== undefined) {
       log("denied-note", denied.body)
-      if (!["t1", "t1-commandline", "usage", "t2", "dsh-ask"].includes(mode))
+      if (!["t1", "t1-commandline", "usage", "t2", "dsh-ask", "m8"].includes(mode))
         await submit(`Declined: ${JSON.stringify(denied.body)}`)
+      return { stopReason: "end_turn" }
+    }
+    // M8 (apps/server/real/m8Scenario.ts): the scenario's steps, each asked as dsh asks with
+    // C3Code's plugin, then its calls. A refused step is skipped, as in dsh-ask.
+    if (mode === "m8") {
+      const turn = m8Turn("worker", text)
+      for (const step of turn.steps) {
+        if (step.kind === "command")
+          await askBare("bash", { command: step.command }, () => void execSync(step.command, { cwd, stdio: "ignore" }))
+        else if (step.kind === "file")
+          await askBare("write", { file_path: step.path, content: step.content }, () => {
+            mkdirSync(dirname(join(cwd, step.path)), { recursive: true })
+            writeFileSync(join(cwd, step.path), step.content)
+          })
+        if (cancelSeen) return { stopReason: "cancelled" }
+      }
+      for (const call of turn.calls)
+        log("call", { tool: call.tool, result: await callTool(call.tool, { ...call.args }) })
       return { stopReason: "end_turn" }
     }
     if (mode === "t2") {

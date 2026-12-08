@@ -50,6 +50,8 @@ export const realBridges = (dir: string) => {
       report,
       "--auth",
       "subscription",
+      "--max-life-ms",
+      String(10 * 60_000),
       ...(provider === "codex"
         ? ["--codex-home", codexHome, "--home-mode", "shared"]
         : ["--home-mode", "shared", "--user-home", userHome, "--sdk", join(fixtures, "fake-claude-sdk.ts")]),

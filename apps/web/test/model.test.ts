@@ -73,6 +73,11 @@ describe("pending items (one at a time, ui-design 2 and 5)", () => {
     expect(kinds("unconfirmed")).toEqual(["unconfirmed"])
     expect(kinds("blocked")).toEqual(["blocked"])
     expect(kinds("agent-stopped")).toEqual(["agent-stopped"])
+    // M8: a process that ended on its own gets the same card, worded for it.
+    const e = at("agent-exited")
+    expect(pendingItems(e.team, e.entries)).toMatchObject([
+      { kind: "agent-stopped", id: "exited:w-backend", byUser: false },
+    ])
     expect(kinds("ready")).toEqual([])
     const o = at("outside")
     const item = pendingItems(o.team, o.entries)[0]

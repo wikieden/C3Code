@@ -82,7 +82,7 @@ export const query = ({ prompt, options }: { prompt: AsyncIterable<SDKUserMessag
         agents: ["general-purpose"],
         slash_commands: ["compact"],
         model: options.model,
-        permissionMode: "default",
+        permissionMode: options.permissionMode ?? "default",
       })
     initSent = true
     if (mode === "fake-turn-hook") out.push({ type: "system", subtype: "hook_started", session_id, uuid: randomUUID() })
@@ -207,8 +207,21 @@ export const query = ({ prompt, options }: { prompt: AsyncIterable<SDKUserMessag
     // A tool use, then its result, for each call. The first reply carries the stamp.
     const replies: Array<Record<string, unknown>> = []
     for (const [i, call] of planned.entries()) {
-      if (call.tool !== "Bash") await client?.call(call.tool, { requestId: `fake-${++calls}`, ...call.args })
       const name = call.tool === "Bash" ? "Bash" : `mcp__c3code__${call.tool}`
+      // As Claude Code 2.1.337 in plan mode (M8 run 4): it asks even about tools whose policy is
+      // always_allow, and a denied call does not run.
+      const asked =
+        call.tool !== "Bash" && options.permissionMode === "plan"
+          ? ((await options.canUseTool!(name, call.args, {
+              signal: abort.signal,
+              toolUseID: `tu-${i}`,
+              requestId: randomUUID(),
+              suggestions: [],
+            })) ?? { behavior: "deny" as const, message: "fake: no answer" })
+          : { behavior: "allow" as const }
+      if (call.tool !== "Bash" && asked.behavior === "allow") {
+        await client?.call(call.tool, { requestId: `fake-${++calls}`, ...call.args })
+      }
       replies.push(
         {
           type: "assistant",
@@ -219,7 +232,14 @@ export const query = ({ prompt, options }: { prompt: AsyncIterable<SDKUserMessag
         },
         {
           type: "user",
-          message: { role: "user", content: [{ type: "tool_result", tool_use_id: `tu-${i}`, content: "ok" }] },
+          message: {
+            role: "user",
+            content: [
+              asked.behavior === "allow"
+                ? { type: "tool_result", tool_use_id: `tu-${i}`, content: "ok" }
+                : { type: "tool_result", tool_use_id: `tu-${i}`, content: asked.message, is_error: true },
+            ],
+          },
           parent_tool_use_id: null,
           uuid: randomUUID(),
           session_id,

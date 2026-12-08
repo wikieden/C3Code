@@ -369,6 +369,8 @@ export const MessageKind = Schema.Literals([
   "approval-denied",
   /** M6, to the lead: merging a task found a conflict. */
   "conflict",
+  /** M8, to the lead: the user sent a task back to its worker (with the note), so the lead knows why. */
+  "rework",
 ])
 
 const launch = { agentId: Id, launchId: Schema.String }

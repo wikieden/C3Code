@@ -13,6 +13,7 @@ import type { Capabilities, Provider } from "@c3code/contracts"
 import { ADAPTERS, capabilitiesOf, unavailableReason } from "./adapters.ts"
 import { checkVersion, makeGit } from "./git/runner.ts"
 import { DEFAULT_WEB_DIR, McpConnections, Providers, routes, WebFiles } from "./http.ts"
+import { providerSecrets } from "./providerSecrets.ts"
 import { prepareDataDir, UnsafeDataDir, writeSecretFile } from "./security/files.ts"
 import { newSecret, Security } from "./security/Security.ts"
 import * as Supervisor from "./supervisor/Supervisor.ts"
@@ -39,6 +40,12 @@ interface Config {
   readonly launchCredentialTtlMs?: number
   /** M7: the built interface to serve at /. Default: apps/web/dist in this repository. */
   readonly webDir?: string
+  /**
+   * M8: the environment variable that holds a provider's own API key. Default: dsh's
+   * DEEPSEEK_API_KEY. The server reads it once, keeps it in memory, and gives it to that
+   * provider's bridge on stdin only; agents never inherit it.
+   */
+  readonly secretEnv?: Readonly<Partial<Record<Provider, string>>>
 }
 
 const configPath = process.argv[2]
@@ -69,6 +76,10 @@ if (config.repo !== undefined) {
 
 const capabilities = capabilitiesOf(config.capabilityOverrides)
 
+const { secrets, missing } = providerSecrets(config.providers, config.secretEnv, process.env)
+// Names only, never a value.
+for (const m of missing) console.error(`${m.provider}: ${m.name} is not set, so ${m.provider} has no API key`)
+
 const supervisor = Supervisor.layer({
   mcpUrl: `http://127.0.0.1:${config.port}/mcp`,
   providers: config.providers,
@@ -81,6 +92,7 @@ const supervisor = Supervisor.layer({
   gitLog: config.gitLog,
   capabilities,
   providerEnv: config.providerEnv,
+  secrets,
 })
 
 /** M6: with a repository and worker tools, new teams use the Git layer. */

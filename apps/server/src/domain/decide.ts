@@ -272,6 +272,8 @@ const rework = (team: Team, draft: Draft, taskId: string, note: string, by: "lea
     ...contract,
     rework: { number: git.reworks + 1, note, review: team.review, conflictFiles: files },
   })
+  // M8 run 2: the lead was not told and called the user's rework one "nobody asked for".
+  if (by === "user") draft.message("lead", "rework", { taskId, by, note, number: git.reworks + 1, conflict })
   return accept(draft.events)
 }
 
@@ -823,6 +825,15 @@ const decideGitSystem = (team: Team, command: Exclude<Command, AgentCommand>): D
       if (git.review?.commit === command.commit) return accept([])
       draft.add({ _tag: "ReviewWorktreeCreated", commit: command.commit, path: command.path })
       const reviewer = own(team.agents, "reviewer")
+      // M8 run 5: the lead asked for the review when every task had a result, and reworks
+      // followed. A request the reviewer has not been sent yet gets the results as they are now.
+      const request = { goal: team.goal, results: team.results }
+      for (const m of team.messages) {
+        const waiting = m.delivery === "queued" || m.delivery === "unsent"
+        if (m.to === "reviewer" && m.kind === "review-request" && waiting && !same(m.body, request)) {
+          draft.add({ _tag: "MessageEdited", messageId: m.id, body: request })
+        }
+      }
       // A new result after a review: the same reviewer looks again, in a new session.
       if (reviewer !== undefined && hasEnded(reviewer.process)) {
         draft.add({ _tag: "ReviewRequested" })

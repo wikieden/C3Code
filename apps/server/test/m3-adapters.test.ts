@@ -6,6 +6,8 @@
 import { describe, expect, it } from "vitest"
 import {
   configToml,
+  isReviewerRead,
+  reviewerConfigToml,
   rulesLoadedFrom,
   sharedOverrides,
   WORKER_RULES,
@@ -28,6 +30,32 @@ const item = (entry: Record<string, unknown>, method = "item/completed") =>
   rpc({ method, params: { threadId: "th", turnId: "c1", item: entry } })
 
 describe("Codex with worker tools", () => {
+  it("lets Codex list MCP resources, and forbids reading one or any other server's tool (M8 run 8)", () => {
+    for (const access of ["none", "worker-tools"] as const) {
+      const a = startCodex(access)
+      for (const tool of ["list_mcp_resources", "list_mcp_resource_templates"])
+        for (const method of ["item/started", "item/completed"])
+          expect(
+            a.decode(
+              item(
+                { id: `${tool}-${method}`, type: "mcpToolCall", server: "codex", tool, status: "completed" },
+                method,
+              ),
+            ),
+            `${access} ${tool} ${method}`,
+          ).toEqual([])
+      for (const [server, tool] of [
+        ["codex", "read_mcp_resource"],
+        ["github", "list_mcp_resources"],
+        ["other", "anything"],
+      ])
+        expect(
+          a.decode(item({ id: `${server}-${tool}`, type: "mcpToolCall", server, tool, status: "completed" })),
+          `${access} ${server} ${tool}`,
+        ).toEqual(forbidden)
+    }
+  })
+
   it("passes a command request to the user and accepts only after approval", () => {
     const a = startCodex()
     const params = { threadId: "th", turnId: "c1", itemId: "i1", command: "ls -la", cwd: "/w", reason: "look" }
@@ -233,6 +261,44 @@ describe("Codex settings for a worker with tools", () => {
     expect(overrides).toContain('shell_environment_policy.inherit="all"')
     expect(overrides).toContain("sandbox_workspace_write.exclude_slash_tmp=true")
     expect(sharedOverrides("m")).toContain('shell_environment_policy.inherit="none"')
+  })
+
+  it("gives a reviewer the shell to read, still read-only, without network or environment (finding 10)", () => {
+    const toml = reviewerConfigToml("m", "subscription")
+    for (const line of [
+      'sandbox_mode = "read-only"',
+      "shell_tool = true",
+      'inherit = "none"',
+      'approval_policy = "on-request"',
+    ])
+      expect(toml).toContain(line)
+    expect(toml).not.toMatch(/workspace-write|network_access = true|danger|never/)
+    const overrides = sharedOverrides("m", false, true)
+    const keys = overrides.map((o) => o.slice(0, o.indexOf("=")))
+    expect(new Set(keys).size).toBe(keys.length)
+    expect(overrides).toContain("features.shell_tool=true")
+    expect(overrides).toContain('sandbox_mode="read-only"')
+    expect(overrides).toContain('shell_environment_policy.inherit="none"')
+    // The lead keeps no shell.
+    expect(sharedOverrides("m")).toContain("features.shell_tool=false")
+    expect(configToml("m", "subscription")).toContain("shell_tool = false")
+  })
+
+  it("accepts a reviewer's request only when every action reads and nothing more is asked (finding 10)", () => {
+    const ask = "item/commandExecution/requestApproval"
+    const read = { type: "read", command: "cat a", name: "a", path: "a" }
+    expect(isReviewerRead(ask, { commandActions: [read] })).toBe(true)
+    expect(isReviewerRead(ask, { commandActions: [read, { type: "listFiles" }, { type: "search" }] })).toBe(true)
+    for (const params of [
+      { commandActions: [] },
+      {},
+      { commandActions: [read, { type: "unknown", command: "git diff" }] },
+      { commandActions: [read], grantRoot: "/" },
+      { commandActions: [read], networkApprovalContext: { host: "x" } },
+      { commandActions: [read], additionalPermissions: { fileSystem: {} } },
+    ])
+      expect(isReviewerRead(ask, params), JSON.stringify(params)).toBe(false)
+    expect(isReviewerRead("item/fileChange/requestApproval", { commandActions: [read] })).toBe(false)
   })
 
   it("asks for untrusted in the thread, with rules that make Codex ask or refuse", () => {

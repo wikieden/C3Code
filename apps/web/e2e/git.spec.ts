@@ -138,6 +138,24 @@ for (const [scene, button, decided] of [
   })
 }
 
+for (const scene of ["outside", "unconfirmed"] as const) {
+  test(`${scene}: the card can send the task back instead, before every task is done`, async ({ page }) => {
+    await open(page, scene, 10)
+    const tray = page.locator("#tray")
+    await tray.getByRole("button", { name: "让它返工" }).click()
+    await expect(tray.getByRole("textbox", { name: "希望怎么修改" })).toBeFocused()
+    await tray.getByRole("button", { name: "发送返工要求" }).click()
+    await expect(tray.getByRole("alert")).toHaveText("请写下希望怎么修改。")
+    await tray.getByRole("button", { name: "取消" }).click()
+    await expect(tray.getByRole("button", { name: "让它返工" })).toBeFocused()
+    await tray.getByRole("button", { name: "让它返工" }).click()
+    await tray.getByRole("textbox", { name: "希望怎么修改" }).fill("只改范围里的文件。")
+    await tray.getByRole("button", { name: "发送返工要求" }).click()
+    await expect(page.locator("[data-record=rework]")).toBeVisible()
+    expect(await team<number>(page, ".git.reworks")).toBe(1)
+  })
+}
+
 test("a failed save says why and can be tried again with another name", async ({ page }) => {
   await open(page, "save-failed", 10)
   await expect(page.locator("[data-finish]")).toContainText("a branch named main already exists")
@@ -192,6 +210,15 @@ test("stop one agent from its panel; the team goes on; then continue it", async 
   await expect(page.locator("#tray")).toHaveCount(0)
   await expect.poll(() => team<string>(page, ".agents['w-backend'].process")).toBe("running")
   expect(errors).toEqual([])
+})
+
+test("an agent whose process ended on its own is shown, and can be continued", async ({ page }) => {
+  await open(page, "agent-exited", 10)
+  await expect(page.locator("#tray-heading")).toContainText("的进程意外结束了")
+  await expect(page.locator("#tray")).toContainText("C3Code 不会自动重启它")
+  await page.locator("#tray").getByRole("button", { name: "让它继续" }).click()
+  await expect(page.locator("#tray")).toHaveCount(0)
+  await expect.poll(() => team<string>(page, ".agents['w-backend'].process")).toBe("running")
 })
 
 test("a message straight to one agent; the lead gets it too", async ({ page }) => {

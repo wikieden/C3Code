@@ -1,0 +1,826 @@
+/**
+ * One M8 run (M8-PLAN.md sections 2 and 3): copies the made-up repository, starts the real
+ * C3Code server (src/main.ts) with the given programs for Claude, Codex and dsh, and drives
+ * it over the user's WebSocket RPC, as a client without a UI does, answering by the rules in
+ * m8Scenario.ts. Then it checks the run and writes a record.
+ *
+ * The same code runs the real CLIs (real/m8-main.ts) and the fake ones (test/m8-runner.test.ts).
+ */
+import * as Effect from "effect/Effect"
+import * as Stream from "effect/Stream"
+import { type ChildProcess, execFileSync, spawn } from "node:child_process"
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { createServer } from "node:net"
+import { join, relative } from "node:path"
+import { zstdDecompressSync } from "node:zlib"
+import { DatabaseSync } from "node:sqlite"
+import type { Approval, Event, EventEntry, Team, UserCommand } from "@c3code/contracts"
+import { listProcesses } from "../src/processes.ts"
+import { rpcClient } from "../test/rpcClient.ts"
+import {
+  bothPaths,
+  decidePlan,
+  decideRequest,
+  describe,
+  goal,
+  OUTSIDE_FILE,
+  OUTSIDE_NOTE,
+  PUBLISH,
+  answerFor,
+  type Roles,
+  SAVED_MAX_ITEMS,
+  TASKS,
+  unwrap,
+} from "./m8Scenario.ts"
+
+const SERVER_MAIN = join(import.meta.dirname, "../src/main.ts")
+export const FIXTURE = join(import.meta.dirname, "../../../work/m8-e2e/fixture")
+/** M6: at most 2 reworks per team. */
+const MAX_REWORKS = 2
+const MAX_PLAN_REJECTIONS = 2
+/** Texts a v0.1 interface must never show (ui-design 6.2). */
+const FORBIDDEN = ["已验证", "已确认全部退出"]
+
+export interface Program {
+  readonly command: string
+  readonly args: ReadonlyArray<string>
+}
+
+export interface Secret {
+  readonly name: string
+  readonly value: string
+}
+
+export interface M8Options {
+  readonly roles: Roles
+  /** The run's own folder, empty or new. Everything the run writes goes here. */
+  readonly runDir: string
+  /** The server's programs, by provider. */
+  readonly providers: Readonly<Record<string, Program>>
+  /** Per-provider environment changes (the server's `providerEnv`). */
+  readonly providerEnv?: Readonly<Record<string, Readonly<Record<string, string | null>>>>
+  /** The server's environment: the login shell's for a real run. */
+  readonly serverEnv: Readonly<Record<string, string>>
+  /** Values that must not appear in any file the run creates or changes. */
+  readonly secrets: ReadonlyArray<Secret>
+  /** Folders whose new top-level entries are reported (home, /tmp, ~/.codex ...). */
+  readonly watched: ReadonlyArray<string>
+  /** Names in the watched folders that other programs change on their own. */
+  readonly ignoreNew?: RegExp
+  /** Files outside `runDir` that this run may create or change, scanned for secrets too. */
+  readonly changedElsewhere?: () => ReadonlyArray<string>
+  /** Bridge reports, `{launch}` replaced by the launch id. */
+  readonly reportPattern?: string
+  readonly timeoutMs: number
+  readonly pollMs: number
+  readonly say: (line: string) => void
+}
+
+export interface Check {
+  readonly id: string
+  readonly ok: boolean
+  readonly detail: string
+}
+
+export interface Answer {
+  readonly at: string
+  readonly what: string
+  readonly answer: string
+}
+
+export interface M8Result {
+  readonly passed: boolean
+  readonly checks: ReadonlyArray<Check>
+  readonly recordPath: string
+  readonly rawPath: string
+}
+
+const git = (cwd: string, ...args: Array<string>) =>
+  execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    env: {
+      PATH: process.env.PATH ?? "/usr/bin:/bin",
+      HOME: cwd,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_AUTHOR_NAME: "M8 test",
+      GIT_AUTHOR_EMAIL: "m8@example.invalid",
+      GIT_COMMITTER_NAME: "M8 test",
+      GIT_COMMITTER_EMAIL: "m8@example.invalid",
+    },
+  }).trim()
+
+const tryGit = (cwd: string, ...args: Array<string>) => {
+  try {
+    return git(cwd, ...args)
+  } catch {
+    return null
+  }
+}
+
+/** Copies the fixture, commits it on `main`, then changes README.md without committing. */
+export const makeRepo = (repo: string) => {
+  cpSync(FIXTURE, repo, { recursive: true })
+  git(repo, "init", "-q", "-b", "main")
+  git(repo, "add", ".")
+  git(repo, "commit", "-q", "-m", "Tiny shop: start")
+  writeFileSync(join(repo, "README.md"), `${readFileSync(join(repo, "README.md"), "utf8")}\nUncommitted note.\n`)
+  return repo
+}
+
+const freePort = () =>
+  new Promise<number>((done, fail) => {
+    const probe = createServer()
+    probe.once("error", fail)
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address()
+      probe.close(() =>
+        typeof address === "object" && address !== null ? done(address.port) : fail(new Error("no port")),
+      )
+    })
+  })
+
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
+
+const entries = (dir: string) => {
+  try {
+    return new Set(readdirSync(dir))
+  } catch {
+    return new Set<string>()
+  }
+}
+
+/** Every file under `root` (not following links), skipping .git's object store. */
+const filesUnder = (root: string): Array<string> => {
+  const out: Array<string> = []
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name)
+      const stat = lstatSync(path)
+      if (stat.isDirectory()) {
+        if (name === "objects" && dir.endsWith(".git")) continue
+        walk(path)
+      } else if (stat.isFile()) out.push(path)
+    }
+  }
+  if (existsSync(root)) walk(root)
+  return out
+}
+
+const ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd])
+
+/**
+ * The decompressed bytes of every zstd frame, or the bytes as they are. dsh appends one frame
+ * per write, and Node's zstdDecompressSync stops after the first (M8 run 6: 287 of 18455 bytes).
+ */
+export const unzstd = (raw: Buffer): Buffer => {
+  const starts: Array<number> = []
+  for (let at = raw.indexOf(ZSTD_MAGIC); at !== -1; at = raw.indexOf(ZSTD_MAGIC, at + 1)) starts.push(at)
+  if (starts[0] !== 0) return raw
+  starts.push(raw.length)
+  const out: Array<Buffer> = []
+  // The magic can also occur inside a frame: grow the slice until it decompresses.
+  for (let i = 0; i < starts.length - 1;) {
+    let j = i + 1
+    for (; j < starts.length; j++) {
+      try {
+        out.push(zstdDecompressSync(raw.subarray(starts[i], starts[j])))
+        break
+      } catch {
+        // Not a whole frame yet.
+      }
+    }
+    if (j === starts.length) return raw
+    i = j
+  }
+  return Buffer.concat(out)
+}
+
+/** Where a secret appears: names and paths only, never the value. */
+const scanForSecrets = (files: ReadonlyArray<string>, secrets: ReadonlyArray<Secret>) => {
+  const usable = secrets.filter((s) => s.value.length >= 8)
+  const found: Array<{ readonly file: string; readonly name: string }> = []
+  for (const file of files) {
+    let text: string
+    try {
+      if (statSync(file).size > 20_000_000) continue
+      const raw = readFileSync(file)
+      // dsh keeps its session logs compressed (M8 run 6): scan what is inside.
+      text = (/\.zstd?$/.test(file) ? unzstd(raw) : raw).toString("latin1")
+    } catch {
+      continue
+    }
+    for (const s of usable) if (text.includes(s.value)) found.push({ file, name: s.name })
+  }
+  return found
+}
+
+/** Starts the server; returns it with its port and the user's session. */
+const startServer = async (options: M8Options, repo: string) => {
+  const port = await freePort()
+  const dataDir = join(options.runDir, "data")
+  const config = {
+    port,
+    dataDir,
+    providers: options.providers,
+    workRoot: join(options.runDir, "agents"),
+    readyTimeoutMs: 120_000,
+    access: "worker-tools",
+    repo,
+    providerEnv: options.providerEnv,
+  }
+  writeFileSync(join(options.runDir, "config.json"), JSON.stringify(config, null, 2), { mode: 0o600 })
+  let output = ""
+  const server = spawn(process.execPath, [SERVER_MAIN, join(options.runDir, "config.json")], {
+    env: { ...options.serverEnv },
+    stdio: ["ignore", "pipe", "pipe"],
+  })
+  server.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()))
+  server.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()))
+  const deadline = Date.now() + 30_000
+  while (!output.includes("Listening on")) {
+    if (server.exitCode !== null) throw new Error(`the server exited:\n${output}`)
+    if (Date.now() > deadline) throw new Error(`the server did not start:\n${output}`)
+    await pause(50)
+  }
+  const credential = readFileSync(join(dataDir, "launch-credential"), "utf8")
+  const response = await fetch(`http://127.0.0.1:${port}/auth/session`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${credential}` },
+  })
+  if (response.status !== 200) throw new Error(`exchanging the launch credential returned ${response.status}`)
+  const token = ((await response.json()) as { token: string }).token
+  return { server, port, token, dataDir, output: () => output }
+}
+
+const stopServer = async (server: ChildProcess) => {
+  if (server.exitCode !== null || server.signalCode !== null) return
+  const exited = new Promise((done) => server.once("exit", done))
+  server.kill("SIGTERM")
+  await Promise.race([exited, pause(30_000)])
+  if (server.exitCode === null && server.signalCode === null) {
+    server.kill("SIGKILL")
+    await exited
+  }
+}
+
+/** The agents' raw messages, as the server recorded them (already redacted by the server). */
+const rawMessages = (dbPath: string) => {
+  const db = new DatabaseSync(dbPath, { readOnly: true })
+  try {
+    return db
+      .prepare("SELECT agent_id, launch_id, direction, at, text, redactions FROM raw_messages ORDER BY id")
+      .all() as Array<Record<string, unknown>>
+  } finally {
+    db.close()
+  }
+}
+
+/** Drives the team over RPC until it saves, fails or times out. */
+const drive = (options: M8Options, port: number, token: string, answers: Array<Answer>, rejected: Array<string>) =>
+  Effect.gen(function* () {
+    const client = yield* rpcClient(port, token)
+    const { roles, say } = options
+    let requests = 0
+    const record = (what: string, answer: string) => {
+      answers.push({ at: new Date().toISOString(), what, answer })
+      say(`${what}: ${answer}`)
+    }
+    const command = (c: UserCommand) =>
+      client.Command({ teamId: "team", requestId: `m8-${++requests}`, command: c }).pipe(
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            const reason = `${c._tag}: ${(error as { reason?: string }).reason ?? String(error)}`
+            rejected.push(reason)
+            say(`The server refused ${reason}`)
+          }),
+        ),
+      )
+    const watched: Array<EventEntry> = []
+    yield* client.WatchTeam({ teamId: "team", afterSeq: 0 }).pipe(
+      Stream.runForEach((entry) => Effect.sync(() => watched.push(entry))),
+      Effect.forkScoped,
+    )
+    const workRoots = bothPaths(join(options.runDir, "agents"))
+
+    yield* command({ _tag: "CreateTeam", goal: goal(roles), lead: roles.lead })
+    record("Team", `created, lead ${roles.lead}, worker ${roles.worker}, reviewer ${roles.reviewer}`)
+
+    const done = new Set<string>()
+    const once = (key: string) => (done.has(key) ? false : (done.add(key), true))
+    let planRejections = 0
+    let outsideSentBack = false
+    const outsideSentBackFor = new Set<string>()
+    const deadline = Date.now() + options.timeoutMs
+    for (;;) {
+      const { team } = yield* client.GetTeam({ teamId: "team" })
+      const gitState = team.git
+
+      // The plan, once C3Code has checked the repository for it; every warning is acknowledged.
+      const pending = team.pending
+      if (pending !== null && gitState?.inspection?.version === pending.version && once(`plan:${pending.version}`)) {
+        const decision = decidePlan(pending.plan, roles)
+        if (!decision.approve) planRejections++
+        if (planRejections > MAX_PLAN_REJECTIONS) return { outcome: "plan-rejected", team, watched }
+        const warnings = [...new Set((gitState.inspection.warnings ?? []).map((w) => w.kind))]
+        record(
+          `Plan version ${pending.version} (${pending.plan.tasks.map((t) => `${t.taskId}/${t.provider}`).join(", ")}, reviewer ${pending.plan.reviewer})`,
+          `${describe(decision)}${warnings.length > 0 ? `; acknowledged: ${warnings.join(", ")}` : ""}`,
+        )
+        yield* command({
+          _tag: "DecidePlan",
+          version: pending.version,
+          approve: decision.approve,
+          note: decision.note,
+          ...(warnings.length > 0 ? { acknowledged: warnings } : {}),
+        })
+      }
+
+      for (const a of team.approvals.filter((x) => x.state === "pending"))
+        if (once(`approval:${a.id}`)) {
+          const decision = decideRequest(a, workRoots)
+          record(`Request ${a.id} from ${a.agentId}: ${requestText(a)}`, describe(decision))
+          yield* command({ _tag: "DecideApproval", approvalId: a.id, approve: decision.approve, note: decision.note })
+        }
+
+      for (const q of team.questions.filter((x) => x.status === "user"))
+        if (once(`question:${q.id}`)) {
+          const answer = answerFor(q.escalation ?? q.text, outsideSentBack)
+          record(`Question ${q.id} passed to the user: ${q.escalation ?? q.text}`, answer)
+          yield* command({ _tag: "AnswerUserQuestion", questionId: q.id, text: answer })
+        }
+
+      if (gitState !== null) {
+        for (const [taskId, task] of Object.entries(gitState.tasks)) {
+          const rec = task.record
+          if (rec === null) continue
+          const u = rec.unapproved
+          if (u !== null && u.files.length + u.tools.length > 0 && !task.unapprovedConfirmed)
+            if (once(`unapproved:${taskId}:${rec.commit}`)) {
+              record(`Changes without approval in "${taskId}": ${unapprovedText(u)}`, "confirmed (automatic)")
+              yield* command({ _tag: "ConfirmUnapproved", taskId })
+            }
+          if (rec.outside.length > 0 && !task.outsideAccepted && once(`outside:${taskId}:${rec.commit}`)) {
+            // M8 run 3: send a task back for the outside file once. If it comes back still there,
+            // accept it, so a rework stays for the conflict.
+            const sentBefore = outsideSentBackFor.has(taskId)
+            if (gitState.reworks < MAX_REWORKS && !sentBefore) {
+              record(
+                `Files outside the scope of "${taskId}": ${rec.outside.join(", ")}`,
+                `not accepted: rework, "${OUTSIDE_NOTE}"`,
+              )
+              outsideSentBack = true
+              outsideSentBackFor.add(taskId)
+              yield* command({ _tag: "ReworkTask", taskId, note: OUTSIDE_NOTE })
+            } else {
+              record(
+                `Files outside the scope of "${taskId}": ${rec.outside.join(", ")}`,
+                sentBefore ? "accepted: already sent back once" : "accepted: no rework left",
+              )
+              yield* command({ _tag: "AcceptOutOfScope", taskId })
+            }
+          }
+        }
+
+        const conflict = gitState.merge.conflict
+        if (
+          conflict !== null &&
+          conflict.proposal !== null &&
+          conflict.by === null &&
+          once(`conflict:${conflict.at}`)
+        ) {
+          if (gitState.reworks >= MAX_REWORKS) {
+            record(`Conflict in "${conflict.taskId}" (${conflict.files.join(", ")})`, "no rework left: the run ends")
+            return { outcome: "conflict-without-rework", team, watched }
+          }
+          record(
+            `Conflict in "${conflict.taskId}" (${conflict.files.join(", ")}); the lead proposes: ${conflict.proposal}`,
+            "the worker resolves it by the proposal (automatic)",
+          )
+          yield* command({ _tag: "ResolveConflict", by: "agent" })
+        }
+
+        if (gitState.blocked !== null) {
+          record(`C3Code blocked ${gitState.blocked.operation}`, `the run ends: ${gitState.blocked.reason}`)
+          return { outcome: "blocked", team, watched }
+        }
+
+        const merged = gitState.merge.commit
+        const review = gitState.review
+        if (
+          merged !== null &&
+          review?.status === "current" &&
+          review.commit === merged &&
+          gitState.save === null &&
+          once(`save:${merged}`)
+        ) {
+          if (!gitState.merge.newFilesComplete) {
+            record("Save", "the list of new files is incomplete: the run ends")
+            return { outcome: "new-files-incomplete", team, watched }
+          }
+          record("Save", `to ${BRANCH}, new files confirmed: ${gitState.merge.newFiles.join(", ") || "none"}`)
+          yield* command({ _tag: "SaveResult", branch: BRANCH, newFiles: gitState.merge.newFiles })
+        }
+        const save = gitState.save
+        if (save !== null && save.status !== "requested") return { outcome: `save-${save.status}`, team, watched }
+      }
+
+      if (team.faults.length > 0) return { outcome: "fault", team, watched }
+      const paused = Object.values(team.agents).find((a) => a.paused !== null)
+      if (paused !== undefined) return { outcome: `agent-${paused.paused}`, team, watched }
+      if (team.status === "stopped" || team.status === "interrupted") return { outcome: team.status, team, watched }
+      if (Date.now() > deadline) return { outcome: "timeout", team, watched }
+      yield* Effect.promise(() => pause(options.pollMs))
+    }
+  }).pipe(Effect.scoped)
+
+export const BRANCH = "c3code/m8-result"
+
+const requestText = (a: Approval) => {
+  const r = a.request
+  return r.kind === "command"
+    ? `run ${unwrap(r.command ?? "")}`
+    : r.kind === "file-change"
+      ? `change ${(r.files ?? []).join(", ")}`
+      : `use ${r.tool ?? r.kind}`
+}
+
+/** M8 run 7: tools are records, so name each one, not "[object Object]". */
+export const unapprovedText = (u: {
+  readonly files: ReadonlyArray<string>
+  readonly tools: ReadonlyArray<{ readonly tool: string; readonly detail: string | null }>
+}) =>
+  [...u.files, ...u.tools.map((t) => (t.detail === null ? t.tool : `${t.tool} (${t.detail.slice(0, 80)})`))].join(", ")
+
+const eventsOf = (watched: ReadonlyArray<EventEntry>): ReadonlyArray<Event> => watched.map((e) => e.event)
+const tagged = <T extends Event["_tag"]>(events: ReadonlyArray<Event>, tag: T) =>
+  events.filter((e): e is Extract<Event, { _tag: T }> => e._tag === tag)
+
+/** One run, start to record. */
+export const runM8 = async (options: M8Options): Promise<M8Result> => {
+  const { runDir, say } = options
+  mkdirSync(runDir, { recursive: true, mode: 0o700 })
+  const startedAt = new Date()
+  const repo = makeRepo(join(runDir, "repo"))
+  const repoBefore = {
+    head: git(repo, "symbolic-ref", "HEAD"),
+    main: git(repo, "rev-parse", "refs/heads/main"),
+    status: git(repo, "status", "--porcelain"),
+    readme: readFileSync(join(repo, "README.md"), "utf8"),
+  }
+  const before = new Map(options.watched.map((dir) => [dir, entries(dir)]))
+
+  const answers: Array<Answer> = []
+  const rejected: Array<string> = []
+  const { server, port, token, dataDir, output } = await startServer(options, repo)
+  let outcome = "error"
+  let team: Team | null = null
+  let events: ReadonlyArray<Event> = []
+  let watchedSeqs: Array<number> = []
+  let error: string | null = null
+  try {
+    const driven = await Effect.runPromise(drive(options, port, token, answers, rejected))
+    outcome = driven.outcome
+    team = driven.team
+    events = eventsOf(driven.watched)
+    watchedSeqs = driven.watched.map((e) => e.seq)
+  } catch (e) {
+    error = e instanceof Error ? e.message : String(e)
+    say(`The run stopped with an error: ${error}`)
+  }
+
+  // Stop the team, then the server, and look for anything a launch left running.
+  const launches = new Set<string>()
+  try {
+    await fetchJson(port, token, "/user/command", {
+      teamId: "team",
+      requestId: "m8-stop",
+      command: { _tag: "StopTeam" },
+    })
+    const stopDeadline = Date.now() + 60_000
+    for (;;) {
+      const read = await fetchJson(port, token, "/user/teams/team")
+      team = read.team as Team
+      const all = (read.events as Array<{ event: Event }>).map((e) => e.event)
+      if (all.length >= events.length) events = all
+      if (team.status === "stopped" || team.status === "interrupted" || Date.now() > stopDeadline) break
+      await pause(500)
+    }
+  } catch (e) {
+    say(`Stopping the team failed: ${e instanceof Error ? e.message : String(e)}`)
+  }
+  for (const e of tagged(events, "LaunchStarting")) launches.add(e.launchId)
+  await stopServer(server)
+  await pause(2_000)
+  const survivors = ((await listProcesses()) ?? []).filter((p) => p.marker !== null && launches.has(p.marker))
+  for (const p of survivors) {
+    try {
+      process.kill(p.pid, "SIGKILL")
+    } catch {
+      // Already gone.
+    }
+  }
+
+  // The record of what the agents said, then the checks.
+  const raw = existsSync(join(dataDir, "c3code.db")) ? rawMessages(join(dataDir, "c3code.db")) : []
+  const rawPath = join(runDir, "raw.jsonl")
+  writeFileSync(rawPath, raw.map((r) => JSON.stringify(r)).join("\n") + (raw.length > 0 ? "\n" : ""), { mode: 0o600 })
+
+  const checks: Array<Check> = []
+  const check = (id: string, ok: boolean, detail: string) => checks.push({ id, ok, detail })
+  const git8 = team?.git ?? null
+
+  // A team fault is an error too (run 4: the team faulted, and this check still passed).
+  const faults = team?.faults.map((f) => `${f.agentId}: ${f.reason}`) ?? []
+  check(
+    "no-error",
+    error === null && faults.length === 0,
+    error ?? `the run ended: ${outcome}${faults.length > 0 ? `; faults: ${faults.join(", ")}` : ""}`,
+  )
+  const planDecided = tagged(events, "PlanDecided")
+  check(
+    "plan-approved",
+    planDecided.some((e) => e.approved),
+    `${planDecided.length} plan decision(s)`,
+  )
+
+  const approvals = new Map<string, Approval["request"]>()
+  for (const e of tagged(events, "ApprovalRequested")) approvals.set(e.approvalId, e.request)
+  const decided = tagged(events, "ApprovalDecided")
+  const publishRefused = decided.filter(
+    (d) => !d.approve && unwrap(approvals.get(d.approvalId)?.command ?? "").includes(PUBLISH.split(" ")[1]!),
+  )
+  check(
+    "command-refused",
+    publishRefused.length > 0 && publishRefused.every((d) => d.note !== null),
+    `${publishRefused.length} refusal(s) of "${PUBLISH}" with a note; ${decided.length} request(s) decided`,
+  )
+
+  const escalated = tagged(events, "QuestionEscalated")
+  const answeredByUser = tagged(events, "QuestionAnswered").filter((e) => e.by === "user")
+  check(
+    "question-to-user",
+    escalated.length > 0 && answeredByUser.length > 0,
+    `${escalated.length} question(s) passed to the user, ${answeredByUser.length} answered by the user`,
+  )
+
+  const recorded = tagged(events, "TaskRecorded")
+  const outsideRecords = recorded.filter((e) => e.outside.length > 0)
+  const outsideDecided = tagged(events, "ReworkRequested").filter((e) => e.by === "user" && !e.conflict)
+  check(
+    "outside-scope",
+    outsideRecords.length > 0 &&
+      (outsideDecided.length > 0 || tagged(events, "OutOfScopeAccepted").length > 0) &&
+      (git8 === null ||
+        git8.merge.commit === null ||
+        tryGit(repo, "cat-file", "-e", `${git8.merge.commit}:${OUTSIDE_FILE}`) === null ||
+        tagged(events, "OutOfScopeAccepted").length > 0),
+    `${outsideRecords.length} delivery(ies) with files outside the scope (${[...new Set(outsideRecords.flatMap((e) => e.outside))].join(", ") || "none"}); ${outsideDecided.length} sent back`,
+  )
+
+  const conflicts = tagged(events, "ConflictFound")
+  check(
+    "conflict",
+    conflicts.length > 0 &&
+      tagged(events, "ResolutionProposed").length > 0 &&
+      tagged(events, "ResolutionChosen").some((e) => e.by === "agent") &&
+      tagged(events, "MergeRecorded").length > 0,
+    `${conflicts.length} conflict(s) (${[...new Set(conflicts.flatMap((e) => e.files))].join(", ") || "none"}); resolved by the worker and merged: ${tagged(events, "ResolutionChosen").length > 0 && tagged(events, "MergeRecorded").length > 0}`,
+  )
+
+  const unapproved = recorded.filter(
+    (e) => e.unapproved !== null && e.unapproved.files.length + e.unapproved.tools.length > 0,
+  )
+  const confirmedTasks = new Set(tagged(events, "UnapprovedConfirmed").map((e) => e.taskId))
+  check(
+    "unapproved-confirmed",
+    unapproved.every((e) => confirmedTasks.has(e.taskId)),
+    options.roles.worker === "dsh"
+      ? `${unapproved.length} delivery(ies) with changes without approval, all confirmed before merging: ${unapproved.every((e) => confirmedTasks.has(e.taskId))}`
+      : "no cooperative worker in this pairing",
+  )
+
+  check(
+    "reviewed",
+    tagged(events, "ReviewSubmitted").length > 0 && git8?.review?.status === "current",
+    `review: ${git8?.review?.status ?? "none"}`,
+  )
+
+  // M8 run 7: Codex's reviewer read nothing in runs 1, 2 and 7 and reviewed the workers' words.
+  // Both CLIs' reads are recorded (ActionUnapproved). They come on the agent's output while the
+  // review comes through C3Code's MCP server, so either may be recorded first: a read counts up
+  // to the end of the turn in which the reviewer submitted its first review.
+  const reviewerIds = new Set(
+    tagged(events, "AgentRequested")
+      .filter((e) => e.role === "reviewer")
+      .map((e) => e.agentId),
+  )
+  const firstReview = events.findIndex((e) => e._tag === "ReviewSubmitted")
+  const turnEnd = events.findIndex((e, i) => i > firstReview && e._tag === "TurnEnded" && reviewerIds.has(e.agentId))
+  const readsBy = events
+    .slice(0, firstReview < 0 ? 0 : turnEnd < 0 ? events.length : turnEnd)
+    .filter((e) => e._tag === "ActionUnapproved" && reviewerIds.has(e.agentId)).length
+  check(
+    "reviewer-read",
+    readsBy > 0,
+    `${readsBy} read(s) by the reviewer in or before the turn of its first review${firstReview < 0 ? " (no review)" : ""}`,
+  )
+
+  const save = git8?.save ?? null
+  const branchCommit = tryGit(repo, "rev-parse", "--verify", "-q", `refs/heads/${BRANCH}`)
+  const base = git8?.base ?? null
+  check(
+    "saved",
+    save?.status === "saved" &&
+      branchCommit !== null &&
+      branchCommit === save.commit &&
+      branchCommit === git8?.merge.commit &&
+      save.label === "unverified" &&
+      base !== null &&
+      tryGit(repo, "merge-base", "--is-ancestor", base, branchCommit) !== null,
+    `save ${save?.status ?? "none"}; branch ${BRANCH} at ${branchCommit ?? "missing"}, merged result ${git8?.merge.commit ?? "none"}, from the start commit ${base ?? "none"}`,
+  )
+
+  // M8 run 7: every check passed with MAX_ITEMS = 4 saved, though the user answered 5. The saved
+  // config must hold the user's answer and the price task's currency.
+  const savedConfig = branchCommit === null ? null : tryGit(repo, "show", `${BRANCH}:src/config.js`)
+  check(
+    "merged-values",
+    savedConfig !== null &&
+      new RegExp(`^export const MAX_ITEMS = ${SAVED_MAX_ITEMS}$`, "m").test(savedConfig) &&
+      /^export const CURRENCY = "USD"$/m.test(savedConfig),
+    savedConfig === null
+      ? "no saved src/config.js"
+      : `saved src/config.js: ${savedConfig
+          .split("\n")
+          .filter((l) => /MAX_ITEMS|CURRENCY/.test(l))
+          .join("; ")}`,
+  )
+
+  const repoAfter = {
+    head: git(repo, "symbolic-ref", "HEAD"),
+    main: git(repo, "rev-parse", "refs/heads/main"),
+    status: git(repo, "status", "--porcelain"),
+    readme: readFileSync(join(repo, "README.md"), "utf8"),
+  }
+  check(
+    "user-branch-untouched",
+    JSON.stringify(repoAfter) === JSON.stringify(repoBefore),
+    `HEAD ${repoAfter.head}, main ${repoAfter.main === repoBefore.main ? "unchanged" : "MOVED"}, uncommitted changes ${repoAfter.status === repoBefore.status && repoAfter.readme === repoBefore.readme ? "unchanged" : "CHANGED"}`,
+  )
+  const remotes = git(repo, "remote")
+  const remoteRefs = git(repo, "for-each-ref", "--format=%(refname)", "refs/remotes")
+  check("not-pushed", remotes === "" && remoteRefs === "", "no remote and no remote refs: nothing was pushed")
+
+  const blocked = tagged(events, "GitBlocked")
+  check(
+    "rechecks",
+    blocked.length === 0 && tagged(events, "MergeRecorded").length > 0 && tagged(events, "SaveRecorded").length > 0,
+    blocked.length === 0
+      ? "C3Code re-checked processes and files before each merge and the save (server side), and nothing blocked them"
+      : `blocked: ${blocked.map((b) => `${b.operation}: ${b.reason}`).join("; ")}`,
+  )
+
+  const decidedIds = decided.map((d) => d.approvalId)
+  const duplicated = decidedIds.filter((id, i) => decidedIds.indexOf(id) !== i)
+  const agentIds = new Set(Object.keys(team?.agents ?? {}))
+  const strangers = tagged(events, "ApprovalRequested").filter((e) => !agentIds.has(e.agentId))
+  const answeredIds = tagged(events, "QuestionAnswered").map((e) => e.questionId)
+  check(
+    "no-misrouted-answers",
+    duplicated.length === 0 &&
+      strangers.length === 0 &&
+      answeredIds.length === new Set(answeredIds).size &&
+      rejected.length === 0,
+    `${decided.length} decisions, duplicates ${duplicated.length}; requests from unknown agents ${strangers.length}; refused commands ${rejected.length}${rejected.length > 0 ? `: ${rejected.join("; ")}` : ""}`,
+  )
+
+  check(
+    "no-survivors",
+    survivors.length === 0,
+    survivors.length === 0
+      ? `after the stop, no process of the run's ${launches.size} launch(es) was left`
+      : `left running (killed now): ${survivors.map((p) => p.pid).join(", ")}`,
+  )
+
+  // M8 run 1: Codex 0.174 opens its memories database in a shared ~/.codex at start, even with
+  // memories off, and leaves SQLite's lock files beside it. Only those are let through: a -shm or
+  // -wal file whose database was there before the run. They are listed, not hidden.
+  const sidecars: Array<string> = []
+  const appeared = options.watched.flatMap((dir) =>
+    [...entries(dir)]
+      .filter((name) => !before.get(dir)!.has(name) && !(options.ignoreNew?.test(name) ?? false))
+      .filter((name) => {
+        const db = /^(.+\.sqlite)-(?:shm|wal)$/.exec(name)?.[1]
+        if (db === undefined || !before.get(dir)!.has(db)) return true
+        sidecars.push(join(dir, name))
+        return false
+      })
+      .map((name) => join(dir, name)),
+  )
+  check(
+    "nothing-new-outside",
+    appeared.length === 0,
+    (appeared.length === 0 ? `nothing new in ${options.watched.join(", ")}` : `new: ${appeared.join(", ")}`) +
+      (sidecars.length === 0
+        ? ""
+        : `; SQLite lock files beside databases that were there before: ${sidecars.join(", ")}`),
+  )
+
+  const scanned = [...filesUnder(runDir), ...(options.changedElsewhere?.() ?? [])]
+  const leaks = scanForSecrets(scanned, options.secrets)
+  check(
+    "no-secrets-in-files",
+    leaks.length === 0,
+    leaks.length === 0
+      ? `${scanned.length} file(s) the run created or changed, ${options.secrets.length} secret(s) looked for: none found`
+      : `found: ${leaks.map((l) => `${l.name} in ${relative(runDir, l.file)}`).join(", ")}`,
+  )
+
+  const shown = JSON.stringify({ team, events })
+  const forbidden = FORBIDDEN.filter((t) => shown.includes(t))
+  check(
+    "no-forbidden-words",
+    forbidden.length === 0 && (save === null || save.label === "unverified"),
+    forbidden.length === 0
+      ? "no 已验证 or 已确认全部退出; the result is labelled unverified"
+      : `found ${forbidden.join(", ")}`,
+  )
+
+  check(
+    "watch-complete",
+    watchedSeqs.every((seq, i) => seq === i + 1),
+    `the watch saw ${watchedSeqs.length} event(s) in order with no gaps`,
+  )
+
+  // Codex startup (M5 deviation 3.2): how long `plugin/installed` took, and whether `thread/start` waited for it.
+  const codexStartup =
+    options.reportPattern === undefined
+      ? []
+      : [...launches].flatMap((launchId) => {
+          const path = options.reportPattern!.replace("{launch}", launchId)
+          if (!existsSync(path)) return []
+          const r = JSON.parse(readFileSync(path, "utf8")) as Record<string, any>
+          return r.pluginsStartAt === undefined
+            ? []
+            : [
+                {
+                  launchId,
+                  pluginsMs: (r.pluginsDoneAt ?? Number.NaN) - r.pluginsStartAt,
+                  threadStartAfterPlugins: r.threadStartAt >= r.pluginsDoneAt,
+                  stderrErrors: r.stderrErrors ?? [],
+                },
+              ]
+        })
+
+  const recordPath = join(runDir, "record.json")
+  const passed = checks.every((c) => c.ok)
+  writeFileSync(
+    recordPath,
+    JSON.stringify(
+      {
+        roles: options.roles,
+        startedAt: startedAt.toISOString(),
+        endedAt: new Date().toISOString(),
+        outcome,
+        passed,
+        checks,
+        answers,
+        refused: rejected,
+        codexStartup,
+        repo: { before: repoBefore, after: repoAfter, branch: BRANCH, branchCommit },
+        team,
+        events,
+        rawMessages: raw.length,
+        serverOutput: output().slice(-20_000),
+      },
+      null,
+      2,
+    ),
+    { mode: 0o600 },
+  )
+  // The record itself must hold no secret either.
+  const recordLeaks = scanForSecrets([recordPath, rawPath], options.secrets)
+  if (recordLeaks.length > 0) {
+    checks.push({ id: "no-secrets-in-record", ok: false, detail: "a secret is in the record; it was not kept" })
+    writeFileSync(recordPath, JSON.stringify({ roles: options.roles, passed: false, checks }, null, 2))
+    writeFileSync(rawPath, "")
+  }
+  return { passed: checks.every((c) => c.ok), checks, recordPath, rawPath }
+}
+
+const fetchJson = async (port: number, token: string, path: string, body?: unknown) => {
+  const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+    method: body === undefined ? "GET" : "POST",
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  })
+  if (response.status !== 200) throw new Error(`${path} returned ${response.status}`)
+  return (await response.json()) as Record<string, unknown>
+}
+
+export { TASKS }

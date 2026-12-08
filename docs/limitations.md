@@ -1,0 +1,62 @@
+# C3Code v0.1 的限制
+
+> 2026-12-07（M8）按 M6、M7 和 M8 真实运行后的行为核对过。安装和登录见 [install.md](install.md)。依据：[ui-design.md](../ui-design.md) 4.2、4.3、4.3.1，[v0.1-plan.md](../v0.1-plan.md) 第 9 节第 6 项、第 11 节，[M4 报告](../work/m1-collab/results/M4-REPORT.md)。
+
+使用前请读完这一页。这些是 v0.1 **做不到**或**不保证**的事。
+
+## 「已停止」和「已中断」
+
+- **已停止**：你或限制规则停止了团队，C3Code 检查后没有找到仍在运行的进程。
+- **已中断**：任务没有完成，C3Code 检查后没有找到仍在运行的进程；不会自动重试。
+- 这两种状态都**不保证所有进程都已经退出**：C3Code 只能找到它能识别的进程。agent 启动的、已经脱离的后台程序可能找不到。找到仍在运行的进程、找到不能确定属于谁的进程、或者无法检查时，C3Code 不会继续、合并或保存，会请你处理。
+
+## agent 能读到什么
+
+- **agent 能读到你登录 shell 的环境变量，包括其他服务的密钥。** C3Code 不按名字过滤（和 Orca、T3 Code 一样），只去掉决定登录方式和服务的变量（如 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`CODEX_HOME`、`DEEPSEEK_API_KEY`），由 C3Code 每次启动时自己设置。不想让某个 agent 读到的变量，可以在配置的 `providerEnv` 里对这个 agent 设为 `null`（v0.1 没有界面上的设置）。
+- dsh 的 `DEEPSEEK_API_KEY` 由 server 启动时从自己的环境读一次，只交给 dsh。
+- **Codex 能读你电脑上的文件**，不只是项目里的。
+- agent 发出的内容（代码、命令输出、你的消息）会发给各自的模型厂商：Claude 到 Anthropic，Codex 到 OpenAI，dsh 到 DeepSeek。
+
+## 登录和平台
+
+- **Claude 只能用订阅登录。** v0.1 不支持、也没有测试 Claude 的 API key（你的决定，2026-12-07）。Codex 用你 `~/.codex` 里的登录。
+- **Codex 会在 `~/.codex` 里留下 SQLite 的锁文件**（`*.sqlite-shm`、`*.sqlite-wal`）。Codex 0.174 启动时会打开它自己的数据库，即使 C3Code 关掉了 memories。数据库本身不变。这是共享登录下 Codex 自己的行为。
+- **只在 macOS 上测试过。** 检查 agent 进程的办法只在 macOS 上实现；别的系统上 C3Code 无法检查，就不会继续、合并或保存。
+- 从源码运行（`pnpm c3code init`，见 install.md），没有安装包。
+
+## worktree 不是沙箱
+
+- 每个执行 agent 在 C3Code 建的 worktree 里工作，但 **worktree 不能阻止 agent 读写其他地方**。agent 改文件、运行命令前要你批准（ACP agent 见下）。
+- 所有 worktree 共用你仓库的 `.git`：agent 经过你批准的 `git` 命令可以改你的分支或仓库配置，C3Code 只能在合并和保存前发现并告诉你。
+- agent 自己运行的 `git` 会照常运行仓库里的 hook 和过滤器。C3Code 自己的 Git 操作不运行它们。
+- worktree 里**不运行安装脚本，也不复制 `.env` 这类被忽略的文件**，所以有些项目在 worktree 里不能直接运行或测试。agent 可以请求运行安装命令，由你单独批准。
+
+## ACP agent（dsh）是 `cooperative`
+
+- C3Code 只看得到 dsh **自己发出的**审批请求。没有对应审批的改动，会在合并前列出来，由你确认。
+- 只有加载了 C3Code 的插件，dsh 才会在每条命令和写入前请求审批；没有插件时 C3Code 不启动 dsh。
+- **dsh 的沙箱不限制网络。**
+- C3Code 重启后，dsh **不能接着原来的会话**，只能开新会话。
+- v0.1 里 dsh 只能做执行 agent，不能做主 agent 或审阅 agent。
+
+## 审阅 agent
+
+- 审阅 agent 只能读合并结果，**不能运行测试**。它的意见只是读代码得出的。
+- Claude 做审阅时用 Claude Code 的 plan 模式；它想运行的命令都被 C3Code 拒绝。
+- Codex 做审阅时可以用 shell 读文件（M8 发现 10，你的决定）：只读沙箱、没有网络、不继承环境变量。Codex 对每个命令都先问；Codex 标为只读的（如 `cat`、`ls`、`rg`）由 C3Code 的 bridge 直接允许并记下来，其他命令 C3Code 一律拒绝。和 Claude 的读文件工具一样，**只读的命令也能读到审阅文件夹外面的文件**。
+
+## 没有实际测试的部分
+
+- **中文拼音输入法没有实际测试**（你的决定「dont test chinese」）；只有自动测试覆盖了输入法组字时按回车不发送。
+- **屏幕阅读器只检查了读屏区域的内容，没有听 VoiceOver 实际读出来的声音。**
+- Claude 的 API key 登录（见上）。
+
+## 费用
+
+- **v0.1 不能限制费用**，只限制 agent 数量（主 agent 之外最多 3 个）、委派层数（1 层）、返工次数（2 次）和每个 agent 的连续工作时间（30 分钟）。
+- dsh 按 DeepSeek API 的 token 计费，它不报告费用，C3Code 只能显示 token 数。
+
+## 结果
+
+- 结果始终是「**未验证**」：v0.1 的审阅只是另一个 agent 的意见，C3Code 没有独立运行测试。agent 说「测试通过」时，界面写成「测试 agent 表示已通过」。
+- C3Code 只把结果保存到**新的本地分支**，不改你当前的分支和未提交的改动，**不推送**。

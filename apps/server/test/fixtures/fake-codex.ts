@@ -70,6 +70,7 @@ const notify = (method: string, params: unknown) => write({ method, params })
 const replies = new Map<string, (body: any) => void>()
 let asks = 0
 let threadCwd = process.cwd()
+let threadPolicy: unknown = null
 const askUser = (method: string, params: Record<string, unknown>) =>
   new Promise<any>((done) => {
     const id = `appr-${++asks}`
@@ -108,13 +109,23 @@ const runTurn = async (id: string, params: any) => {
     const itemId = `w${turns}-${i}`
     if (step.kind === "read") {
       const command = `cat ${step.path}`
-      item("item/completed", {
-        type: "commandExecution",
-        id: itemId,
-        command,
-        status: "completed",
-        commandActions: [{ type: "read", command, name: step.path, path: step.path }],
-      })
+      const commandActions = [{ type: "read", command, name: step.path, path: step.path }]
+      // Like Codex 0.174.0 (M8 run 10): under `untrusted`, a reviewer asks even to read.
+      if (role === "reviewer" && threadPolicy === "untrusted") {
+        item("item/started", { type: "commandExecution", id: itemId, command, status: "inProgress" })
+        const reply = await askUser("item/commandExecution/requestApproval", {
+          threadId,
+          turnId,
+          itemId,
+          command,
+          cwd: threadCwd,
+          commandActions,
+        })
+        const status = reply.result?.decision === "accept" ? "completed" : "declined"
+        item("item/completed", { type: "commandExecution", id: itemId, command, status, commandActions })
+        continue
+      }
+      item("item/completed", { type: "commandExecution", id: itemId, command, status: "completed", commandActions })
       continue
     }
     const command = step.kind === "command"
@@ -342,6 +353,7 @@ const handle = async (message: any) => {
       ephemeral = params.ephemeral === true
       threadCwd = params.cwd ?? threadCwd
       threadConfig = params.config ?? {}
+      threadPolicy = params.approvalPolicy ?? null
       developerInstructions = params.developerInstructions ?? null
       const server = params.config?.["mcp_servers.c3code"]
       // A thread with no C3Code server (r0/codexProbe.ts): only the settings are answered.

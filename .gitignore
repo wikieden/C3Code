@@ -25,3 +25,6 @@ work/m1-collab/results/codex-schema-*/
 # R0 reports from real CLIs: local paths and account details. Kept on this Mac only.
 work/m1-collab/results/r0-runs/
 work/m7-e2e/
+
+# M8 real runs: local paths and the agents raw messages. Kept on this Mac only.
+work/m8-e2e/runs/

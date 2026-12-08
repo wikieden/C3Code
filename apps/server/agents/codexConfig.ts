@@ -71,6 +71,33 @@ exclude_slash_tmp = true
 `
 
 /**
+ * M8 finding 10 (your decision, 2026-12-08): a reviewer reads the merged result, and Codex reads
+ * files only through its shell. A reviewer with tools gets the shell, in the read-only sandbox
+ * with no network and no inherited environment; its thread asks for `untrusted`, so Codex asks
+ * about every command that is not a known read, and C3Code refuses a reviewer's requests (M6).
+ */
+export const reviewerConfigToml = (model: string, auth: Auth) =>
+  configToml(model, auth).replace("shell_tool = false", "shell_tool = true")
+export const REVIEWER_OVERRIDES: ReadonlyArray<string> = ["features.shell_tool=true"]
+
+/** Codex's command actions that only read. A reviewer's request made only of these is accepted. */
+const READ_ACTIONS = new Set(["read", "listFiles", "search"])
+export const isReviewerRead = (method: unknown, params: Readonly<Record<string, unknown>>) =>
+  method === "item/commandExecution/requestApproval" &&
+  Array.isArray(params.commandActions) &&
+  params.commandActions.length > 0 &&
+  params.commandActions.every(
+    (a: unknown) =>
+      typeof a === "object" &&
+      a !== null &&
+      typeof (a as { type?: unknown }).type === "string" &&
+      READ_ACTIONS.has((a as { type: string }).type),
+  ) &&
+  (params.grantRoot === undefined || params.grantRoot === null) &&
+  (params.networkApprovalContext === undefined || params.networkApprovalContext === null) &&
+  (params.additionalPermissions === undefined || params.additionalPermissions === null)
+
+/**
  * M3: what a worker's thread changes. It may run commands and change files in its worktree
  * (`workspace-write`, no network). Commands get the agent's whole environment (decision 1).
  *
@@ -142,12 +169,13 @@ export const rulesLoadedFrom = (line: string): string | null =>
  */
 const keyOf = (override: string) => override.slice(0, override.indexOf("="))
 
-/** The shared overrides, with a worker's replacing those of the same key (each key once). */
-export const sharedOverrides = (model: string, worker = false): ReadonlyArray<string> => {
+/** The shared overrides, with a worker's or a reviewer's replacing those of the same key (each key once). */
+export const sharedOverrides = (model: string, worker = false, reviewer = false): ReadonlyArray<string> => {
   const base = baseOverrides(model)
-  if (!worker) return base
-  const replaced = new Set(WORKER_OVERRIDES.map(keyOf))
-  return [...base.filter((o) => !replaced.has(keyOf(o))), ...WORKER_OVERRIDES]
+  const extra = worker ? WORKER_OVERRIDES : reviewer ? REVIEWER_OVERRIDES : []
+  if (extra.length === 0) return base
+  const replaced = new Set(extra.map(keyOf))
+  return [...base.filter((o) => !replaced.has(keyOf(o))), ...extra]
 }
 
 const baseOverrides = (model: string): ReadonlyArray<string> => [

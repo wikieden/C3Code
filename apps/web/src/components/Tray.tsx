@@ -36,7 +36,7 @@ const describe = (team: Team, item: PendingItem): string => {
     case "blocked":
       return T.tray.blockedTitle(T.operation[item.blocked.operation])
     case "agent-stopped":
-      return T.tray.agentStoppedTitle(agentName(team, item.agent))
+      return (item.byUser ? T.tray.agentStoppedTitle : T.tray.agentExitedTitle)(agentName(team, item.agent))
   }
 }
 
@@ -240,6 +240,7 @@ function Body({
               </button>
             )}
           </footer>
+          {item.accept && <ReworkHere team={team} taskId={item.taskId} onDone={onDone} />}
         </>
       )
     case "unconfirmed":
@@ -273,6 +274,7 @@ function Body({
               {T.tray.confirmUnapproved}
             </button>
           </footer>
+          <ReworkHere team={team} taskId={item.taskId} onDone={onDone} />
         </>
       )
     case "conflict":
@@ -315,7 +317,8 @@ function Body({
       return (
         <>
           <div className="body">
-            <p>{T.tray.agentStoppedBody}</p>
+            <p>{item.byUser ? T.tray.agentStoppedBody : T.tray.agentExitedBody}</p>
+            {!item.byUser && item.agent.detail !== "" && <p className="small">{T.processDetail(item.agent.detail)}</p>}
             {blocked(team) && <p className="warnText">{T.tray.resumeBlocked}</p>}
           </div>
           <footer>
@@ -333,6 +336,98 @@ function Body({
         </>
       )
   }
+}
+
+/**
+ * The other answer to "accept these changes?" (M8): send the task back to its worker with a
+ * note. A rework counts against the team's 2; the server refuses it while the worker runs.
+ */
+function ReworkHere({
+  team,
+  taskId,
+  onDone,
+}: {
+  readonly team: Team
+  readonly taskId: string
+  readonly onDone: () => void
+}) {
+  const { act } = useApp()
+  const [open, setOpen] = useState(false)
+  const [note, setNote] = useState("")
+  const [error, setError] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const noteRef = useRef<HTMLTextAreaElement>(null)
+  const opener = useRef<HTMLButtonElement>(null)
+  const id = useId()
+  const left = 2 - (team.git?.reworks ?? 0)
+  // Opening puts focus in the note; cancelling puts it back on the button that opened it.
+  const moved = useRef(false)
+  useEffect(() => {
+    if (!moved.current) return
+    if (open) noteRef.current?.focus()
+    else opener.current?.focus()
+  }, [open])
+  const toggle = (next: boolean) => {
+    moved.current = true
+    setOpen(next)
+  }
+  if (left <= 0)
+    return (
+      <div className="body">
+        <p className="small">{T.tray.reworksUsed}</p>
+      </div>
+    )
+  const send = async () => {
+    if (note.trim() === "") {
+      setError(true)
+      noteRef.current?.focus()
+      return
+    }
+    setBusy(true)
+    const outcome = await act({ _tag: "ReworkTask", taskId, note: note.trim() })
+    setBusy(false)
+    if (outcome.ok) onDone()
+  }
+  if (!open)
+    return (
+      <div className="body">
+        <button ref={opener} className="btn sm self-start" aria-expanded={false} onClick={() => toggle(true)}>
+          {T.tray.reworkHere}
+        </button>
+      </div>
+    )
+  return (
+    <div className="body stack" data-rework={taskId}>
+      <p className="small">{T.save.reworkLeft(left)}</p>
+      <label htmlFor={`${id}-n`}>{T.save.reworkNote}</label>
+      <textarea
+        id={`${id}-n`}
+        ref={noteRef}
+        className="field"
+        rows={2}
+        value={note}
+        aria-invalid={error}
+        aria-describedby={error ? `${id}-e` : undefined}
+        onChange={(e) => {
+          setNote(e.target.value)
+          setError(false)
+        }}
+      />
+      {error && (
+        <p className="err" id={`${id}-e`} role="alert">
+          {T.save.reworkNoteRequired}
+        </p>
+      )}
+      <div className="row-acts">
+        <button className="btn primary" disabled={busy} onClick={() => void send()}>
+          {T.save.reworkSend}
+        </button>
+        <button className="btn" onClick={() => toggle(false)}>
+          {T.plan.cancel}
+        </button>
+      </div>
+    </div>
+  )
 }
 
 /**

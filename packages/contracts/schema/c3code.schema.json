@@ -1117,7 +1117,8 @@
                   "review-request",
                   "continue",
                   "approval-denied",
-                  "conflict"
+                  "conflict",
+                  "rework"
                 ]
               },
               "body": {},
@@ -3191,7 +3192,8 @@
                       "review-request",
                       "continue",
                       "approval-denied",
-                      "conflict"
+                      "conflict",
+                      "rework"
                     ]
                   },
                   "body": {},
@@ -5282,7 +5284,8 @@
                         "review-request",
                         "continue",
                         "approval-denied",
-                        "conflict"
+                        "conflict",
+                        "rework"
                       ]
                     },
                     "body": {},

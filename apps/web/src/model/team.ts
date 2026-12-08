@@ -106,8 +106,11 @@ export type PendingItem =
   | { readonly kind: "conflict"; readonly id: string; readonly conflict: NonNullable<Git["merge"]["conflict"]> }
   /** M6: a check before recording, merging, reviewing or saving failed. */
   | { readonly kind: "blocked"; readonly id: string; readonly blocked: NonNullable<Git["blocked"]> }
-  /** M7: the user stopped this agent alone; the team goes on. */
-  | { readonly kind: "agent-stopped"; readonly id: string; readonly agent: Agent }
+  /**
+   * M7: the user stopped this agent alone; the team goes on. M8: also an agent whose process
+   * ended on its own before its work was done ("interrupted") while the team is active.
+   */
+  | { readonly kind: "agent-stopped"; readonly id: string; readonly agent: Agent; readonly byUser: boolean }
 
 /** The order things arrived in, from the event log. Unknown items sort last. */
 const arrival = (entries: ReadonlyArray<Entry>) => {
@@ -125,6 +128,7 @@ const arrival = (entries: ReadonlyArray<Entry>) => {
     if (event._tag === "ConflictFound") seen.set(`conflict:${event.taskId}:${event.at}`, seq)
     if (event._tag === "GitBlocked") seen.set("blocked", seq)
     if (event._tag === "AgentStopRequested") seen.set(`stopped:${event.agentId}`, seq)
+    if (event._tag === "AgentEnded" && event.outcome === "interrupted") seen.set(`exited:${event.agentId}`, seq)
   }
   return (id: string) => seen.get(id) ?? Number.MAX_SAFE_INTEGER
 }
@@ -166,7 +170,9 @@ export const pendingItems = (
   }
   for (const a of Object.values(team.agents)) {
     if (a.process === "stopped" && a.stopRequested && team.status === "active")
-      rest.push({ kind: "agent-stopped", id: `stopped:${a.id}`, agent: a })
+      rest.push({ kind: "agent-stopped", id: `stopped:${a.id}`, agent: a, byUser: true })
+    if (a.process === "interrupted" && team.status === "active")
+      rest.push({ kind: "agent-stopped", id: `exited:${a.id}`, agent: a, byUser: false })
   }
   const git = team.git
   if (git === null) {

@@ -100,6 +100,41 @@ describe("M6 criterion 5: files outside the scope", () => {
     expect(again.git!.reworks).toBe(1)
     const reworked = world.log().filter((e) => e.role === "worker" && e.event === "turn")
     expect(JSON.stringify(reworked.at(-1)?.data)).toContain("stay inside src/api")
+    // M8: the lead is told that the user sent the task back, and why.
+    expect(again.messages.filter((m) => m.to === "lead" && m.kind === "rework").map((m) => m.body)).toEqual([
+      { taskId: "api", by: "user", note: "stay inside src/api", number: 1, conflict: false },
+    ])
+  })
+
+  it("the reviewer gets the results as they are when it starts, not when the lead asked (M8 run 5)", async () => {
+    const repo = makeRepo(dirs)
+    world = await startGitWorld({
+      repo,
+      tasks: [gitTask("api")],
+      reviewer: "sim-a",
+      behavior: {
+        api: {
+          ...writes({ "docs/out.txt": "outside\n" }),
+          rework: [
+            { kind: "command", command: "rm docs/out.txt" },
+            { kind: "file", path: "src/api/a.txt", content: "reworked\n" },
+          ],
+        },
+      },
+    })
+    approving(world)
+    // The lead asks for the review as soon as the first result is in, before the user decides.
+    await untilTeam(world, "the review request", (t) =>
+      t.messages.some((m) => m.to === "reviewer" && m.kind === "review-request") ? t : null,
+    )
+    await untilTeam(world, "the record", (t) => t.git?.tasks.api?.record ?? null)
+    expect((await world.user({ _tag: "ReworkTask", taskId: "api", note: "stay inside src/api" })).status).toBe(200)
+    const reviewed = await untilTeam(world, "the review", (t) => (t.git?.review?.status === "current" ? t : null))
+    expect(reviewed.results).toEqual({ api: "api done after rework" })
+    const requests = reviewed.messages.filter((m) => m.to === "reviewer" && m.kind === "review-request")
+    expect(requests.map((m) => [m.delivery, m.body])).toEqual([
+      ["delivered", { goal: reviewed.goal, results: { api: "api done after rework" } }],
+    ])
   })
 })
 
