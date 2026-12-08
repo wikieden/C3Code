@@ -88,3 +88,25 @@
 - **C**：第一版只做 Claude 和 Codex；dsh、Antigravity 之后再接。
 - **D**：「do as orca」：同 Orca。bridge 保留为可选的聊天视图；协作改用 `c3code` 命令 + skill + 信箱，MCP 协作工具换完后删除（删除前仍按第 5 节问你）。
 - 另外：权限默认完全访问（同 Orca）。
+
+## 9. 结合 T3 Code 和 Orca 后加的要求（2026-12-08 批准）
+
+你批准了 [COMBINED-DESIGN.md](COMBINED-DESIGN.md) 的决定 E–H（见那份文档第 6 节）。下面的要求加进各步骤的测试，也是 v0.1 发布条件（第 4 节）的一部分：
+
+| 步骤 | 加的要求 | 加的测试 | 起因 |
+| --- | --- | --- | --- |
+| **O1** | 每个终端的输出缓冲固定大小；agent 启动失败最多重试有限次，之后出卡片；不轮询 git（文件监听 + 回合结束时查一次） | 长跑测试：10 个假 agent 跑 1 小时，总内存不超过基线 10%，进程数有上限；启动失败不循环 | Orca #12728、#19768、#53209 |
+| **O2** | 终端输入：组合输入法、Cmd+Q、全屏 TUI 滚动 | Playwright：韩文或日文组合输入不丢字、不换行（不测中文）；Cmd+Q 在终端获得焦点时有效 | Orca #8038、#20837、#16137 |
+| **O3** | 核心只依赖 hook 事件、终端退出和 git 状态，不解析 agent 的输出格式 | 假 CLI 输出任意格式，流程照常 | T3 每个 provider 一类 bug |
+| **O4** | hook 事件先写成带来源的事实；自动批准后不报「需要注意」；**C3Code 不打开 agent 的登录文件**（`~/.claude.json`、`~/.codex/auth.json` 等） | 过期事件被拒绝（R1）；自动批准场景不出提醒；文件访问记录里没有登录文件 | Orca #13600、#10572；T3 2026-11 遥测事件 |
+| **O5** | 消息分「要处理」和「只记录」；只有前者、只在 hook 报告空闲时提示，同一批未读只提示一次；审阅意见可以带文件和行号发回 worker | 10 个心跳 → 提示 0 次；1 个「完成」→ 提示 1 次；行评论送达 | Orca #26767 |
+| **O6** | **守护命令**（决定 G）：完全访问下，清单里的命令仍要批准；Claude 用 PreToolUse hook 挡住；Codex 挡不住，界面说明 | 假 Claude 调守护命令：出卡片；拒绝后不执行 | Orca #13081 |
+| **O7** | Electron 主进程不做重活 | 桌面 e2e：server 或 ptyd 忙时窗口仍然响应 | Orca #53209 |
+| **docs** | 不做任何遥测（决定 H）；全局 hook 改了哪些文件、怎样卸载；支持范围：Claude + Codex、macOS、本机 | 检查 server 和 app 没有对外发统计的代码 | T3 #4123 |
+
+## 10. dsh 的终端模式（2026-12-08 决定）
+
+见 [DSH-COMBINATION.md](DSH-COMBINATION.md) 第 7 节：
+- dsh 照 Orca 接入：`dsh-tui` 在终端里跑，状态走 dsh 的 Claude 兼容 hook 桥，复用 O4 的 hook 脚本；
+- 安装时改 `~/.dsh/cordis.patch.yml` 里 C3Code 自己的带标记区域，并往各 profile 装 hook 包；先备份，可卸载，第一次安装前问你；
+- 排在 Claude、Codex 之后（决定 C）；v0.1 里 dsh 继续用 ACP 当执行 agent。
