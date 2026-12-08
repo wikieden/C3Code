@@ -225,17 +225,17 @@ Safari 默认 `Tab` 不经过按钮，「每个控件」要用 `Option+Tab`。�
 
 ## 9. 数字
 
-两个版本都跑在提交 246febe 上（第 2 轮修复之后；之前的 ee3bde5、38673fd 也都在两个版本上全部通过过）（Node 24 用 `ci/select-node.mjs 24.22.3` 在一份副本里跑，`C3_EXPECT_NODE=v24.22.3`，依赖用 `--frozen-lockfile --offline` 从本机缓存装，没有新包）：
+两个版本都跑在提交 1248cec 上（改动面板分段之后；之前的 ee3bde5、38673fd、246febe 也都在两个版本上全部通过过）（Node 24 用 `ci/select-node.mjs 24.22.3` 在一份副本里跑，`C3_EXPECT_NODE=v24.22.3`，依赖用 `--frozen-lockfile --offline` 从本机缓存装，没有新包）：
 
 | | Node 26.13.1 | Node 24.22.3 |
 | --- | --- | --- |
 | `packages/contracts` | 14 通过 | 14 通过 |
 | `apps/server` | 330 通过，4 跳过 | 330 通过，4 跳过 |
-| `apps/web`（单元测试和真实 server 上的数据层） | 63 通过 | 63 通过 |
+| `apps/web`（单元测试和真实 server 上的数据层） | 65 通过 | 65 通过 |
 | `pnpm check` 的 7 项 | 全部通过 | 全部通过 |
-| `pnpm e2e`：模拟，Chromium + WebKit | 223 通过，3 跳过 | 223 通过，3 跳过 |
+| `pnpm e2e`：模拟，Chromium + WebKit | 225 通过，3 跳过 | 225 通过，3 跳过 |
 | `pnpm e2e`：真实 server，Chromium + WebKit | 4 通过 | 4 通过 |
 
 server 跳过的 4 个和 M6 一样（3 个生成回放的测试、1 个只在关掉 SIP 的 Mac 上运行）。e2e 跳过的 3 个：真实输入法组合只能在 Chromium 里做（CDP），WebKit 里跳过；长对话测量只在 `MEASURE=1` 时运行（两个浏览器各一个）。
 
-M7 的提交：079ca9f（计划）、62709ad（你的批准）、3e3a1a8（骨架和模拟世界）、4fa7d64（model、组件、键盘）、0623b86（浏览器测试）、3ed9030（真实 M5 server 上的数据层）、37912db（第 1 轮清单）、b9f85f9（合并 M6）、6c2e930（server 补充 3.2–3.4）、49fc3a1（server 补充 3.1）、ee3bde5（界面接上 3.2–3.4 和 M6 的 Git、真实 server 的 e2e、第 2 轮清单）、3e6e201（这份报告和重新生成的 Node 24 lockfile）、38673fd（第 1 轮找到的两个问题、不测中文的决定）、2a8cdc0（报告的数字）、246febe（第 2 轮找到的问题），加上这次更新报告的数字。
+M7 的提交：079ca9f（计划）、62709ad（你的批准）、3e3a1a8（骨架和模拟世界）、4fa7d64（model、组件、键盘）、0623b86（浏览器测试）、3ed9030（真实 M5 server 上的数据层）、37912db（第 1 轮清单）、b9f85f9（合并 M6）、6c2e930（server 补充 3.2–3.4）、49fc3a1（server 补充 3.1）、ee3bde5（界面接上 3.2–3.4 和 M6 的 Git、真实 server 的 e2e、第 2 轮清单）、3e6e201（这份报告和重新生成的 Node 24 lockfile）、38673fd（第 1 轮找到的两个问题、不测中文的决定）、2a8cdc0（报告的数字）、246febe（第 2 轮找到的问题）、b5365e3（报告的数字）、1aa9114（改动面板分段，你的选择 B）、1248cec（分段的 lint 和长场景的等待时间），加上这次更新报告的数字。
