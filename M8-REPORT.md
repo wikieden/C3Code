@@ -10,7 +10,7 @@
 | 1. 6 次真实运行全部通过 | **6 次里 2 次通过：第 2 次（Claude 主 agent）、第 5 次（Codex 主 agent），都是 18/18。** 计划 C 是每种组合 2 次，所以还要：Claude 主 agent 1 次、Codex 主 agent 1 次、dsh 组合 2 次。第 1、3 次因 runner 的规则失败；第 4 次（发现 5）、第 6 次（dsh 组合，发现 7：dsh 拿不到 DeepSeek 的 key）因 C3Code 的问题失败。第 2、5 次虽然通过，各发现一个 C3Code 的问题（发现 4、6）。都已修正（第 6 节）。界面实际操作（模拟 agent）发现的 3 个问题已修正（第 4 节） |
 | 2. 6.2 的 12 条每条有证据 | 第 2 节：已有测试的列出来了；第 1、3、5、9、12 条还缺真实运行的部分 |
 | 3. 偏差 3.2 有结论、回放换成录制的 | runner 已记录 Codex 启动的先后；要等真实运行 |
-| 4. 版本和文档写完、你看过 | 草稿：[docs/limitations.md](docs/limitations.md)。安装和登录的文档要等第 3 节的两个问题 |
+| 4. 版本和文档写完、你看过 | 写好了，等你看：[docs/install.md](docs/install.md)（需要什么、登录、`pnpm c3code init`、启动和打开）、[docs/limitations.md](docs/limitations.md)（已按 M8 的决定和发现更新：Claude 只用订阅、Codex 的 SQLite 锁文件、只在 macOS 上测试、审阅不能运行测试、第 10 条没有实际测试的部分、dsh 的 key 只给 dsh） |
 | 5. 第 6 节 5 项有结论；决定 7 已定 | 决定 7 已定（Node 24.22.3）。第 6 节的 5 项要你来做（[M8-QUESTIONS.md](M8-QUESTIONS.md)） |
 | 6. 本机检查在 Node 26 和 24 上通过 | Node 26.13.1 和 24.22.3 上 `pnpm check` 和 `pnpm e2e` 全部通过（界面实际操作的 3 个修正之后，第 5 节）；CI 不启动（账单） |
 
@@ -56,7 +56,7 @@
 ## 3. 发布前发现的问题（要你决定）
 
 1. **没有生成配置的命令。** 现在启动 C3Code 要自己写 `config.json`：端口、数据目录、仓库，以及每个 agent 的 bridge 命令（`agents/claude-bridge.ts --cli … --model … --auth … --home-mode …`）。用户很难写对。建议加一个 `pnpm c3code init`：找到本机的 Claude Code、Codex、dsh，检查版本，写出配置（约半天，不加新包）。
-   **你的决定（2026-12-07）：在 v0.1 里加。**
+   **你的决定（2026-12-07）：在 v0.1 里加。** **已加（2026-12-07）**：`pnpm c3code init --repo <项目> --claude-model <id> --codex-model <id>`。它在登录 shell 的 PATH 里找 Claude Code、Codex、dsh，检查版本（Claude Code、Codex 版本不同只提示；dsh 不是测试过的版本就不放进配置），写出 `~/.c3code/config.json`（0600），最后打印启动和打开的命令。`apps/server/src/init.ts`、`cli.ts`；测试 `test/init.test.ts`（用假 CLI 写出配置，再用这个配置启动真实的 server）。在本机对真实的 CLI 试过（写到临时目录）：三个都找到，版本都是测试过的。
 2. **Claude 只能用订阅登录。** 计划第 6 节第 1 项说：Anthropic 书面确认之前，文档写「请用 API key」。但 server 的配置现在没有办法把 API key 交给 Claude 的 bridge（`Supervisor` 有 `secrets`，`main.ts` 没有接上），所以从源码运行时实际上只能用共享登录（订阅）。要么在 v0.1 里接上 API key（从登录 shell 的 `ANTHROPIC_API_KEY` 读，只交给 Claude 的 bridge，和 dsh 的做法一样），要么在 Anthropic 回复之前不发布。
    **你的决定（2026-12-07）：「这个版本不测」**——v0.1 的 Claude 只用订阅登录，不加、不测 API key 的路径，留到以后的版本。文档如实写明这一点。
 
@@ -88,6 +88,8 @@ Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 
 第 5 次真实运行后的修正（发现 6、runner 的规则）之后，Node 26.13.1：类型检查、lint、格式、构建通过；server 340 通过、4 跳过；`pnpm e2e` 235 通过、3 跳过，真实 server 4。整套 server 测试有一次在 `m7-launch.test.ts` 的「过期后换新凭证」失败：凭证只有 300 毫秒，机器忙时读到的新凭证在用之前又过期了。单独跑通过；改成 2 秒、等 2.5 秒之后整套通过。
 
 第 6 次真实运行后的修正（发现 7、密钥检查看压缩的记录）之后，Node 26.13.1：类型检查、lint、格式、构建通过；server 344 通过、4 跳过；`pnpm e2e` 235 通过、3 跳过，真实 server 4。
+
+加了 `pnpm c3code init` 和文档之后，Node 26.13.1：类型检查、lint、格式、构建通过；server 350 通过、4 跳过；`pnpm e2e` 235 通过、3 跳过，真实 server 4。
 
 ## 6. 真实运行
 

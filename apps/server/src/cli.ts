@@ -1,28 +1,130 @@
 /**
- * `pnpm c3code open <config.json>` (M7 plan 3.1): opens the interface of a running server
- * in the system browser.
+ * The C3Code command line:
  *
- * It reads the launch credential from the server's data directory (a file only this user
- * can read) and opens http://127.0.0.1:<port>/auth/launch#<credential>. The part after `#`
- * is never sent to the server. The credential is never printed. Only 127.0.0.1 is used:
- * `localhost` would get a separate cookie.
+ *   pnpm c3code init --repo <path> [--claude-model <id>] [--codex-model <id>] [--dir <folder>]
+ *                    [--port <n>] [--claude-cli <path>] [--codex-cli <path>] [--force]
+ *     (M8) finds Claude Code, Codex and dsh, checks their versions and writes <folder>/config.json
+ *     (default ~/.c3code). See src/init.ts.
  *
- * The browser command is `open` on macOS and `xdg-open` elsewhere. C3CODE_BROWSER names
- * another program (tests use it); it gets the address as its only argument.
+ *   pnpm c3code open <config.json>
+ *     (M7 plan 3.1) opens the interface of a running server in the system browser. It reads the
+ *     launch credential from the server's data directory (a file only this user can read) and
+ *     opens http://127.0.0.1:<port>/auth/launch#<credential>. The part after `#` is never sent to
+ *     the server. The credential is never printed. Only 127.0.0.1 is used: `localhost` would get
+ *     a separate cookie. The browser command is `open` on macOS and `xdg-open` elsewhere.
+ *     C3CODE_BROWSER names another program (tests use it); it gets the address as its only argument.
  */
-import { spawn } from "node:child_process"
-import { existsSync, readFileSync } from "node:fs"
-import { join } from "node:path"
+import { execFileSync, spawn } from "node:child_process"
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
+import { delimiter, join, resolve } from "node:path"
+import { findDsh } from "./dsh.ts"
+import { checkVersion, makeGit } from "./git/runner.ts"
+import { buildConfig, type Found } from "./init.ts"
 import { LAUNCH_CREDENTIAL_FILE } from "./security/files.ts"
 import { LAUNCH_PATH } from "./security/Security.ts"
+import { captureShellEnv } from "./shellEnv.ts"
+import { CLI_PLACES, MIN_NODE, nodeSupported, TESTED_CLIS } from "./tested.ts"
 
 const fail = (message: string): never => {
   console.error(message)
   process.exit(1)
 }
 
-const [command, configPath] = process.argv.slice(2)
-if (command !== "open" || configPath === undefined) fail("usage: pnpm c3code open <config.json>")
+const USAGE = [
+  "usage: pnpm c3code init --repo <path> [--claude-model <id>] [--codex-model <id>] [--dir <folder>] [--port <n>]",
+  "                        [--claude-cli <path>] [--codex-cli <path>] [--force]",
+  "       pnpm c3code open <config.json>",
+].join("\n")
+
+const [command, ...rest] = process.argv.slice(2)
+
+if (command === "init") {
+  const option = (name: string) => {
+    const at = rest.indexOf(`--${name}`)
+    return at === -1 ? undefined : rest[at + 1]
+  }
+  if (!nodeSupported(process.version)) fail(`C3Code needs Node ${MIN_NODE} or later, not ${process.version}.`)
+  const repoArg = option("repo")
+  if (repoArg === undefined) fail(USAGE)
+  const repo = resolve(repoArg!)
+  const home = homedir()
+  const dir = resolve(option("dir") ?? join(home, ".c3code"))
+  // Through C3Code's git runner, as every git call (M6 2.3).
+  const git = makeGit({ workRoot: join(dir, "agents") })
+  const tooOld = await checkVersion(git, repo)
+  if (tooOld !== null) fail(tooOld)
+  if ((await git.out(repo, ["rev-parse", "--is-inside-work-tree"]))?.trim() !== "true") {
+    fail(`${repo} is not a Git repository.`)
+  }
+  const configPath = join(dir, "config.json")
+  if (existsSync(configPath) && !rest.includes("--force")) {
+    fail(`${configPath} already exists. Use --force to replace it.`)
+  }
+  const port = Number(option("port") ?? "5420")
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) fail("--port must be a number from 1024 to 65535.")
+  const model = (name: string) => {
+    const value = option(`${name}-model`)
+    if (value !== undefined && !/^[A-Za-z0-9._:-]{2,80}$/.test(value)) fail(`--${name}-model is not a model id.`)
+    return value ?? null
+  }
+
+  // The user's login shell, as the agents will see it: its PATH finds the CLIs.
+  const shell = await captureShellEnv()
+  const path = shell.env.PATH ?? ""
+  const onPath = (name: string) =>
+    path
+      .split(delimiter)
+      .filter((d) => d !== "")
+      .map((d) => join(d, name))
+      .find((p) => existsSync(p)) ?? null
+  const find = (name: "claude" | "codex"): Found => {
+    const given = option(`${name}-cli`)
+    const at =
+      given !== undefined ? resolve(given) : existsSync(CLI_PLACES(home)[name]) ? CLI_PLACES(home)[name] : onPath(name)
+    if (at === null || !existsSync(at)) return { path: null, version: null }
+    try {
+      const version = execFileSync(realpathSync(at), ["--version"], {
+        encoding: "utf8",
+        timeout: 20_000,
+        env: { PATH: path, HOME: home },
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim()
+      return { path: at, version }
+    } catch {
+      return { path: at, version: null }
+    }
+  }
+
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const dsh = onPath("dsh") === null ? null : findDsh(path, dir)
+  const result = buildConfig({
+    dir,
+    repo,
+    port,
+    home,
+    codexHome: join(home, ".codex"),
+    claude: { ...find("claude"), model: model("claude") },
+    codex: { ...find("codex"), model: model("codex") },
+    dsh,
+    tested: TESTED_CLIS,
+  })
+  console.log(`Node ${process.version}; the CLIs are looked for on your ${shell.source}'s PATH.`)
+  for (const note of result.notes) console.log(`  ${note}`)
+  if (dsh !== null && !("problem" in dsh) && (shell.env.DEEPSEEK_API_KEY ?? "") === "") {
+    console.log("  DEEPSEEK_API_KEY is not set in your login shell: dsh will have no key until it is.")
+  }
+  if (result.config === null) fail(result.problems.map((p) => `  ${p}`).join("\n"))
+  writeFileSync(configPath, `${JSON.stringify(result.config, null, 2)}\n`, { mode: 0o600 })
+  const main = resolve(import.meta.dirname, "main.ts")
+  console.log(`Wrote ${configPath}`)
+  console.log(`Start C3Code:  node ${main} ${configPath}`)
+  console.log(`Then open it:  pnpm c3code open ${configPath}`)
+  process.exit(0)
+}
+
+const configPath = rest[0]
+if (command !== "open" || configPath === undefined) fail(USAGE)
 
 const config = JSON.parse(readFileSync(configPath!, "utf8")) as { readonly port: number; readonly dataDir: string }
 const base = `http://127.0.0.1:${config.port}`

@@ -1,6 +1,6 @@
 # C3Code v0.1 的限制
 
-> 草稿（2026-12-06，M8）。M6、M7 完成后按实际行为再核对一遍。依据：[ui-design.md](../ui-design.md) 4.2、4.3、4.3.1，[v0.1-plan.md](../v0.1-plan.md) 第 9 节第 6 项、第 11 节，[M4 报告](../work/m1-collab/results/M4-REPORT.md)。
+> 2026-12-07（M8）按 M6、M7 和 M8 真实运行后的行为核对过。安装和登录见 [install.md](install.md)。依据：[ui-design.md](../ui-design.md) 4.2、4.3、4.3.1，[v0.1-plan.md](../v0.1-plan.md) 第 9 节第 6 项、第 11 节，[M4 报告](../work/m1-collab/results/M4-REPORT.md)。
 
 使用前请读完这一页。这些是 v0.1 **做不到**或**不保证**的事。
 
@@ -12,9 +12,17 @@
 
 ## agent 能读到什么
 
-- **agent 能读到你登录 shell 的全部环境变量，包括其他服务的密钥。** C3Code 不按名字过滤（和 Orca、T3 Code 一样）。不想让某个 agent 读到的变量，可以在设置里对这个 agent 设为空。
+- **agent 能读到你登录 shell 的环境变量，包括其他服务的密钥。** C3Code 不按名字过滤（和 Orca、T3 Code 一样），只去掉决定登录方式和服务的变量（如 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`CODEX_HOME`、`DEEPSEEK_API_KEY`），由 C3Code 每次启动时自己设置。不想让某个 agent 读到的变量，可以在配置的 `providerEnv` 里对这个 agent 设为 `null`（v0.1 没有界面上的设置）。
+- dsh 的 `DEEPSEEK_API_KEY` 由 server 启动时从自己的环境读一次，只交给 dsh。
 - **Codex 能读你电脑上的文件**，不只是项目里的。
 - agent 发出的内容（代码、命令输出、你的消息）会发给各自的模型厂商：Claude 到 Anthropic，Codex 到 OpenAI，dsh 到 DeepSeek。
+
+## 登录和平台
+
+- **Claude 只能用订阅登录。** v0.1 不支持、也没有测试 Claude 的 API key（你的决定，2026-12-07）。Codex 用你 `~/.codex` 里的登录。
+- **Codex 会在 `~/.codex` 里留下 SQLite 的锁文件**（`*.sqlite-shm`、`*.sqlite-wal`）。Codex 0.174 启动时会打开它自己的数据库，即使 C3Code 关掉了 memories。数据库本身不变。这是共享登录下 Codex 自己的行为。
+- **只在 macOS 上测试过。** 检查 agent 进程的办法只在 macOS 上实现；别的系统上 C3Code 无法检查，就不会继续、合并或保存。
+- 从源码运行（`pnpm c3code init`，见 install.md），没有安装包。
 
 ## worktree 不是沙箱
 
@@ -30,6 +38,17 @@
 - **dsh 的沙箱不限制网络。**
 - C3Code 重启后，dsh **不能接着原来的会话**，只能开新会话。
 - v0.1 里 dsh 只能做执行 agent，不能做主 agent 或审阅 agent。
+
+## 审阅 agent
+
+- 审阅 agent 只能读合并结果，**不能运行测试**。它的意见只是读代码得出的。
+- Claude 做审阅时用 Claude Code 的 plan 模式；它想运行的命令都被 C3Code 拒绝。
+
+## 没有实际测试的部分
+
+- **中文拼音输入法没有实际测试**（你的决定「dont test chinese」）；只有自动测试覆盖了输入法组字时按回车不发送。
+- **屏幕阅读器只检查了读屏区域的内容，没有听 VoiceOver 实际读出来的声音。**
+- Claude 的 API key 登录（见上）。
 
 ## 费用
 

@@ -15,6 +15,7 @@ import { homedir, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { checkDshProgram, DSH_TESTED_VERSION, findDsh } from "../src/dsh.ts"
 import { captureShellEnv } from "../src/shellEnv.ts"
+import { CLI_PLACES, DEV_NODE, MIN_NODE, TESTED_CLIS } from "../src/tested.ts"
 import { runM8, type Program, type Secret } from "./m8.ts"
 import { PAIRINGS, type Pairing } from "./m8Scenario.ts"
 
@@ -25,11 +26,11 @@ const CODEX_HOME = join(HOME, ".codex")
 
 /** The CLIs and versions M3–M5 tested (release-plan 4.5). Another version only warns (decision D). */
 const CLIS = {
-  claude: { path: join(HOME, ".local/bin/claude"), tested: "2.1.337 (Claude Code)" },
-  codex: { path: join(HOME, ".codex/packages/standalone/current/bin/codex"), tested: "codex-cli 0.174.0" },
+  claude: { path: CLI_PLACES(HOME).claude, tested: TESTED_CLIS.claude },
+  codex: { path: CLI_PLACES(HOME).codex, tested: TESTED_CLIS.codex },
 } as const
 /** Decision F: the lowest supported Node, and the one the project develops on. */
-const NODES = ["v24.22.3", "v26.13.1"]
+const NODES = [MIN_NODE, DEV_NODE]
 
 const argv = process.argv.slice(2)
 const option = (name: string) => {
