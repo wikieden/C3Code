@@ -81,6 +81,9 @@ export const fakeDsh = (dir: string, options: FakeDshOptions) => {
       ACP_BRIDGE,
       "--agent",
       JSON.stringify([process.execPath, binJs, ...dshArgs]),
+      // As src/dsh.ts: the key, if the server has one, goes to dsh alone.
+      "--secret-env",
+      "DEEPSEEK_API_KEY",
       ...(options.withoutRequireStderr === true ? [] : ["--require-stderr", ASK_PLUGIN_LOADED]),
       ...(options.bridgeArgs ?? []),
     ],

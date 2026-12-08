@@ -12,6 +12,7 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process"
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { createServer } from "node:net"
 import { join, relative } from "node:path"
+import { zstdDecompressSync } from "node:zlib"
 import { DatabaseSync } from "node:sqlite"
 import type { Approval, Event, EventEntry, Team, UserCommand } from "@c3code/contracts"
 import { listProcesses } from "../src/processes.ts"
@@ -166,6 +167,35 @@ const filesUnder = (root: string): Array<string> => {
   return out
 }
 
+const ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd])
+
+/**
+ * The decompressed bytes of every zstd frame, or the bytes as they are. dsh appends one frame
+ * per write, and Node's zstdDecompressSync stops after the first (M8 run 6: 287 of 18455 bytes).
+ */
+export const unzstd = (raw: Buffer): Buffer => {
+  const starts: Array<number> = []
+  for (let at = raw.indexOf(ZSTD_MAGIC); at !== -1; at = raw.indexOf(ZSTD_MAGIC, at + 1)) starts.push(at)
+  if (starts[0] !== 0) return raw
+  starts.push(raw.length)
+  const out: Array<Buffer> = []
+  // The magic can also occur inside a frame: grow the slice until it decompresses.
+  for (let i = 0; i < starts.length - 1; ) {
+    let j = i + 1
+    for (; j < starts.length; j++) {
+      try {
+        out.push(zstdDecompressSync(raw.subarray(starts[i], starts[j])))
+        break
+      } catch {
+        // Not a whole frame yet.
+      }
+    }
+    if (j === starts.length) return raw
+    i = j
+  }
+  return Buffer.concat(out)
+}
+
 /** Where a secret appears: names and paths only, never the value. */
 const scanForSecrets = (files: ReadonlyArray<string>, secrets: ReadonlyArray<Secret>) => {
   const usable = secrets.filter((s) => s.value.length >= 8)
@@ -174,7 +204,9 @@ const scanForSecrets = (files: ReadonlyArray<string>, secrets: ReadonlyArray<Sec
     let text: string
     try {
       if (statSync(file).size > 20_000_000) continue
-      text = readFileSync(file, "latin1")
+      const raw = readFileSync(file)
+      // dsh keeps its session logs compressed (M8 run 6): scan what is inside.
+      text = (/\.zstd?$/.test(file) ? unzstd(raw) : raw).toString("latin1")
     } catch {
       continue
     }

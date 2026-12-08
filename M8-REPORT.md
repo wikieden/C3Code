@@ -1,13 +1,13 @@
 # M8 发布前：报告（进行中）
 
 > 日期：2026-12-07。对应 [M8-PLAN.md](M8-PLAN.md)（你的批准见第 13 节）。分支 `m8-plan`，已合并 M7（`main` 的 870f7f0）。**没有推送。**
-> 真实运行用你的订阅，每次都先问你。到现在跑了 5 次（第 6 节）。
+> 真实运行用你的订阅，每次都先问你。到现在跑了 6 次（第 6 节）。
 
 ## 结论（目前）
 
 | 第 10 节的通过条件 | 状态 |
 | --- | --- |
-| 1. 6 次真实运行全部通过 | **5 次里 2 次通过：第 2 次（Claude 主 agent）、第 5 次（Codex 主 agent），都是 18/18。** 计划 C 是每种组合 2 次，所以还要：Claude 主 agent 1 次、Codex 主 agent 1 次、dsh 组合 2 次。第 1、3 次因 runner 的规则失败；第 4 次因 C3Code 的问题失败（发现 5）。第 2、5 次虽然通过，各发现一个 C3Code 的问题（发现 4、6）。都已修正（第 6 节）。界面实际操作（模拟 agent）发现的 3 个问题已修正（第 4 节） |
+| 1. 6 次真实运行全部通过 | **6 次里 2 次通过：第 2 次（Claude 主 agent）、第 5 次（Codex 主 agent），都是 18/18。** 计划 C 是每种组合 2 次，所以还要：Claude 主 agent 1 次、Codex 主 agent 1 次、dsh 组合 2 次。第 1、3 次因 runner 的规则失败；第 4 次（发现 5）、第 6 次（dsh 组合，发现 7：dsh 拿不到 DeepSeek 的 key）因 C3Code 的问题失败。第 2、5 次虽然通过，各发现一个 C3Code 的问题（发现 4、6）。都已修正（第 6 节）。界面实际操作（模拟 agent）发现的 3 个问题已修正（第 4 节） |
 | 2. 6.2 的 12 条每条有证据 | 第 2 节：已有测试的列出来了；第 1、3、5、9、12 条还缺真实运行的部分 |
 | 3. 偏差 3.2 有结论、回放换成录制的 | runner 已记录 Codex 启动的先后；要等真实运行 |
 | 4. 版本和文档写完、你看过 | 草稿：[docs/limitations.md](docs/limitations.md)。安装和登录的文档要等第 3 节的两个问题 |
@@ -87,6 +87,8 @@ Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 
 
 第 5 次真实运行后的修正（发现 6、runner 的规则）之后，Node 26.13.1：类型检查、lint、格式、构建通过；server 340 通过、4 跳过；`pnpm e2e` 235 通过、3 跳过，真实 server 4。整套 server 测试有一次在 `m7-launch.test.ts` 的「过期后换新凭证」失败：凭证只有 300 毫秒，机器忙时读到的新凭证在用之前又过期了。单独跑通过；改成 2 秒、等 2.5 秒之后整套通过。
 
+第 6 次真实运行后的修正（发现 7、密钥检查看压缩的记录）之后，Node 26.13.1：类型检查、lint、格式、构建通过；server 344 通过、4 跳过；`pnpm e2e` 235 通过、3 跳过，真实 server 4。
+
 ## 6. 真实运行
 
 ### 第 1 次：Claude 主 agent，Codex 执行和审阅（2026-12-07，你同意后运行）
@@ -142,3 +144,13 @@ Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 
   - 审阅的另外几条意见是合理的：`PRICE_MAX_ITEMS` 没有地方用；合并结果上没有跑测试（审阅 agent 只能读）。这是任务本身的问题，不是 C3Code 的。
 - runner 修正：`cat CHANGES.md 2>&1; true` 和不加引号的 `echo ---` 被当作「不在任务里」拒绝了（没有影响结果）。现在允许 `true` 和不加引号的简单分隔符；`echo $HOME` 这类仍然拒绝。测试 `m8-rules.test.ts`。
 - Codex 主 agent 启动 1 次：插件返回之后才 `thread/start`（2.7 秒）。
+
+### 第 6 次：Claude 主 agent，dsh 执行，Codex 审阅（2026-12-07，你同意后运行）
+
+- 时间：05:44:03–05:44:23（UTC），20 秒。dsh 0.2.2-rc.5（`deepseek-v4-flash`），Claude Code 2.1.337。记录：`work/m8-e2e/runs/claude-dsh-codex-2026-12-08T05-44-03-174Z/record.json`。
+- 结果：**18 项 11 项通过，不算通过。** 计划自动确认之后，两个 dsh 执行 agent 的第一轮都在 27 毫秒内结束（`stopReason: "refusal"`），runner 停止。没有调用 DeepSeek 的 API，没有花 DeepSeek 的钱；Claude 主 agent 用了两轮。
+- **发现 7（C3Code，已修正）：真实的 server 不把 DeepSeek 的 key 交给 dsh。** dsh 自己的记录：`MISSING_CREDENTIAL`，没有 `DEEPSEEK_API_KEY`。C3Code 的设计是：key 只经 stdin 交给 dsh 的 bridge，bridge 只放进 dsh 的环境（`--secret-env`）。supervisor 支持这样做，但 `main.ts`（真实的 server）从来没有把 key 交给它，所以通过 server 启动的 dsh 都没有 key。M4 的 dsh 运行直接调用 supervisor，模拟的 dsh 又不需要 key，所以没有发现。另外，用户环境里的 `DEEPSEEK_API_KEY` 没有从别的 agent 的环境里去掉，Claude 和 Codex 的 bridge 也会继承它，和「只给 dsh」不符。
+  - 修正：server 启动时从自己的环境读一次 `DEEPSEEK_API_KEY`（配置 `secretEnv` 可以改名），只放在内存里，只交给 dsh 的 bridge；没有设置时在启动时说出变量名（不说值）。所有 agent 的环境都去掉 `DEEPSEEK_API_KEY`。`apps/server/src/providerSecrets.ts`、`main.ts`、`shellEnv.ts`。
+  - 测试：`test/provider-secrets.test.ts`；模拟的 dsh 改成和真实的一样，没有 key 时每一轮都以 `refusal` 结束，runner 的测试给 server 一个假 key，查 dsh 收到了（`test/m8-runner.test.ts`，没有修正时失败）。
+- runner 修正：dsh 的会话记录是 zstd 压缩的，密钥检查原来看不到里面。现在解压后再查（每一段都解压；Node 的 `zstdDecompressSync` 只解第一段）。这次的两份记录里没有 key（本来也没有给到 dsh）。测试 `m8-rules.test.ts`。
+- `no-error` 这次通过了：执行 agent 失败不是团队出错，失败已经由其他检查项反映。

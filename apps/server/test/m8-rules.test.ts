@@ -2,7 +2,9 @@
  * The M8 runner's automatic answers (real/m8Scenario.ts), with what real agents asked in run 1.
  */
 import type { Approval } from "@c3code/contracts"
+import { zstdCompressSync } from "node:zlib"
 import { describe, expect, it } from "vitest"
+import { unzstd } from "../real/m8.ts"
 import {
   answerFor,
   decideRequest,
@@ -61,5 +63,14 @@ describe("M8 automatic answers", () => {
       "true && touch x",
     ])
       expect(decideRequest(command(no), []), no).toEqual({ approve: false, note: OTHER_NOTE })
+  })
+})
+
+describe("M8 secret scan", () => {
+  it("reads every zstd frame of a file, as dsh writes its session logs", () => {
+    const frames = ["first line\n", "second line with the key sk-not-a-real-key\n", "third\n"]
+    const raw = Buffer.concat(frames.map((f) => zstdCompressSync(Buffer.from(f))))
+    expect(unzstd(raw).toString()).toBe(frames.join(""))
+    expect(unzstd(Buffer.from("plain text")).toString()).toBe("plain text")
   })
 })

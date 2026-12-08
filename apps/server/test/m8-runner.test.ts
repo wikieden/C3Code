@@ -15,6 +15,9 @@ import { fakeDsh } from "./fakeDsh.ts"
 import { LOGIN, realBridges } from "./realBridges.ts"
 import { M8_CONFIG } from "./fixtures/fake-role.ts"
 
+/** Not a real key. */
+const FAKE_DSH_KEY = "sk-fake-dsh-key-for-m8-runner-test"
+
 const dirs: Array<string> = []
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
@@ -36,8 +39,12 @@ describe("M8 runner with fake CLIs", () => {
           codex: bridges.codex("fake-m8"),
           dsh: fakeDsh(join(dir, "dsh-install"), { mode: "m8", log: join(dir, "acp.jsonl") }),
         },
-        serverEnv: { PATH: process.env.PATH ?? "" },
-        secrets: [{ name: "fake Codex login", value: LOGIN }],
+        // M8 run 6: the server must hand this to dsh; the fake dsh refuses every turn without it.
+        serverEnv: { PATH: process.env.PATH ?? "", DEEPSEEK_API_KEY: FAKE_DSH_KEY },
+        secrets: [
+          { name: "fake Codex login", value: LOGIN },
+          { name: "DEEPSEEK_API_KEY", value: FAKE_DSH_KEY },
+        ],
         watched: [dir],
         ignoreNew: /^(run|acp\.jsonl|bridge-.*\.json|homes|bin|codex-home|home|dsh-install)$/,
         reportPattern: join(dir, "bridge-{launch}.json"),
@@ -65,6 +72,13 @@ describe("M8 runner with fake CLIs", () => {
       if (PAIRINGS[pairing].worker === "codex" || PAIRINGS[pairing].reviewer === "codex")
         expect(record.codexStartup.length).toBeGreaterThan(0)
       expect(readFileSync(result.rawPath, "utf8").length).toBeGreaterThan(0)
+      if (Object.values(PAIRINGS[pairing]).includes("dsh")) {
+        const keys = readFileSync(join(dir, "acp.jsonl"), "utf8")
+          .split("\n")
+          .filter((line) => line.includes('"deepseek-key"'))
+        expect(keys.length).toBeGreaterThan(0)
+        expect(keys.every((line) => line.includes("true"))).toBe(true)
+      }
     },
     240_000,
   )

@@ -126,6 +126,8 @@ export const LOGIN_NAMES = [
   "OPENAI_BASE_URL",
   "CODEX_API_KEY",
   "CODEX_HOME",
+  // dsh's key: the server reads it once and gives it to dsh's bridge alone, on stdin (M8 run 6).
+  "DEEPSEEK_API_KEY",
 ] as const
 
 const REMOVED = new Set<string>([...SESSION_MARKERS, ...LOGIN_NAMES])

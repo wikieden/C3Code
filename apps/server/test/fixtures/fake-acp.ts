@@ -32,6 +32,8 @@
  *   t2             M4 R2 (T2's tasks): for each task in the turn (new, or continued after a
  *                  stop), asks to run its command, then to write its result file; submits.
  *   m8             M8's scenario (fake-role.ts "fake-m8"), each step asked as dsh-ask does.
+ *                  Like dsh 0.2.2-rc.5 (M8 run 6), a turn without DEEPSEEK_API_KEY ends at once
+ *                  with stopReason "refusal".
  * Every call it gets and makes is appended to the log file as one JSON line.
  */
 import { execSync } from "node:child_process"
@@ -138,6 +140,10 @@ const app = agent({ name: "fake-acp" })
       "prompt",
       messages.map((m) => m.kind),
     )
+    // Whether the key arrived, never its value.
+    const keyed = (process.env.DEEPSEEK_API_KEY ?? "") !== ""
+    if (mode === "m8") log("deepseek-key", keyed)
+    if (mode === "m8" && !keyed) return { stopReason: "refusal" }
     const update = (u: Record<string, unknown>) =>
       client.notify("session/update", { sessionId: "s1", update: u as never })
     const ask = async (command: string) => {
