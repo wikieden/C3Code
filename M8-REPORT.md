@@ -12,7 +12,7 @@
 | 3. 偏差 3.2 有结论、回放换成录制的 | runner 已记录 Codex 启动的先后；要等真实运行 |
 | 4. 版本和文档写完、你看过 | 草稿：[docs/limitations.md](docs/limitations.md)。安装和登录的文档要等第 3 节的两个问题 |
 | 5. 第 6 节 5 项有结论；决定 7 已定 | 决定 7 已定（Node 24.22.3）。第 6 节的 5 项要你来做（[M8-QUESTIONS.md](M8-QUESTIONS.md)） |
-| 6. 本机检查在 Node 26 和 24 上通过 | Node 26.13.1 上 `pnpm check` 和 `pnpm e2e` 全部通过（界面实际操作的 3 个修正之后，第 5 节）；Node 24 等真实运行后一起跑；CI 不启动（账单） |
+| 6. 本机检查在 Node 26 和 24 上通过 | Node 26.13.1 和 24.22.3 上 `pnpm check` 和 `pnpm e2e` 全部通过（界面实际操作的 3 个修正之后，第 5 节）；CI 不启动（账单） |
 
 ## 1. 真实运行的 runner
 
@@ -77,7 +77,7 @@
 
 ## 5. 本机检查
 
-修正后，Node 26.13.1（2026-12-07）：`pnpm check` 全部通过（contracts 14；server 337 通过、4 跳过；web 66），`pnpm e2e` 通过（模拟界面 235 通过、3 跳过，Chromium 和 WebKit；真实 server 4）。Node 24 等真实运行后一起跑。
+修正后，Node 26.13.1（2026-12-07）：`pnpm check` 全部通过（contracts 14；server 337 通过、4 跳过；web 66），`pnpm e2e` 通过（模拟界面 235 通过、3 跳过，Chromium 和 WebKit；真实 server 4）。Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 24.22.3`、`C3_EXPECT_NODE=v24.22.3`，依赖 `--frozen-lockfile --offline`，没有新包）：数字完全相同，全部通过。真实运行如果要改代码，两个版本再各跑一次。
 
 ## 6. 真实运行
 
