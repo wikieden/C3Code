@@ -130,12 +130,17 @@ describe("M7 3.1: the launch credential is replaced", () => {
   })
 
   it("after it expires unused: the file gets a new one", async () => {
-    // Long enough that the next one does not expire too before it is used, on a busy machine
-    // (M8: a full run failed with 300 ms and a 900 ms wait).
+    // The server checks every ttl, so the file changes between one and two lifetimes after
+    // the start. Wait for that, then use the new one well within its own lifetime (M8: fixed
+    // waits failed on a busy machine, once too short for the old and once for the new).
     const w = await start({ ttlMs: 2_000 })
     const first = w.launchCredential
-    await pause(2_500)
-    const next = readFileSync(w.tokenPath, "utf8")
+    const deadline = Date.now() + 10_000
+    let next = readFileSync(w.tokenPath, "utf8")
+    while (next === first && Date.now() < deadline) {
+      await pause(50)
+      next = readFileSync(w.tokenPath, "utf8")
+    }
     expect(next).not.toBe(first)
     expect((await browserSession(w, first)).status).toBe(401)
     expect((await browserSession(w, next)).status).toBe(200)
