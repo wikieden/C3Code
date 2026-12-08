@@ -1,6 +1,6 @@
 # C3Code 的分层子系统架构：现状和设计
 
-> 日期：2026-12-08。状态：**草稿，等你批准**（第 7 节的决定）。
+> 日期：2026-12-08。状态：**草稿，等你批准**（第 8 节的决定）。
 > 你的要求：「我需要设计个合理的分层子系统架构」。这份设计同时考虑了 [ORCA-ROUTE-PLAN.md](ORCA-ROUTE-PLAN.md)：终端 daemon、hook、`c3code` 命令和信箱要放进哪一层。
 > 依据：`main` 的 179d89e（M8 和桌面 app 合并之后）。**写这份设计时没有改代码。**
 
@@ -139,11 +139,47 @@
 
 之后 Orca 路线的 O1–O7 直接接在这些端口上：O1 ptyd 是新进程，O3–O4 是「终端运行」，O5 是 mailbox + agent 命令端点，O6 走 approvals。
 
-## 7. 你的决定
+## 7. 和 T3 Code、Orca 的对比
+
+依据：[t3code-research.md](t3code-research.md)（T3 Code `main` 的 c959fac，2026-11-26）、[competitor-architecture.md](competitor-architecture.md)、[mechanisms-orca-vs-t3.md](mechanisms-orca-vs-t3.md)，以及 2026-12-08 读的 Orca 源码。
+
+### 7.1 两家的分层（按同样的 5 行画）
+
+| 行 | T3 Code | Orca |
+| --- | --- | --- |
+| 客户端 | Web、Electron、iOS/Android，三端共用一个客户端运行时（`packages/client-runtime`） | Electron 渲染进程、手机 App、`orca` 命令、bot（Slack、Linear、GitHub） |
+| 接口 | Effect RPC（WebSocket）、HTTP、MCP 工具、CLI；传输层很薄：解码、调一个服务方法、映射错误 | IPC/RPC（Zod 契约）、本机 hook server、relay / orcad（远程和手机） |
+| 编排 | 事件溯源：`Orchestrator`（纯决策）→ `EventSink`（一个事务写事件、投影、回执、outbox）→ `EffectWorker`（执行副作用，结果回灌为命令） | backend 服务组合；编排信箱（自己的数据库）；native chat 读各 CLI 的 transcript |
+| Agent 接入 | 只有结构化协议：`provider-core` 的适配器接口，Claude Agent SDK、Codex app-server、ACP；没有终端 agent | 终端为主：PTY daemon、hook + OSC 7501；聊天视图用 Claude stream-json 和 ACP |
+| 状态存储 | SQLite 投影（权威数据）、隐藏 Git ref 存 checkpoint、worktree 和终端 | profile 快照、SQLite 缓存、各 CLI 的 transcript 文件 |
+
+一句话：**T3 Code 的重点在编排核心**（一份记录、崩溃恢复、幂等），agent 都要写结构化适配器；**Orca 的重点在 agent 接入**（真实终端、约 40 个 CLI），状态分散在三处，审计和回放弱。
+
+### 7.2 C3Code 取哪一家
+
+| | T3 Code | Orca | C3Code 的分层设计 |
+| --- | --- | --- | --- |
+| **运行 agent** | server 通过结构化协议驱动 | 用户自己的 CLI 在真实终端里，由 daemon 持有；聊天视图为辅 | **Orca**（L4 终端运行）；T3 式的 bridge 保留为聊天视图 |
+| **编排核心** | 事件溯源 + outbox | backend 服务 + 编排数据库，没有一份统一的记录 | **T3**：C3Code 已经有了（`decide` / `evolve`、`TeamStore`、`Supervisor`） |
+| **状态来源** | 适配器事件 | hook、OSC 7501、transcript 文件 | **Orca 的来源**，但结果写进 C3Code 自己的事件存储 |
+| **agent 反过来调用** | 每个线程一个 MCP server | `orca` 命令 + skill + 信箱，空闲时往终端里输入一行提示 | **Orca**（[ORCA-ROUTE-PLAN.md](ORCA-ROUTE-PLAN.md) 的决定 D）；信箱放不放进事件存储见第 8 节决定 C |
+| **审批** | 界面里的请求卡片，只开放 provider 原生支持的模式 | agent 自己的终端；只有 Claude 能通过 hook 挂起 | **Orca**；默认完全访问 |
+| **分层和规则检查** | 薄传输层、一个模块一个服务、自定义 oxlint 插件（约 68 条规则）、knip 禁止没用的导出 | 看不到分层规则；「测试是例外」 | 6 层 + 规则检查（第 5 节，第 8 节决定 D） |
+| **包结构** | 很多包（每个 provider、每个代码托管平台各一个） | 一个大 `src/`（main、renderer、shared）+ 单独的 `cloud/` | server 内用目录分层，只把 core 抽成包（第 8 节决定 A） |
+| **规模** | 约 127 万行 | 约 370 万行 | 约 1.5 万行 |
+
+所以 C3Code 的设计是 **T3 Code 的编排核心 + Orca 的 agent 接入**：L1、L2 照 T3（已经有），L4 的终端运行和 L5 的 hook、agent 命令端点照 Orca。
+
+### 7.3 对第 8 节决定的影响
+
+- **决定 D（检查方式）**：T3 Code 用 oxlint 插件强制架构约定，说明 lint 规则在大项目里可行。C3Code 现在的规模用自己的导入测试足够，而且能检查 agent 名字出现在哪里；如果你更想跟 T3 一样用 lint，选 ②。
+- **决定 C（信箱存在哪）**：选 ① 是在这一点上取 T3（一份记录），选 ② 是完全照 Orca。
+
+## 8. 你的决定
 
 | 决定 | 选项 | 建议 |
 | --- | --- | --- |
 | **A. 拆多细** | ① server 内用目录分层 + 测试检查，只把 core 抽成包；② 每个子系统一个包 | **①**：包多了构建和版本管理变重；目录 + 测试已经能拦住违规 |
 | **B. 什么时候做** | ① 在 Orca 路线 O1 之前做 A1–A5；② 和 O1–O7 一起做 | **①**：先把端口立好，终端运行就是加一个实现，不用边拆边加 |
 | **C. 信箱存在哪** | ① 和团队事件同一个 SQLite（事件 + 投影 + outbox，已有崩溃恢复）；② 像 Orca 一样单独一个数据库 | **①**：一份记录，不用协调两个库的一致性；这是对 Orca 的一处偏离，所以单独问你 |
-| **D. 检查方式** | ① 自己写的导入测试；② oxlint 的 `no-restricted-imports` | **①**：能检查 provider 名字这类 lint 规则做不到的事，也不加依赖 |
+| **D. 检查方式** | ① 自己写的导入测试；② oxlint 的 `no-restricted-imports`（T3 Code 用 oxlint 插件做同样的事，见 7.3） | **①**：能检查 provider 名字这类 lint 规则做不到的事，也不加依赖 |
