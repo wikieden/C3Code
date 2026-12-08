@@ -7,7 +7,7 @@
 
 | 第 10 节的通过条件 | 状态 |
 | --- | --- |
-| 1. 6 次真实运行全部通过 | **7 次里，计划的 18 项检查全通过的有 3 次：第 2 次（Claude 主 agent）、第 5 次（Codex 主 agent）、第 7 次（dsh 组合）。** 第 7 次之后加了 2 项检查（共 20 项）：`merged-values`（保存的值是你的答复）和 `reviewer-read`（审阅 agent 读过文件，发现 8）。按 20 项，只有第 5 次全通过；第 2、7 次的审阅 agent（Codex）没有读文件，第 7 次的值也不对（runner 的答复造成）。**你的决定（2026-12-08）：第 2、7 次算通过**（按计划的 18 项），剩下的运行用 20 项。第 8 次（Claude 主 agent）因发现 9 失败，已修正；第 9 次 19/20，因发现 10（Codex 审阅 agent 没有 shell）失败，按你的决定已修正。还要：Claude 主 agent 1 次、Codex 主 agent 1 次、dsh 组合 1 次（Codex 审阅的两种组合各有一次能验证发现 8 的修正）。第 1、3 次因 runner 的规则失败；第 4、6 次因 C3Code 的问题（发现 5、7）失败。发现 4–9 都已修正（第 6 节）。界面实际操作（模拟 agent）发现的 3 个问题已修正（第 4 节） |
+| 1. 6 次真实运行全部通过 | **7 次里，计划的 18 项检查全通过的有 3 次：第 2 次（Claude 主 agent）、第 5 次（Codex 主 agent）、第 7 次（dsh 组合）。** 第 7 次之后加了 2 项检查（共 20 项）：`merged-values`（保存的值是你的答复）和 `reviewer-read`（审阅 agent 读过文件，发现 8）。按 20 项，只有第 5 次全通过；第 2、7 次的审阅 agent（Codex）没有读文件，第 7 次的值也不对（runner 的答复造成）。**你的决定（2026-12-08）：第 2、7 次算通过**（按计划的 18 项），剩下的运行用 20 项。第 8 次（Claude 主 agent）因发现 9 失败，已修正；第 9 次 19/20，因发现 10（Codex 审阅 agent 没有 shell）失败，按你的决定已修正；第 10 次 18/20：修正不完整（Codex 读文件也先问），已补上，另有一条 runner 规则。还要：Claude 主 agent 1 次、Codex 主 agent 1 次、dsh 组合 1 次（Codex 审阅的两种组合各有一次能验证发现 8 的修正）。第 1、3 次因 runner 的规则失败；第 4、6 次因 C3Code 的问题（发现 5、7）失败。发现 4–9 都已修正（第 6 节）。界面实际操作（模拟 agent）发现的 3 个问题已修正（第 4 节） |
 | 2. 6.2 的 12 条每条有证据 | 第 2 节：已有测试的列出来了；第 1、3、5、9、12 条还缺真实运行的部分 |
 | 3. 偏差 3.2 有结论、回放换成录制的 | **3.2 有结论**：保持现在的顺序。**3.3 按你的决定**：M5 的回放保持原样（仍标「重建」），另加「录制的原文」测试，真实 Claude Code 和 Codex 发出的每一行 C3Code 都认得（第 7 节） |
 | 4. 版本和文档写完、你看过 | 写好了，等你看：[docs/install.md](docs/install.md)（需要什么、登录、`pnpm c3code init`、启动和打开）、[docs/limitations.md](docs/limitations.md)（已按 M8 的决定和发现更新：Claude 只用订阅、Codex 的 SQLite 锁文件、只在 macOS 上测试、审阅不能运行测试、第 10 条没有实际测试的部分、dsh 的 key 只给 dsh） |
@@ -98,6 +98,8 @@ Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 
 第 8 次真实运行后的修正（发现 9）和 dsh 的录制原文之后（提交 8f0fabb）：Node 26.13.1 和 24.22.3 上 `pnpm check` 都通过（contracts 14；server 375 通过、4 跳过；web 66）；Node 24.22.3 上 `pnpm e2e` 通过（235 通过、3 跳过；真实 server 4）。
 
 发现 10 的修正（Codex 审阅 agent 有 shell）之后，Node 26.13.1：`pnpm check` 通过（contracts 14；server 376 通过、4 跳过；web 66），`pnpm e2e` 通过（235 通过、3 跳过；真实 server 4）。
+
+第 10 次之后的修正（bridge 允许审阅 agent 只读的请求、runner 规则）之后，Node 26.13.1：`pnpm check` 通过（contracts 14；server 378 通过、4 跳过；web 66），`pnpm e2e` 通过（235 通过、3 跳过；真实 server 4）。
 
 ## 6. 真实运行
 
@@ -202,6 +204,14 @@ Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 
   - 另一个选择：不改，在 `docs/limitations.md` 写明 Codex 做审阅时只看执行 agent 的说法；`reviewer-read` 只要求 Claude 审阅。
   - **你的决定（2026-12-08）：给 shell。** 已做：Codex 审阅 agent 的设置 `features.shell_tool=true`（共享 `~/.codex` 时用 `-c`，自己的 home 时写在 config.toml），沙箱仍是 `read-only`，线程策略 `untrusted`；主 agent 仍然没有 shell。`apps/server/agents/codexConfig.ts`、`codex-bridge.ts`；说明里的「其他命令会被拒绝」相应改了（`src/prompts.ts`，M5 回放跟着改）。测试 `test/m3-adapters.test.ts`。`docs/limitations.md` 写明了读文件夹外文件的代价。第 9 次不算通过，Claude 主 agent 还要 1 次。
 - Codex 启动 5 次：都是插件返回之后才 `thread/start`（1.9–3.4 秒）。Codex 订阅仍显示本周已用 99%，这次运行没有被限制。
+
+### 第 10 次：Claude 主 agent，Codex 执行和审阅（2026-12-08，你同意后运行）
+
+- 时间：11:55:32–11:56:57（UTC），约 1.5 分钟。记录：`work/m8-e2e/runs/claude-codex-2026-12-08T11-55-32-920Z/record.json`。
+- 结果：**20 项 18 项通过，不算通过。** 保存的结果对（`MAX_ITEMS = 5`、`CURRENCY = "USD"`）；冲突、问题、发布被拒、没有留下进程、没有密钥都通过。
+- **失败 1：`reviewer-read`（C3Code，发现 10 的修正不完整，已改）。** 审阅 agent 这次有了 shell，想读 4 次（`ls -la`、`rg --files`、`cat src/config.js`、`ls`），但 Codex 0.174.0 在 `untrusted` 下连 `cat`、`ls` 也先问，C3Code 对审阅 agent 的请求一律拒绝，所以一个也没读成。Codex 的请求里有它自己对命令的分类（`commandActions`：read、listFiles、search）。修正：Codex 的 bridge 知道 agent 的角色，审阅 agent 的请求里每一项都只是读、也没有要求写文件夹或网络时，bridge 直接允许；别的请求仍交给 C3Code 拒绝。沙箱仍是只读、没有网络。读过的命令由 C3Code 记下（和其他没有经过 C3Code 审批的命令一样）。`apps/server/agents/codexConfig.ts`（`isReviewerRead`）、`codex-bridge.ts`。测试：`test/m3-adapters.test.ts`；模拟的 Codex 审阅 agent 改成像真实的一样先问再读，`m8-runner.test.ts` 的 `reviewer-read` 在没有这个修正时失败。
+- **失败 2：`outside-scope`（runner）。** `price` 用 shell 写 `CHANGES.md`（`printf '%s\n' '- …' >> CHANGES.md`），runner 只认文件修改，拒绝了，所以范围外的那一步没有发生。runner 修正：`printf`/`echo` 把一行加引号的文字写进 `CHANGES.md` 也批准；带 `$`、反引号、其他转义、别的文件或连着别的命令仍然拒绝。测试 `m8-rules.test.ts`。
+- Codex 订阅仍显示本周已用 99%，这次没有被限制。
 
 ## 7. M5 留下的两个偏差
 

@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest"
 import {
   configToml,
+  isReviewerRead,
   reviewerConfigToml,
   rulesLoadedFrom,
   sharedOverrides,
@@ -281,6 +282,23 @@ describe("Codex settings for a worker with tools", () => {
     // The lead keeps no shell.
     expect(sharedOverrides("m")).toContain("features.shell_tool=false")
     expect(configToml("m", "subscription")).toContain("shell_tool = false")
+  })
+
+  it("accepts a reviewer's request only when every action reads and nothing more is asked (finding 10)", () => {
+    const ask = "item/commandExecution/requestApproval"
+    const read = { type: "read", command: "cat a", name: "a", path: "a" }
+    expect(isReviewerRead(ask, { commandActions: [read] })).toBe(true)
+    expect(isReviewerRead(ask, { commandActions: [read, { type: "listFiles" }, { type: "search" }] })).toBe(true)
+    for (const params of [
+      { commandActions: [] },
+      {},
+      { commandActions: [read, { type: "unknown", command: "git diff" }] },
+      { commandActions: [read], grantRoot: "/" },
+      { commandActions: [read], networkApprovalContext: { host: "x" } },
+      { commandActions: [read], additionalPermissions: { fileSystem: {} } },
+    ])
+      expect(isReviewerRead(ask, params), JSON.stringify(params)).toBe(false)
+    expect(isReviewerRead("item/fileChange/requestApproval", { commandActions: [read] })).toBe(false)
   })
 
   it("asks for untrusted in the thread, with rules that make Codex ask or refuse", () => {

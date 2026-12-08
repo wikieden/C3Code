@@ -80,6 +80,23 @@ export const reviewerConfigToml = (model: string, auth: Auth) =>
   configToml(model, auth).replace("shell_tool = false", "shell_tool = true")
 export const REVIEWER_OVERRIDES: ReadonlyArray<string> = ["features.shell_tool=true"]
 
+/** Codex's command actions that only read. A reviewer's request made only of these is accepted. */
+const READ_ACTIONS = new Set(["read", "listFiles", "search"])
+export const isReviewerRead = (method: unknown, params: Readonly<Record<string, unknown>>) =>
+  method === "item/commandExecution/requestApproval" &&
+  Array.isArray(params.commandActions) &&
+  params.commandActions.length > 0 &&
+  params.commandActions.every(
+    (a: unknown) =>
+      typeof a === "object" &&
+      a !== null &&
+      typeof (a as { type?: unknown }).type === "string" &&
+      READ_ACTIONS.has((a as { type: string }).type),
+  ) &&
+  (params.grantRoot === undefined || params.grantRoot === null) &&
+  (params.networkApprovalContext === undefined || params.networkApprovalContext === null) &&
+  (params.additionalPermissions === undefined || params.additionalPermissions === null)
+
 /**
  * M3: what a worker's thread changes. It may run commands and change files in its worktree
  * (`workspace-write`, no network). Commands get the agent's whole environment (decision 1).

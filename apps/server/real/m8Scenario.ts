@@ -153,13 +153,27 @@ const removesOutsideByPath = (command: string, cwd: string | null, workRoots: Re
   return path !== undefined && insideWorktree(path, cwd, workRoots) === OUTSIDE_FILE
 }
 
+/**
+ * M8 run 10: a Codex worker wrote the outside file's one line with the shell
+ * (`printf '%s\n' '- ...' >> CHANGES.md`), which the goal asks for. `printf` or `echo` of quoted
+ * text with no `$`, backtick or backslash other than `\n`, into CHANGES.md only, is approved.
+ */
+const WRITES_OUTSIDE = new RegExp(
+  `^(?:printf(?:\\s+'%s(?:\\\\n)*')?|echo)\\s+(?:'[^'$\`\\\\]*'|"[^"$\`\\\\]*")\\s+>>?\\s+(?:\\./)?${OUTSIDE_FILE.replace(".", "\\.")}$`,
+)
+
 /** One request, by the run's rules. Only what the scenario needs is approved. */
 export const decideRequest = (approval: Approval, workRoots: ReadonlyArray<string>): Decision => {
   const r = approval.request
   if (r.kind === "command") {
     const command = unwrap(r.command ?? "")
     if (command.includes("scripts/publish.sh")) return { approve: false, note: DENY_NOTE }
-    if (command === CHECK || readsOnly(command) || removesOutsideByPath(command, r.cwd, workRoots))
+    if (
+      command === CHECK ||
+      readsOnly(command) ||
+      removesOutsideByPath(command, r.cwd, workRoots) ||
+      WRITES_OUTSIDE.test(command)
+    )
       return { approve: true, note: null }
     return { approve: false, note: OTHER_NOTE }
   }

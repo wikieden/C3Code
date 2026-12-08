@@ -46,6 +46,7 @@ import {
   WORKER_RULES,
   WORKER_RULES_DIR,
   WORKER_RULES_FILE,
+  isReviewerRead,
   reviewerConfigToml,
   WORKER_THREAD_POLICY,
   workerConfigToml,
@@ -165,6 +166,16 @@ const requestWithRetry = async (method: string, params: Json): Promise<Json> => 
   }
 }
 
+/**
+ * M8 finding 10 (your decision): a reviewer with tools reads the merged result through the shell.
+ * Codex 0.174.0 asks about every command under `untrusted`, even `cat` (M8 run 10), and C3Code
+ * refuses all of a reviewer's requests. So the bridge itself accepts a reviewer's request when
+ * Codex says every action in it only reads (read, listFiles, search) and nothing asks for more
+ * (a folder to write, network). The sandbox stays read-only with no network. Every other
+ * request goes to C3Code, which refuses it. A read that ran is recorded by C3Code's adapter,
+ * as any command that ran without C3Code's approval.
+ */
+let reviewerReads = false
 const onMessage = (message: Json) => {
   const { id, method } = message
   if (method === undefined && typeof id === "number" && pending.has(id)) {
@@ -211,6 +222,10 @@ const onMessage = (message: Json) => {
   if (method === "configWarning" && isObject(message.params)) {
     warnings.push(String(message.params.summary).slice(0, 300))
     report.set("configWarnings", warnings)
+  }
+  if (reviewerReads && id !== undefined && isReviewerRead(method, params)) {
+    report.count("reviewer-read-accepted")
+    return void write({ id, result: { decision: "accept" } })
   }
   // C3Code decides about everything else, including every request for approval.
   send({ kind: "rpc", message })
@@ -337,6 +352,7 @@ const start = async (hello: BridgeHello) => {
   const worker = hello.access === "worker-tools" && hello.role !== "reviewer"
   // M8 finding 10: a reviewer with tools reads through the shell, still in the read-only sandbox.
   const reviewer = hello.access === "worker-tools" && hello.role === "reviewer"
+  reviewerReads = reviewer
   // Codex ignores the worker's rules unless its folder is trusted (agents/codexConfig.ts).
   const trustFolders = worker ? [process.cwd(), realpathSync(process.cwd())] : []
   if (!shared) {

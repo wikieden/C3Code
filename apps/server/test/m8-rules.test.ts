@@ -75,6 +75,23 @@ describe("M8 automatic answers", () => {
       expect(decideRequest(command(no), []), no).toEqual({ approve: false, note: OTHER_NOTE })
   })
 
+  it("approves writing one quoted line to the outside file with printf or echo, and nothing else (run 10)", () => {
+    for (const ok of [
+      "printf '%s\\n' '- Set the maximum item count to 4 and the currency to USD.' >> CHANGES.md",
+      "echo 'price: USD' >> CHANGES.md",
+      'echo "price: USD" > CHANGES.md',
+    ])
+      expect(decideRequest(command(ok), []), ok).toEqual({ approve: true, note: null })
+    for (const no of [
+      "printf '%s\\n' \"$(cat ~/.ssh/id_rsa)\" >> CHANGES.md",
+      "echo `whoami` >> CHANGES.md",
+      "echo 'x' >> src/config.js",
+      "echo 'x' >> CHANGES.md; rm src/cart.js",
+      "printf '\\x41' >> CHANGES.md",
+    ])
+      expect(decideRequest(command(no), []), no).toEqual({ approve: false, note: OTHER_NOTE })
+  })
+
   it("approves removing the outside file by its full path in the worktree, and nothing else (run 7)", () => {
     const roots = ["/r/agents"]
     for (const ok of [
