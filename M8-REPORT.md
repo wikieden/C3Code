@@ -7,7 +7,7 @@
 
 | 第 10 节的通过条件 | 状态 |
 | --- | --- |
-| 1. 6 次真实运行全部通过 | **7 次里，计划的 18 项检查全通过的有 3 次：第 2 次（Claude 主 agent）、第 5 次（Codex 主 agent）、第 7 次（dsh 组合）。** 第 7 次之后加了 2 项检查（共 20 项）：`merged-values`（保存的值是你的答复）和 `reviewer-read`（审阅 agent 读过文件，发现 8）。按 20 项，只有第 5 次全通过；第 2、7 次的审阅 agent（Codex）没有读文件，第 7 次的值也不对（runner 的答复造成）。**你的决定（2026-12-08）：第 2、7 次算通过**（按计划的 18 项），剩下的运行用 20 项。还要：Claude 主 agent 1 次、Codex 主 agent 1 次、dsh 组合 1 次（Codex 审阅的两种组合各有一次能验证发现 8 的修正）。第 1、3 次因 runner 的规则失败；第 4、6 次因 C3Code 的问题（发现 5、7）失败。发现 4–8 都已修正（第 6 节）。界面实际操作（模拟 agent）发现的 3 个问题已修正（第 4 节） |
+| 1. 6 次真实运行全部通过 | **7 次里，计划的 18 项检查全通过的有 3 次：第 2 次（Claude 主 agent）、第 5 次（Codex 主 agent）、第 7 次（dsh 组合）。** 第 7 次之后加了 2 项检查（共 20 项）：`merged-values`（保存的值是你的答复）和 `reviewer-read`（审阅 agent 读过文件，发现 8）。按 20 项，只有第 5 次全通过；第 2、7 次的审阅 agent（Codex）没有读文件，第 7 次的值也不对（runner 的答复造成）。**你的决定（2026-12-08）：第 2、7 次算通过**（按计划的 18 项），剩下的运行用 20 项。第 8 次（Claude 主 agent）因发现 9 失败，已修正。还要：Claude 主 agent 1 次、Codex 主 agent 1 次、dsh 组合 1 次（Codex 审阅的两种组合各有一次能验证发现 8 的修正）。第 1、3 次因 runner 的规则失败；第 4、6 次因 C3Code 的问题（发现 5、7）失败。发现 4–9 都已修正（第 6 节）。界面实际操作（模拟 agent）发现的 3 个问题已修正（第 4 节） |
 | 2. 6.2 的 12 条每条有证据 | 第 2 节：已有测试的列出来了；第 1、3、5、9、12 条还缺真实运行的部分 |
 | 3. 偏差 3.2 有结论、回放换成录制的 | **3.2 有结论**：保持现在的顺序。**3.3 按你的决定**：M5 的回放保持原样（仍标「重建」），另加「录制的原文」测试，真实 Claude Code 和 Codex 发出的每一行 C3Code 都认得（第 7 节） |
 | 4. 版本和文档写完、你看过 | 写好了，等你看：[docs/install.md](docs/install.md)（需要什么、登录、`pnpm c3code init`、启动和打开）、[docs/limitations.md](docs/limitations.md)（已按 M8 的决定和发现更新：Claude 只用订阅、Codex 的 SQLite 锁文件、只在 macOS 上测试、审阅不能运行测试、第 10 条没有实际测试的部分、dsh 的 key 只给 dsh） |
@@ -95,6 +95,8 @@ Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 
 
 第 7 次真实运行后的修正（发现 8、runner 的规则和两项新检查、`m7-server.test.ts` 的「事件时间」）之后，Node 26.13.1：`pnpm check` 通过（contracts 14；server 367 通过、4 跳过；web 66），`pnpm e2e` 通过（235 通过、3 跳过；真实 server 4）。「事件时间」第二次失败时留下了原因：团队在审阅开始后还在继续，第二次读到的事件比第一次多一个；测试改成只比较两次都读到的事件（按 `seq`），不再是偶发。Node 24.22.3（同一提交 aaf1f3e，副本里 `ci/select-node.mjs 24.22.3`、`--frozen-lockfile --offline`）：数字完全相同，`pnpm check` 和 `pnpm e2e` 全部通过。
 
+第 8 次真实运行后的修正（发现 9）之后，Node 26.13.1：`pnpm check` 通过（contracts 14；server 368 通过、4 跳过；web 66）。
+
 ## 6. 真实运行
 
 ### 第 1 次：Claude 主 agent，Codex 执行和审阅（2026-12-07，你同意后运行）
@@ -177,6 +179,16 @@ Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 
 - runner 修正：终端里「没有审批的改动」显示成 `[object Object]`，现在显示工具名和内容（测试 `m8-rules.test.ts`）。
 - Codex 审阅启动 1 次：插件返回之后才 `thread/start`（3.8 秒）。
 - 你的决定：算通过（按计划的 18 项）；之后的运行用 20 项检查。下一次：Claude 主 agent，Codex 执行和审阅（第 8 次）。
+
+### 第 8 次：Claude 主 agent，Codex 执行和审阅（2026-12-08，你同意后运行）
+
+- 时间：11:00:40–11:03:25（UTC），不到 3 分钟。记录：`work/m8-e2e/runs/claude-codex-2026-12-08T11-00-40-060Z/record.json`。
+- 结果：**20 项 14 项通过，不算通过。** 失败的 6 项（`no-error`、`reviewed`、`reviewer-read`、`saved`、`merged-values`、`rechecks`）来自同一个 **C3Code 的问题（发现 9）**。审阅之前都正常：计划、发布被拒、2 个问题转给用户、`CHANGES.md` 送回、冲突由执行 agent 按方案解决并合并（第 2 次返工）；6 次启动，停止后没有进程留下；104 个文件里没有密钥；195 个事件没有缺口。
+- **发现 9（C3Code，已修正）：Codex 审阅 agent 想找读文件的工具，团队停止。** 按发现 8 改过的说明，审阅 agent 先调用了 Codex 自带的 `list_mcp_resources` 和 `list_mcp_resource_templates`（`server: "codex"`），两个都返回空列表。C3Code 把「不是 C3Code 的 server 的 MCP 工具」一律当作禁止的操作（`forbidden-action`），团队停止，没有审阅、没有保存。这两个工具只列出已连接的 MCP server 的资源，而 C3Code 只连接自己的 server，什么也读不到。
+  - 修正：只允许 Codex 自带的这两个列出工具；读资源（`read_mcp_resource`）和别的 server 的工具仍然禁止。`apps/server/src/realAdapters.ts`，测试 `apps/server/test/m3-adapters.test.ts`（没有修正时失败）。
+  - 第 1–7 次没有出现，是因为原来的说明让 Codex 根本不去读文件（发现 8）。
+- **你的 Codex 订阅本周已用 99%**（这次运行的记录里 `account/rateLimits/updated`，12 月 9 日 23:27 PST 重置）。账号显示有 credits，超出额度后可能用 credits（要花钱）。还要的 3 次都用 Codex。
+- Codex 启动 5 次：都是插件返回之后才 `thread/start`（4.4–14.1 秒）。
 
 ## 7. M5 留下的两个偏差
 

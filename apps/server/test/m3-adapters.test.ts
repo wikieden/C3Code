@@ -28,6 +28,32 @@ const item = (entry: Record<string, unknown>, method = "item/completed") =>
   rpc({ method, params: { threadId: "th", turnId: "c1", item: entry } })
 
 describe("Codex with worker tools", () => {
+  it("lets Codex list MCP resources, and forbids reading one or any other server's tool (M8 run 8)", () => {
+    for (const access of ["none", "worker-tools"] as const) {
+      const a = startCodex(access)
+      for (const tool of ["list_mcp_resources", "list_mcp_resource_templates"])
+        for (const method of ["item/started", "item/completed"])
+          expect(
+            a.decode(
+              item(
+                { id: `${tool}-${method}`, type: "mcpToolCall", server: "codex", tool, status: "completed" },
+                method,
+              ),
+            ),
+            `${access} ${tool} ${method}`,
+          ).toEqual([])
+      for (const [server, tool] of [
+        ["codex", "read_mcp_resource"],
+        ["github", "list_mcp_resources"],
+        ["other", "anything"],
+      ])
+        expect(
+          a.decode(item({ id: `${server}-${tool}`, type: "mcpToolCall", server, tool, status: "completed" })),
+          `${access} ${server} ${tool}`,
+        ).toEqual(forbidden)
+    }
+  })
+
   it("passes a command request to the user and accepts only after approval", () => {
     const a = startCodex()
     const params = { threadId: "th", turnId: "c1", itemId: "i1", command: "ls -la", cwd: "/w", reason: "look" }

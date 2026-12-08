@@ -418,6 +418,9 @@ const refuse = (id: unknown, method: string): ReadonlyArray<AgentSignal> => {
 /** Items a worker may also produce in M3: the command or file change it asked for. */
 const CODEX_WORKER_ITEMS: ReadonlySet<string> = new Set(["commandExecution", "fileChange"])
 
+/** Codex's own MCP tools that only list the connected servers' resources. */
+const CODEX_LISTINGS: ReadonlySet<string> = new Set(["list_mcp_resources", "list_mcp_resource_templates"])
+
 /** Codex's automatic approval reviewer at work. Approvals must come from the user only. */
 const isAutoReview = (method: string) => method.includes("autoApprovalReview")
 
@@ -472,8 +475,16 @@ export const codex = ({ access }: AdapterOptions = { access: "none" }): Adapter 
       return forbidden
     }
     if (!CODEX_ITEMS.has(it.type)) return forbidden
-    // An MCP tool from any server but C3Code's.
-    if (it.type === "mcpToolCall" && it.server !== "c3code") return forbidden
+    // An MCP tool from any server but C3Code's, except Codex's own listing of the connected
+    // servers' resources (M8 run 8: a reviewer looking for a way to read files called both, and
+    // the team stopped). Only C3Code's server is connected, so they list C3Code's resources.
+    // Reading a resource (`read_mcp_resource`) stays forbidden.
+    if (
+      it.type === "mcpToolCall" &&
+      it.server !== "c3code" &&
+      !(it.server === "codex" && CODEX_LISTINGS.has(String(it.tool)))
+    )
+      return forbidden
     return []
   }
 
