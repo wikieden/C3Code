@@ -9,7 +9,7 @@
 | --- | --- |
 | 1. 6 次真实运行全部通过 | **6 次里 2 次通过：第 2 次（Claude 主 agent）、第 5 次（Codex 主 agent），都是 18/18。** 计划 C 是每种组合 2 次，所以还要：Claude 主 agent 1 次、Codex 主 agent 1 次、dsh 组合 2 次。第 1、3 次因 runner 的规则失败；第 4 次（发现 5）、第 6 次（dsh 组合，发现 7：dsh 拿不到 DeepSeek 的 key）因 C3Code 的问题失败。第 2、5 次虽然通过，各发现一个 C3Code 的问题（发现 4、6）。都已修正（第 6 节）。界面实际操作（模拟 agent）发现的 3 个问题已修正（第 4 节） |
 | 2. 6.2 的 12 条每条有证据 | 第 2 节：已有测试的列出来了；第 1、3、5、9、12 条还缺真实运行的部分 |
-| 3. 偏差 3.2 有结论、回放换成录制的 | runner 已记录 Codex 启动的先后；要等真实运行 |
+| 3. 偏差 3.2 有结论、回放换成录制的 | **3.2 有结论**：保持现在的顺序。**3.3 按你的决定**：M5 的回放保持原样（仍标「重建」），另加「录制的原文」测试，真实 Claude Code 和 Codex 发出的每一行 C3Code 都认得（第 7 节） |
 | 4. 版本和文档写完、你看过 | 写好了，等你看：[docs/install.md](docs/install.md)（需要什么、登录、`pnpm c3code init`、启动和打开）、[docs/limitations.md](docs/limitations.md)（已按 M8 的决定和发现更新：Claude 只用订阅、Codex 的 SQLite 锁文件、只在 macOS 上测试、审阅不能运行测试、第 10 条没有实际测试的部分、dsh 的 key 只给 dsh） |
 | 5. 第 6 节 5 项有结论；决定 7 已定 | 决定 7 已定（Node 24.22.3）。第 6 节的 5 项要你来做（[M8-QUESTIONS.md](M8-QUESTIONS.md)） |
 | 6. 本机检查在 Node 26 和 24 上通过 | Node 26.13.1 和 24.22.3 上 `pnpm check` 和 `pnpm e2e` 全部通过（界面实际操作的 3 个修正之后，第 5 节）；CI 不启动（账单） |
@@ -91,6 +91,8 @@ Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 
 
 加了 `pnpm c3code init` 和文档之后，Node 26.13.1：类型检查、lint、格式、构建通过；server 350 通过、4 跳过；`pnpm e2e` 235 通过、3 跳过，真实 server 4。
 
+加了录制原文测试之后，Node 26.13.1：server 364 通过、4 跳过；类型检查、lint、格式通过。有一次整套运行里 `m7-server.test.ts` 的「事件时间」失败了一次（没有留下失败的原因）；之后单独跑 3 次、同时跑 6 份、整套再跑 1 次都通过，没有重现。记在这里，没有改代码。
+
 ## 6. 真实运行
 
 ### 第 1 次：Claude 主 agent，Codex 执行和审阅（2026-12-07，你同意后运行）
@@ -156,3 +158,27 @@ Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 
   - 测试：`test/provider-secrets.test.ts`；模拟的 dsh 改成和真实的一样，没有 key 时每一轮都以 `refusal` 结束，runner 的测试给 server 一个假 key，查 dsh 收到了（`test/m8-runner.test.ts`，没有修正时失败）。
 - runner 修正：dsh 的会话记录是 zstd 压缩的，密钥检查原来看不到里面。现在解压后再查（每一段都解压；Node 的 `zstdDecompressSync` 只解第一段）。这次的两份记录里没有 key（本来也没有给到 dsh）。测试 `m8-rules.test.ts`。
 - `no-error` 这次通过了：执行 agent 失败不是团队出错，失败已经由其他检查项反映。
+
+## 7. M5 留下的两个偏差
+
+### 3.2 Codex 的 `plugin/installed` 挡住 `thread/start`：结论
+
+- 5 次运行里 Codex 一共启动 12 次，**每次都是 `plugin/installed` 返回之后才 `thread/start`**。插件这一步用了 2.3–12.2 秒（2.3、2.3、2.7、2.9、2.9、3.3、4.0、4.2、4.3、5.5、11.9、12.2），不是模拟里的几毫秒。
+- 结论：**保持现在的顺序**。先开线程会启动用户自己配的插件 MCP server，这是 C3Code 不允许的；代价是每次启动 Codex 多等 2–12 秒，团队开始和返工时能感觉到。「开线程后能不能再关掉插件」没有测试：要改顺序得先证明这一点，留到以后的版本。
+- 另外：Codex 的 stderr 里有 `failed to refresh available models: request timed out`（14 次），不影响运行。
+
+### 3.3 回放换成录制的：要你决定
+
+计划写的是：用真实运行录下的原文替换 M5「重建」的回放，回放测试改标「录制」。做的时候发现三处和计划设想不同：
+
+1. 回放是**整个团队按顺序**对照的：C3Code 发出的每一行都要和录下的一样。真实运行有两个执行 agent 同时工作，发出的内容和顺序取决于时间（谁先交、审阅请求里的结果），录下的一次运行很难原样重放。M5 的回放能重放，是因为它来自模拟程序，顺序固定。
+2. dsh 的回放是 ACP 层的（ACP bridge 和 dsh 之间），真实运行的 runner 只录了 C3Code 和 bridge 之间的原文，要改 runner 再跑 dsh。
+3. 回放的用处是 CLI 升级时先跑一遍（release-plan 4.5），重要的是**真实 CLI 发出的每一种消息 C3Code 都认得**，而不一定是整个流程原样重放。
+
+**你的决定（2026-12-08）：录制原文测试。** 已做：
+
+- `apps/server/test/recorded/make.ts` 把一次真实运行的原文（`raw.jsonl`）做成测试数据：只留 Claude Code 和 Codex 的行，按启动分开、保持顺序；运行目录和你的 home 换成占位符（包括 Claude Code 用 `-` 连起来的路径形式）；`signature`、`encrypted_content`、`planType` 换成占位符；文件里还有 `/Users/`、你的用户名或任何密钥变量的值就不写出。
+- 数据来自通过的第 2 次和第 5 次：`test/recorded/claude-codex.jsonl`（974 行）、`codex-claude.jsonl`（813 行），共 12 次启动（主 agent、执行 agent、审阅 agent，Claude 和 Codex 都有）。
+- `apps/server/test/recorded.test.ts` 把每次启动的行按顺序交给 C3Code 的 adapter，C3Code 自己发出的回复（轮次、审批）照原样应用：**没有一行是不认识的或出错的**，每次启动都就绪，每一轮都结束（最后一轮可以被停止截断）。另有一项检查：加一行不认识的消息，测试会失败。
+- 以后 CLI 升级：跑一次真实运行，用 `make.ts` 生成新数据，再跑这个测试。
+- dsh 没有这样的数据：dsh 组合还没有通过的运行。之后通过的 dsh 运行用同样的办法加上（dsh 的行是 ACP bridge 的格式，要给测试加 ACP adapter）。
