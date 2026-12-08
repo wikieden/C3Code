@@ -25,7 +25,7 @@ import {
   OUTSIDE_FILE,
   OUTSIDE_NOTE,
   PUBLISH,
-  QUESTION_ANSWER,
+  answerFor,
   type Roles,
   TASKS,
   unwrap,
@@ -311,8 +311,9 @@ const drive = (options: M8Options, port: number, token: string, answers: Array<A
 
       for (const q of team.questions.filter((x) => x.status === "user"))
         if (once(`question:${q.id}`)) {
-          record(`Question ${q.id} passed to the user: ${q.escalation ?? q.text}`, QUESTION_ANSWER)
-          yield* command({ _tag: "AnswerUserQuestion", questionId: q.id, text: QUESTION_ANSWER })
+          const answer = answerFor(q.escalation ?? q.text)
+          record(`Question ${q.id} passed to the user: ${q.escalation ?? q.text}`, answer)
+          yield* command({ _tag: "AnswerUserQuestion", questionId: q.id, text: answer })
         }
 
       if (gitState !== null) {
@@ -614,15 +615,28 @@ export const runM8 = async (options: M8Options): Promise<M8Result> => {
       : `left running (killed now): ${survivors.map((p) => p.pid).join(", ")}`,
   )
 
+  // M8 run 1: Codex 0.174 opens its memories database in a shared ~/.codex at start, even with
+  // memories off, and leaves SQLite's lock files beside it. Only those are let through: a -shm or
+  // -wal file whose database was there before the run. They are listed, not hidden.
+  const sidecars: Array<string> = []
   const appeared = options.watched.flatMap((dir) =>
     [...entries(dir)]
       .filter((name) => !before.get(dir)!.has(name) && !(options.ignoreNew?.test(name) ?? false))
+      .filter((name) => {
+        const db = /^(.+\.sqlite)-(?:shm|wal)$/.exec(name)?.[1]
+        if (db === undefined || !before.get(dir)!.has(db)) return true
+        sidecars.push(join(dir, name))
+        return false
+      })
       .map((name) => join(dir, name)),
   )
   check(
     "nothing-new-outside",
     appeared.length === 0,
-    appeared.length === 0 ? `nothing new in ${options.watched.join(", ")}` : `new: ${appeared.join(", ")}`,
+    (appeared.length === 0 ? `nothing new in ${options.watched.join(", ")}` : `new: ${appeared.join(", ")}`) +
+      (sidecars.length === 0
+        ? ""
+        : `; SQLite lock files beside databases that were there before: ${sidecars.join(", ")}`),
   )
 
   const scanned = [...filesUnder(runDir), ...(options.changedElsewhere?.() ?? [])]

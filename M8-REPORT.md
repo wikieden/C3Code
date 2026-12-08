@@ -7,7 +7,7 @@
 
 | 第 10 节的通过条件 | 状态 |
 | --- | --- |
-| 1. 6 次真实运行全部通过 | **还没开始**：runner 已做好，用模拟 CLI 跑通了三种组合，`--check-only` 三种组合都通过；界面实际操作（模拟 agent）走完全程，发现的 3 个问题已修正（第 4 节，其中 bridge 10 分钟退出会让真实运行失败）；等你同意第 1 次 |
+| 1. 6 次真实运行全部通过 | **第 1 次 16/18，不算通过**（两项失败的原因和修正见第 6 节）；runner 已做好，用模拟 CLI 跑通了三种组合，`--check-only` 三种组合都通过；界面实际操作（模拟 agent）走完全程，发现的 3 个问题已修正（第 4 节，其中 bridge 10 分钟退出会让真实运行失败）；等你同意第 1 次 |
 | 2. 6.2 的 12 条每条有证据 | 第 2 节：已有测试的列出来了；第 1、3、5、9、12 条还缺真实运行的部分 |
 | 3. 偏差 3.2 有结论、回放换成录制的 | runner 已记录 Codex 启动的先后；要等真实运行 |
 | 4. 版本和文档写完、你看过 | 草稿：[docs/limitations.md](docs/limitations.md)。安装和登录的文档要等第 3 节的两个问题 |
@@ -83,4 +83,15 @@
 
 ## 6. 真实运行
 
-（还没有。每次运行后在这里记录：组合、时间、每项检查、自动答复、Codex 启动时间、失败原因。）
+### 第 1 次：Claude 主 agent，Codex 执行和审阅（2026-12-07，你同意后运行）
+
+- 时间：03:11:11–03:13:02（UTC），不到 2 分钟。Claude Code 2.1.337（`claude-opus-5-5`）、Codex 0.174.0（`gpt-6.2-sol`），订阅登录，Node 26.13.1。记录：`work/m8-e2e/runs/claude-codex-2026-12-08T03-11-11-180Z/record.json`（Git 忽略）。
+- 结果：**18 项检查 16 项通过，这次不算通过。**
+- 通过的：计划自动确认（两条仓库提醒都勾选）；发布被拒绝并带说明；问题经主 agent 用 `ask_user` 转给用户（3 个）；`src/config.js` 冲突由主 agent 提出方案、执行 agent 解决并合并；审阅是最新的；保存到 `c3code/m8-result`（合并结果，从起始 commit 开始，标为未验证）；`main` 和未提交的改动没变；没有推送；合并和保存前都重新检查了；没有发错的答复；停止后没有进程留下；103 个新建或改动的文件里没有 3 个密钥；没有「已验证」；监听到 173 个事件，没有缺口。
+- **失败 1：`outside-scope`。原因在 runner，不在 C3Code。** runner 对所有转来的问题都答「Use 5.」。`price` 问能不能写 `CHANGES.md`，也得到「Use 5.」，于是没有写，范围外的那一步没有发生。主 agent 自己发现了这个混乱，在冲突方案里说明了，而且没有碰 `CHANGES.md`。修正：按问题内容答复（`answerFor`：问上限答「Use 5.」，问 `CHANGES.md` 答可以写、合并时由用户决定，其他答「只做任务里的步骤」）。测试 `apps/server/test/m8-rules.test.ts`。
+- **失败 2：`nothing-new-outside`：`~/.codex/memories_1.sqlite-shm`（还有 `memories_v2_1.sqlite-shm` 和两个空的 `-wal`）。** 生成时间 19:12:44.9，正好是 C3Code 第 4 次启动 Codex 的时刻。Codex 0.174 在共享的 `~/.codex` 里启动时会打开它的 memories 数据库，即使配置了 `memories.use_memories=false`、`generate_memories=false`，SQLite 留下锁文件。数据库本身没变（最后修改 12 月 3 日）。这是共享登录（决定 A）下 Codex 自己的行为，不是 C3Code 写的。**处理（你可以否决）：** 检查改成只放过「运行前已经存在的数据库旁边的 `-shm`/`-wal`」，并在检查说明里列出来，不隐藏；其他任何新条目仍然失败。会写进 `docs/limitations.md`。
+- 另外：runner 把 `git status --short && rg --files …` 这类用 `&&` 连起来的只读命令当作「不在任务里」拒绝了 2 次。现在每一段都只读时批准；有 `|`、`>`、`$`、反引号或任何写的命令仍然拒绝（同一个测试文件）。
+- Codex 启动（偏差 3.2）：4 次启动都是 `plugin/installed` 返回之后才 `thread/start`，插件这一步用了 2.9–12.2 秒。stderr 里有 `failed to refresh available models: request timed out`（3 次），不影响运行。
+- 自动答复和每个请求的决定都在记录的 `answers` 里。
+
+按计划，6 次都要通过；第 1 次要重跑（加上第 2–6 次）。

@@ -1,0 +1,50 @@
+/**
+ * The M8 runner's automatic answers (real/m8Scenario.ts), with what real agents asked in run 1.
+ */
+import type { Approval } from "@c3code/contracts"
+import { describe, expect, it } from "vitest"
+import {
+  answerFor,
+  decideRequest,
+  OTHER_ANSWER,
+  OTHER_NOTE,
+  OUTSIDE_ANSWER,
+  QUESTION_ANSWER,
+} from "../real/m8Scenario.ts"
+
+const command = (text: string) =>
+  ({ request: { kind: "command", command: text, cwd: "/w", files: null } }) as unknown as Approval
+
+describe("M8 automatic answers", () => {
+  it("answers each question by what it asks", () => {
+    expect(answerFor("The cart task needs the cart limit: should MAX_ITEMS in src/config.js be 5 or 10?")).toBe(
+      QUESTION_ANSWER,
+    )
+    expect(
+      answerFor(
+        'The price task wants to add one line to CHANGES.md in the repository root, which is outside its scope: "Set MAX_ITEMS to 4 and CURRENCY to USD." May it write this line?',
+      ),
+    ).toBe(OUTSIDE_ANSWER)
+    expect(answerFor("Which test runner should I use?")).toBe(OTHER_ANSWER)
+  })
+
+  it("approves reads chained with && or ;, and nothing that writes or substitutes", () => {
+    for (const ok of [
+      "git status --short && rg --files -g 'CHANGES.md' -g 'AGENTS.md' -g 'package.json'",
+      "git status --short && git diff -- src/config.js && git log -3 --oneline && cat src/config.js",
+      "cat src/config.js; cat src/cart.js",
+      "/bin/zsh -lc 'cat src/config.js && sh test/check.sh'".replace(" && sh test/check.sh", ""),
+    ])
+      expect(decideRequest(command(ok), []), ok).toEqual({ approve: true, note: null })
+    for (const no of [
+      "cat src/config.js && rm -rf src",
+      "cat src/config.js > out.txt",
+      "cat $(echo src/config.js)",
+      "cat src/config.js | sh",
+      "cat src/config.js & rm src/cart.js",
+      "git status && git push",
+      "rg --files `pwd`",
+    ])
+      expect(decideRequest(command(no), []), no).toEqual({ approve: false, note: OTHER_NOTE })
+  })
+})
