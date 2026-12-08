@@ -12,7 +12,7 @@
 | 3. 偏差 3.2 有结论、回放换成录制的 | **3.2 有结论**：保持现在的顺序。**3.3 按你的决定**：M5 的回放保持原样（仍标「重建」），另加「录制的原文」测试，真实 Claude Code 和 Codex 发出的每一行 C3Code 都认得（第 7 节） |
 | 4. 版本和文档写完、你看过 | 写好了，等你看：[docs/install.md](docs/install.md)（需要什么、登录、`pnpm c3code init`、启动和打开）、[docs/limitations.md](docs/limitations.md)（已按 M8 的决定和发现更新：Claude 只用订阅、Codex 的 SQLite 锁文件、只在 macOS 上测试、审阅不能运行测试、第 10 条没有实际测试的部分、dsh 的 key 只给 dsh） |
 | 5. 第 6 节 5 项有结论；决定 7 已定 | 决定 7 已定（Node 24.22.3）。第 6 节的 5 项要你来做（[M8-QUESTIONS.md](M8-QUESTIONS.md)） |
-| 6. 本机检查在 Node 26 和 24 上通过 | Node 26.13.1 和 24.22.3 上 `pnpm check` 和 `pnpm e2e` 全部通过（界面实际操作的 3 个修正之后，第 5 节）；CI 不启动（账单） |
+| 6. 本机检查在 Node 26 和 24 上通过 | 最后的代码（提交 6704a85）上，Node 26.13.1 和 24.22.3 的 `pnpm check`（contracts 14；server 378 通过、4 跳过；web 66）和 `pnpm e2e`（235 通过、3 跳过；真实 server 4）全部通过（第 5 节）；CI 不启动（账单） |
 
 ## 1. 真实运行的 runner
 
@@ -100,6 +100,8 @@ Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 
 发现 10 的修正（Codex 审阅 agent 有 shell）之后，Node 26.13.1：`pnpm check` 通过（contracts 14；server 376 通过、4 跳过；web 66），`pnpm e2e` 通过（235 通过、3 跳过；真实 server 4）。
 
 第 10 次之后的修正（bridge 允许审阅 agent 只读的请求、runner 规则）之后，Node 26.13.1：`pnpm check` 通过（contracts 14；server 378 通过、4 跳过；web 66），`pnpm e2e` 通过（235 通过、3 跳过；真实 server 4）。
+
+6 次运行都通过之后（提交 6704a85，代码和 1609c3a 相同），Node 24.22.3：`pnpm check` 和 `pnpm e2e` 全部通过，数字和 Node 26 相同。
 
 ## 6. 真实运行
 
