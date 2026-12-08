@@ -2,7 +2,7 @@
  * Runs the user's installed Claude Code through the Claude Agent SDK, for one agent.
  *
  *   node claude-bridge.ts --cli <claude program> --model <id> --home-root <dir>
- *     [--auth api-key|subscription] [--home-mode own|shared --user-home <dir>] [--report <file>]
+ *     [--auth api-key|subscription] [--home-mode own|shared --user-home <dir>] [--report <file>] [--max-life-ms <ms>]
  *
  * It starts Claude Code, connects C3Code's MCP server and reports ready. Each turn
  * from C3Code goes in as one user message whose uuid is C3Code's turn id, so Claude
@@ -75,7 +75,7 @@ export const workerSettings = {
 const args = readArgs(
   process.argv.slice(2),
   ["cli", "model", "home-root"],
-  ["report", "sdk", "auth", "home-mode", "user-home"],
+  ["report", "sdk", "auth", "home-mode", "user-home", "max-life-ms"],
 )
 const auth = args.auth ?? "api-key"
 if (!isAuth(auth)) throw new Error(`unknown --auth ${auth}`)
@@ -481,5 +481,11 @@ readStdin(
   () => void exit(0),
 )
 
-// Never outlive a test run that went wrong.
-setTimeout(() => void exit(9), 10 * 60_000).unref()
+// Tests pass --max-life-ms so a test run that went wrong cannot leave a bridge behind. A real
+// team has no limit: the lead lives as long as the team, and the bridge already ends when
+// C3Code closes its input (M8: a fixed 10 minutes interrupted longer teams).
+if (args["max-life-ms"] !== undefined) {
+  const ms = Number(args["max-life-ms"])
+  if (!Number.isInteger(ms) || ms <= 0) throw new Error(`bad --max-life-ms ${args["max-life-ms"]}`)
+  setTimeout(() => void exit(9), ms).unref()
+}

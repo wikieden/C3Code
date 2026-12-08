@@ -2,7 +2,7 @@
  * Runs the user's installed Codex as `codex app-server`, one per agent.
  *
  *   node codex-bridge.ts --cli <codex program> --model <id> --home-root <dir>
- *     [--auth api-key|subscription] [--codex-home <folder>] [--home-mode own|shared] [--report <file>]
+ *     [--auth api-key|subscription] [--codex-home <folder>] [--home-mode own|shared] [--report <file>] [--max-life-ms <ms>]
  *
  * It starts Codex, opens a thread with C3Code's MCP server and C3Code's instructions
  * (`developerInstructions`), and reports ready. Each turn from C3Code goes in as
@@ -69,7 +69,7 @@ const READY_LIMIT_MS = 40_000
 const args = readArgs(
   process.argv.slice(2),
   ["cli", "model", "home-root"],
-  ["report", "auth", "codex-home", "home-mode"],
+  ["report", "auth", "codex-home", "home-mode", "max-life-ms"],
 )
 const auth = args.auth ?? "api-key"
 if (!isAuth(auth)) throw new Error(`unknown --auth ${auth}`)
@@ -576,5 +576,11 @@ readStdin(
   () => void exit(0),
 )
 
-// Never outlive a test run that went wrong.
-setTimeout(() => void exit(9), 10 * 60_000).unref()
+// Tests pass --max-life-ms so a test run that went wrong cannot leave a bridge behind. A real
+// team has no limit: the lead lives as long as the team, and the bridge already ends when
+// C3Code closes its input (M8: a fixed 10 minutes interrupted longer teams).
+if (args["max-life-ms"] !== undefined) {
+  const ms = Number(args["max-life-ms"])
+  if (!Number.isInteger(ms) || ms <= 0) throw new Error(`bad --max-life-ms ${args["max-life-ms"]}`)
+  setTimeout(() => void exit(9), ms).unref()
+}

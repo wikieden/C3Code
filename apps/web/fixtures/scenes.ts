@@ -295,6 +295,19 @@ export const SCENES = {
       user(w, { _tag: "StopAgent", agentId: "w-backend" })
     },
   },
+  "agent-exited": {
+    label: "一个 agent 自己退出了",
+    build: (w) => {
+      create(w)
+      holdWorkers(w)
+      approve(w)
+      w.runUntilIdle()
+      // M8: its process ended without the user stopping it, while the team goes on.
+      const launchId = w.snapshot(TEAM).team.agents["w-backend"]?.launchId
+      if (launchId != null)
+        w.system(TEAM, { _tag: "RecordEnd", agentId: "w-backend", launchId, confirmed: true, detail: NO_PROCESSES })
+    },
+  },
   long: {
     label: "长对话（测量用）",
     git: true,

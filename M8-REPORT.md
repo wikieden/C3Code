@@ -7,12 +7,12 @@
 
 | 第 10 节的通过条件 | 状态 |
 | --- | --- |
-| 1. 6 次真实运行全部通过 | **还没开始**：runner 已做好，用模拟 CLI 跑通了三种组合，`--check-only` 三种组合都通过；等你同意第 1 次 |
+| 1. 6 次真实运行全部通过 | **还没开始**：runner 已做好，用模拟 CLI 跑通了三种组合，`--check-only` 三种组合都通过；界面实际操作（模拟 agent）走完全程，发现的 3 个问题已修正（第 4 节，其中 bridge 10 分钟退出会让真实运行失败）；等你同意第 1 次 |
 | 2. 6.2 的 12 条每条有证据 | 第 2 节：已有测试的列出来了；第 1、3、5、9、12 条还缺真实运行的部分 |
 | 3. 偏差 3.2 有结论、回放换成录制的 | runner 已记录 Codex 启动的先后；要等真实运行 |
 | 4. 版本和文档写完、你看过 | 草稿：[docs/limitations.md](docs/limitations.md)。安装和登录的文档要等第 3 节的两个问题 |
 | 5. 第 6 节 5 项有结论；决定 7 已定 | 决定 7 已定（Node 24.22.3）。第 6 节的 5 项要你来做（[M8-QUESTIONS.md](M8-QUESTIONS.md)） |
-| 6. 本机检查在 Node 26 和 24 上通过 | Node 26.13.1 上 `pnpm check` 全部通过（合并 M7 之后）；Node 24 等真实运行后一起跑；CI 不启动（账单） |
+| 6. 本机检查在 Node 26 和 24 上通过 | Node 26.13.1 上 `pnpm check` 和 `pnpm e2e` 全部通过（界面实际操作的 3 个修正之后，第 5 节）；Node 24 等真实运行后一起跑；CI 不启动（账单） |
 
 ## 1. 真实运行的 runner
 
@@ -58,6 +58,27 @@
 1. **没有生成配置的命令。** 现在启动 C3Code 要自己写 `config.json`：端口、数据目录、仓库，以及每个 agent 的 bridge 命令（`agents/claude-bridge.ts --cli … --model … --auth … --home-mode …`）。用户很难写对。建议加一个 `pnpm c3code init`：找到本机的 Claude Code、Codex、dsh，检查版本，写出配置（约半天，不加新包）。
 2. **Claude 只能用订阅登录。** 计划第 6 节第 1 项说：Anthropic 书面确认之前，文档写「请用 API key」。但 server 的配置现在没有办法把 API key 交给 Claude 的 bridge（`Supervisor` 有 `secrets`，`main.ts` 没有接上），所以从源码运行时实际上只能用共享登录（订阅）。要么在 v0.1 里接上 API key（从登录 shell 的 `ANTHROPIC_API_KEY` 读，只交给 Claude 的 bridge，和 dsh 的做法一样），要么在 Anthropic 回复之前不发布。
 
-## 4. 真实运行
+## 4. 界面实际操作（决定 B ①，模拟 agent）
+
+2026-12-07，内置浏览器（Chromium），1280×900，真实的 C3Code server 和构建好的界面，后面是模拟的 agent（`apps/server/real/m8-ui.ts`，Claude 主 agent、两个 Codex 执行 agent、Codex 审阅）。不花钱。按第 1 节的目标走了一遍：确认计划（勾选两条仓库提醒：未提交的改动、范围重叠）→ 批准改文件 → 回答转来的问题「Use 5.」→ 批准检查命令 → 拒绝发布并写说明 → 范围外的 `CHANGES.md` 让它返工（删掉）→ 查看冲突对比、让执行 agent 按主 agent 的方案解决 → 审阅 → 保存到 `c3code/m8-ui`。
+
+结果：新分支上 `src/config.js` 是合并后的设置（`MAX_ITEMS = 5`、`CURRENCY = "USD"`），没有 `CHANGES.md`；`main` 和未提交的 `README.md` 改动没变；没有远程仓库；停止后没有留下进程。保存后读屏区域报告保存、焦点移到保存的那一行。截图 14 张在运行目录 `work/m8-e2e/runs/ui-2026-12-08T02-31-53-293Z/screens/`（Git 忽略）。
+
+**发现并已修正的 3 个问题**（都有测试，[第 5 节](#5-本机检查)）：
+
+1. **范围外的改动没法拒绝。** 「改了范围以外的文件」只有「接受这些改动」一个按钮；「让一个任务返工」在保存结果的地方，要所有任务都交付后才出现。这次另一个执行 agent 的发布请求正排在这张卡片后面（一次只显示一项），所以用户唯一能做的就是接受。修正：这张卡片和「未经审批的改动」卡片都加了「让它返工」（写说明后发出，占 2 次返工之一；用完后显示原因）。`apps/web/src/components/Tray.tsx`，测试 `apps/web/e2e/git.spec.ts`（Chromium、WebKit）。
+2. **真实的 Claude 和 Codex bridge 10 分钟后会自己退出。** 两个 bridge 末尾都有「Never outlive a test run」的计时器，固定 10 分钟后 `exit(9)`。主 agent 和整个团队活得一样久，所以任何超过 10 分钟的真实团队都会被中断——6 次真实运行很可能遇到。bridge 在 C3Code 关闭输入时本来就会退出，这个计时器只对测试有用。修正：改成 `--max-life-ms`，只有测试传（`test/realBridges.ts`）；真实运行（`real/m8-main.ts`）和用户的配置都不传。测试 `apps/server/test/bridge-life.test.ts`。dsh 的 ACP bridge 没有这个问题。
+3. **agent 的进程自己结束后，界面什么都不提示。** 这次是模拟 Codex 的 120 秒保护计时器结束了 cart 执行 agent（只在测试里有），server 正确记为「已中断」，但「需要你处理」里没有任何一项，保存卡片一直显示「正在合并…」，团队就停在那里。「让它继续」以前只给用户自己停止的 agent。修正：活动中的团队里，进程意外结束、工作没做完的 agent 也出现在「需要你处理」：「X 的进程意外结束了」，说明不会自动重启，可以让它继续。`apps/web/src/model/team.ts`、`Tray.tsx`，新场景 `agent-exited`，测试 `apps/web/test/model.test.ts`、`e2e/git.spec.ts`。
+
+另外记下、没有改的：
+
+- 团队列表和卡片用任务的目标文字称呼执行 agent，不显示 taskId。这次的模拟 agent 两个任务的目标一样，所以分不出谁是谁；真实运行里目标不同，影响小。
+- 第一次我输入了一个简短的目标，模拟的主 agent 因此给了一个任务的计划；用 runner 的目标重新开始。那个团队留在列表里，停止 server 时结束。
+
+## 5. 本机检查
+
+修正后，Node 26.13.1（2026-12-07）：`pnpm check` 全部通过（contracts 14；server 337 通过、4 跳过；web 66），`pnpm e2e` 通过（模拟界面 235 通过、3 跳过，Chromium 和 WebKit；真实 server 4）。Node 24 等真实运行后一起跑。
+
+## 6. 真实运行
 
 （还没有。每次运行后在这里记录：组合、时间、每项检查、自动答复、Codex 启动时间、失败原因。）

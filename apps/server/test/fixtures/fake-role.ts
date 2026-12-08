@@ -82,6 +82,8 @@ export const M8_QUESTION = "Should the cart limit be 5 or 10?"
 export const M8_RESOLUTION = 'Keep MAX_ITEMS = 5 from "cart" and CURRENCY = "USD" from "price" in src/config.js.'
 
 const m8Steps = (kind: string, body: any): ReadonlyArray<FakeStep> => {
+  // Continued after its process ended (the user's "continue"): "cart" does its steps again.
+  if (kind === "continue" && body.contract?.taskId === "cart") return m8Steps("answer", body)
   if (kind === "answer")
     return [
       { kind: "command", command: "sh test/check.sh" },
@@ -117,6 +119,8 @@ const m8Calls = (role: Role, kind: string, body: any): ReadonlyArray<FakeCall> =
       return [{ tool: "ask_lead", args: { text: M8_QUESTION } }]
     if (kind === "task" || kind === "answer")
       return [{ tool: "submit_result", args: { summary: `${body.taskId ?? "cart"}: done as the task says.` } }]
+    if (kind === "continue" && body.contract?.taskId !== undefined)
+      return [{ tool: "submit_result", args: { summary: `${body.contract.taskId}: done as the task says.` } }]
     return []
   }
   if (kind === "review-request")
