@@ -7,7 +7,7 @@
 
 | 第 10 节的通过条件 | 状态 |
 | --- | --- |
-| 1. 6 次真实运行全部通过 | **7 次里，计划的 18 项检查全通过的有 3 次：第 2 次（Claude 主 agent）、第 5 次（Codex 主 agent）、第 7 次（dsh 组合）。** 第 7 次之后加了 2 项检查（共 20 项）：`merged-values`（保存的值是你的答复）和 `reviewer-read`（审阅 agent 读过文件，发现 8）。按 20 项，只有第 5 次全通过；第 2、7 次的审阅 agent（Codex）没有读文件，第 7 次的值也不对（runner 的答复造成）。**你的决定（2026-12-08）：第 2、7 次算通过**（按计划的 18 项），剩下的运行用 20 项。第 8 次（Claude 主 agent）因发现 9 失败，已修正。还要：Claude 主 agent 1 次、Codex 主 agent 1 次、dsh 组合 1 次（Codex 审阅的两种组合各有一次能验证发现 8 的修正）。第 1、3 次因 runner 的规则失败；第 4、6 次因 C3Code 的问题（发现 5、7）失败。发现 4–9 都已修正（第 6 节）。界面实际操作（模拟 agent）发现的 3 个问题已修正（第 4 节） |
+| 1. 6 次真实运行全部通过 | **7 次里，计划的 18 项检查全通过的有 3 次：第 2 次（Claude 主 agent）、第 5 次（Codex 主 agent）、第 7 次（dsh 组合）。** 第 7 次之后加了 2 项检查（共 20 项）：`merged-values`（保存的值是你的答复）和 `reviewer-read`（审阅 agent 读过文件，发现 8）。按 20 项，只有第 5 次全通过；第 2、7 次的审阅 agent（Codex）没有读文件，第 7 次的值也不对（runner 的答复造成）。**你的决定（2026-12-08）：第 2、7 次算通过**（按计划的 18 项），剩下的运行用 20 项。第 8 次（Claude 主 agent）因发现 9 失败，已修正；第 9 次 19/20，因发现 10（Codex 审阅 agent 没有 shell，要你决定）失败。还要：Claude 主 agent 1 次、Codex 主 agent 1 次、dsh 组合 1 次（Codex 审阅的两种组合各有一次能验证发现 8 的修正）。第 1、3 次因 runner 的规则失败；第 4、6 次因 C3Code 的问题（发现 5、7）失败。发现 4–9 都已修正（第 6 节）。界面实际操作（模拟 agent）发现的 3 个问题已修正（第 4 节） |
 | 2. 6.2 的 12 条每条有证据 | 第 2 节：已有测试的列出来了；第 1、3、5、9、12 条还缺真实运行的部分 |
 | 3. 偏差 3.2 有结论、回放换成录制的 | **3.2 有结论**：保持现在的顺序。**3.3 按你的决定**：M5 的回放保持原样（仍标「重建」），另加「录制的原文」测试，真实 Claude Code 和 Codex 发出的每一行 C3Code 都认得（第 7 节） |
 | 4. 版本和文档写完、你看过 | 写好了，等你看：[docs/install.md](docs/install.md)（需要什么、登录、`pnpm c3code init`、启动和打开）、[docs/limitations.md](docs/limitations.md)（已按 M8 的决定和发现更新：Claude 只用订阅、Codex 的 SQLite 锁文件、只在 macOS 上测试、审阅不能运行测试、第 10 条没有实际测试的部分、dsh 的 key 只给 dsh） |
@@ -189,6 +189,16 @@ Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 
   - 第 1–7 次没有出现，是因为原来的说明让 Codex 根本不去读文件（发现 8）。
 - **你的 Codex 订阅本周已用 99%**（这次运行的记录里 `account/rateLimits/updated`，12 月 9 日 23:27 PST 重置）。账号显示有 credits，超出额度后可能用 credits（要花钱）。还要的 3 次都用 Codex。
 - Codex 启动 5 次：都是插件返回之后才 `thread/start`（4.4–14.1 秒）。
+
+### 第 9 次：Claude 主 agent，Codex 执行和审阅（2026-12-08，你同意后运行）
+
+- 时间：11:36:30–11:38:12（UTC），不到 2 分钟。记录：`work/m8-e2e/runs/claude-codex-2026-12-08T11-36-30-194Z/record.json`。
+- 结果：**20 项 19 项通过，不算通过。** 发现 9 的修正起作用了（团队没有停）；保存的结果对：`MAX_ITEMS = 5`、`CURRENCY = "USD"`，没有 `CHANGES.md`。2 个问题转给用户、发布被拒、`CHANGES.md` 送回、冲突由执行 agent 解决（2 次返工）；6 次启动，停止后没有进程留下；105 个文件里没有密钥；206 个事件没有缺口。
+- **失败：`reviewer-read`。审阅 agent 还是一个文件也没读**：「The review environment exposed no shell or source-file reader」。
+- **发现 10（C3Code，要你决定）：Codex 审阅 agent 根本没有 shell。** C3Code 给主 agent 和审阅 agent 的 Codex 设置都是 `features.shell_tool=false`（只有执行 agent 是 `true`）。Codex 只能用 shell 读文件，所以 M6 的「审阅 agent 读合并结果」对 Codex 从一开始就做不到；发现 8 改说明不够。Claude 审阅 agent 有读文件的工具（plan 模式），不受影响。
+  - 建议的修正：Codex 审阅 agent 打开 shell，仍是只读沙箱、没有网络、不继承环境变量；线程的策略和执行 agent 一样用 `untrusted`，Codex 对不是已知只读的命令先问，C3Code 对审阅 agent 的请求一律拒绝（M6 已经这样），所以 `git`、测试、脚本会被拒绝而不是让团队停止。代价：只读的命令能读到文件夹外面的文件（Claude 审阅 agent 的读文件工具本来也能）。
+  - 另一个选择：不改，在 `docs/limitations.md` 写明 Codex 做审阅时只看执行 agent 的说法；`reviewer-read` 只要求 Claude 审阅。
+- Codex 启动 5 次：都是插件返回之后才 `thread/start`（1.9–3.4 秒）。Codex 订阅仍显示本周已用 99%，这次运行没有被限制。
 
 ## 7. M5 留下的两个偏差
 
