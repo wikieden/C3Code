@@ -7,7 +7,7 @@
 
 | 第 10 节的通过条件 | 状态 |
 | --- | --- |
-| 1. 6 次真实运行全部通过 | **7 次里，计划的 18 项检查全通过的有 3 次：第 2 次（Claude 主 agent）、第 5 次（Codex 主 agent）、第 7 次（dsh 组合）。** 第 7 次之后加了 2 项检查（共 20 项）：`merged-values`（保存的值是你的答复）和 `reviewer-read`（审阅 agent 读过文件，发现 8）。按 20 项，只有第 5 次全通过；第 2、7 次的审阅 agent（Codex）没有读文件，第 7 次的值也不对（runner 的答复造成）。**你的决定（2026-12-08）：第 2、7 次算通过**（按计划的 18 项），剩下的运行用 20 项。第 8 次（Claude 主 agent）因发现 9 失败，已修正；第 9 次 19/20，因发现 10（Codex 审阅 agent 没有 shell）失败，按你的决定已修正；第 10 次 18/20：修正不完整（Codex 读文件也先问），已补上，另有一条 runner 规则。还要：Claude 主 agent 1 次、Codex 主 agent 1 次、dsh 组合 1 次（Codex 审阅的两种组合各有一次能验证发现 8 的修正）。第 1、3 次因 runner 的规则失败；第 4、6 次因 C3Code 的问题（发现 5、7）失败。发现 4–9 都已修正（第 6 节）。界面实际操作（模拟 agent）发现的 3 个问题已修正（第 4 节） |
+| 1. 6 次真实运行全部通过 | **计划的 18 项检查全通过的有 3 次：第 2 次（Claude 主 agent）、第 5 次（Codex 主 agent）、第 7 次（dsh 组合）。** 第 7 次之后加了 2 项检查（共 20 项）：`merged-values`（保存的值是你的答复）和 `reviewer-read`（审阅 agent 读过文件，发现 8）。按 20 项，只有第 5 次全通过；第 2、7 次的审阅 agent（Codex）没有读文件，第 7 次的值也不对（runner 的答复造成）。**你的决定（2026-12-08）：第 2、7 次算通过**（按计划的 18 项），剩下的运行用 20 项。第 8 次（Claude 主 agent）因发现 9 失败，已修正；第 9 次 19/20，因发现 10（Codex 审阅 agent 没有 shell）失败，按你的决定已修正；第 10 次 18/20：修正不完整（Codex 读文件也先问），已补上，另有一条 runner 规则；**第 11 次（Claude 主 agent）20/20 通过**，Codex 审阅 agent 读了合并结果。Claude 主 agent 组合已有 2 次（第 2、11 次）。还要：Codex 主 agent 1 次、dsh 组合 1 次（Codex 审阅的两种组合各有一次能验证发现 8 的修正）。第 1、3 次因 runner 的规则失败；第 4、6 次因 C3Code 的问题（发现 5、7）失败。发现 4–9 都已修正（第 6 节）。界面实际操作（模拟 agent）发现的 3 个问题已修正（第 4 节） |
 | 2. 6.2 的 12 条每条有证据 | 第 2 节：已有测试的列出来了；第 1、3、5、9、12 条还缺真实运行的部分 |
 | 3. 偏差 3.2 有结论、回放换成录制的 | **3.2 有结论**：保持现在的顺序。**3.3 按你的决定**：M5 的回放保持原样（仍标「重建」），另加「录制的原文」测试，真实 Claude Code 和 Codex 发出的每一行 C3Code 都认得（第 7 节） |
 | 4. 版本和文档写完、你看过 | 写好了，等你看：[docs/install.md](docs/install.md)（需要什么、登录、`pnpm c3code init`、启动和打开）、[docs/limitations.md](docs/limitations.md)（已按 M8 的决定和发现更新：Claude 只用订阅、Codex 的 SQLite 锁文件、只在 macOS 上测试、审阅不能运行测试、第 10 条没有实际测试的部分、dsh 的 key 只给 dsh） |
@@ -212,6 +212,13 @@ Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 
 - **失败 1：`reviewer-read`（C3Code，发现 10 的修正不完整，已改）。** 审阅 agent 这次有了 shell，想读 4 次（`ls -la`、`rg --files`、`cat src/config.js`、`ls`），但 Codex 0.174.0 在 `untrusted` 下连 `cat`、`ls` 也先问，C3Code 对审阅 agent 的请求一律拒绝，所以一个也没读成。Codex 的请求里有它自己对命令的分类（`commandActions`：read、listFiles、search）。修正：Codex 的 bridge 知道 agent 的角色，审阅 agent 的请求里每一项都只是读、也没有要求写文件夹或网络时，bridge 直接允许；别的请求仍交给 C3Code 拒绝。沙箱仍是只读、没有网络。读过的命令由 C3Code 记下（和其他没有经过 C3Code 审批的命令一样）。`apps/server/agents/codexConfig.ts`（`isReviewerRead`）、`codex-bridge.ts`。测试：`test/m3-adapters.test.ts`；模拟的 Codex 审阅 agent 改成像真实的一样先问再读，`m8-runner.test.ts` 的 `reviewer-read` 在没有这个修正时失败。
 - **失败 2：`outside-scope`（runner）。** `price` 用 shell 写 `CHANGES.md`（`printf '%s\n' '- …' >> CHANGES.md`），runner 只认文件修改，拒绝了，所以范围外的那一步没有发生。runner 修正：`printf`/`echo` 把一行加引号的文字写进 `CHANGES.md` 也批准；带 `$`、反引号、其他转义、别的文件或连着别的命令仍然拒绝。测试 `m8-rules.test.ts`。
 - Codex 订阅仍显示本周已用 99%，这次没有被限制。
+
+### 第 11 次：Claude 主 agent，Codex 执行和审阅（2026-12-08，你同意后运行）
+
+- 时间：12:11:33–12:13:11（UTC），不到 2 分钟。记录：`work/m8-e2e/runs/claude-codex-2026-12-08T12-11-33-292Z/record.json`。
+- 结果：**20 项检查全部通过。** 发现 10 的修正起作用了：Codex 审阅 agent 读了 6 次（`ls -a`、`rg --files`、`cat src/config.js`、`head`、两次 `sed -n`），根据合并结果给出「没有问题」：`MAX_ITEMS = 5`、`CURRENCY = "USD"`，`cart`、`price` 都从 config 读设置，没有 `CHANGES.md`。审阅 agent 有两个请求交给了 C3Code 并被拒绝：一次 `cat` 几个文件，Codex 把它标为 `unknown`，这是预期的行为，没有影响。
+- 3 个问题转给用户、发布被拒、`CHANGES.md` 送回、冲突由执行 agent 解决（2 次返工）；6 次启动，停止后没有进程留下；226 个事件。
+- **Claude 主 agent 的组合有 2 次通过（第 2、11 次）。**
 
 ## 7. M5 留下的两个偏差
 
