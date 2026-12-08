@@ -95,7 +95,7 @@ Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 
 
 第 7 次真实运行后的修正（发现 8、runner 的规则和两项新检查、`m7-server.test.ts` 的「事件时间」）之后，Node 26.13.1：`pnpm check` 通过（contracts 14；server 367 通过、4 跳过；web 66），`pnpm e2e` 通过（235 通过、3 跳过；真实 server 4）。「事件时间」第二次失败时留下了原因：团队在审阅开始后还在继续，第二次读到的事件比第一次多一个；测试改成只比较两次都读到的事件（按 `seq`），不再是偶发。Node 24.22.3（同一提交 aaf1f3e，副本里 `ci/select-node.mjs 24.22.3`、`--frozen-lockfile --offline`）：数字完全相同，`pnpm check` 和 `pnpm e2e` 全部通过。
 
-第 8 次真实运行后的修正（发现 9）之后，Node 26.13.1：`pnpm check` 通过（contracts 14；server 368 通过、4 跳过；web 66）。
+第 8 次真实运行后的修正（发现 9）和 dsh 的录制原文之后（提交 8f0fabb）：Node 26.13.1 和 24.22.3 上 `pnpm check` 都通过（contracts 14；server 375 通过、4 跳过；web 66）；Node 24.22.3 上 `pnpm e2e` 通过（235 通过、3 跳过；真实 server 4）。
 
 ## 6. 真实运行
 
