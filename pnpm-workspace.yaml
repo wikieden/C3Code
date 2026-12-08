@@ -5,7 +5,10 @@ packages:
 # Safeguards agreed for M0 and kept since. Ask the user before making an exception.
 ignoreScripts: true
 strictDepBuilds: true
-allowBuilds: {}
+# electron (2026-12-08, the user's OK): its install script downloads the Electron binary. ignoreScripts
+# still skips it at install; apps/desktop runs it on purpose (scripts/electron.ts).
+allowBuilds:
+  electron: true
 minimumReleaseAge: 1440
 minimumReleaseAgeStrict: true
 blockExoticSubdeps: true
@@ -45,6 +48,7 @@ catalog:
   "@types/react-dom": 19.3.0
   "@vitejs/plugin-react": 6.1.2
   effect: 4.1.7
+  electron: 45.6.1
   playwright-core: 1.65.2
   react: 19.3.0
   react-dom: 19.3.0

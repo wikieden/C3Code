@@ -28,3 +28,6 @@ work/m7-e2e/
 
 # M8 real runs: local paths and the agents raw messages. Kept on this Mac only.
 work/m8-e2e/runs/
+
+# The packaged desktop app (apps/desktop/scripts/package.ts).
+apps/desktop/out/
