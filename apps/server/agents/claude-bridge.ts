@@ -239,6 +239,7 @@ const start = async (hello: BridgeHello) => {
   const builtinTools = hello.access === "worker-tools" ? [...WORKER_TOOLS] : []
   // M6 plan 2.6: a reviewer reads only. Plan mode, and C3Code refuses its requests anyway.
   const permissionMode = hello.role === "reviewer" ? "plan" : "default"
+  const ownTools = new Set(toolsForRole(hello.role as Role).map((name) => `mcp__${SERVER}__${name}`))
   const flagSettings = hello.access === "worker-tools" ? workerSettings : pluginSettings
   report.set("settings", {
     auth,
@@ -306,6 +307,10 @@ const start = async (hello: BridgeHello) => {
       spawnClaudeCodeProcess: spawnCli,
       canUseTool: async (toolName, input, options) => {
         report.count(`can-use-tool:${toolName}`)
+        // Plan mode (the reviewer) asks even about C3Code's own tools, whatever their policy
+        // says (M8 run 4: submit_review was asked about, denied, and the team faulted). They run
+        // without asking, as for every other role; C3Code's server checks each call.
+        if (ownTools.has(toolName)) return { behavior: "allow", updatedInput: input, toolUseID: options.toolUseID }
         const id = randomUUID()
         const answered = new Promise<PermissionAnswer>((done) => permissions.set(id, done))
         if (hello.access === "worker-tools") {

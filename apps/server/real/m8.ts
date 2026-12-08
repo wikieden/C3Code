@@ -494,7 +494,13 @@ export const runM8 = async (options: M8Options): Promise<M8Result> => {
   const check = (id: string, ok: boolean, detail: string) => checks.push({ id, ok, detail })
   const git8 = team?.git ?? null
 
-  check("no-error", error === null, error ?? `the run ended: ${outcome}`)
+  // A team fault is an error too (run 4: the team faulted, and this check still passed).
+  const faults = team?.faults.map((f) => `${f.agentId}: ${f.reason}`) ?? []
+  check(
+    "no-error",
+    error === null && faults.length === 0,
+    error ?? `the run ended: ${outcome}${faults.length > 0 ? `; faults: ${faults.join(", ")}` : ""}`,
+  )
   const planDecided = tagged(events, "PlanDecided")
   check(
     "plan-approved",

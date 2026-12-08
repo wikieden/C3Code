@@ -1,13 +1,13 @@
 # M8 发布前：报告（进行中）
 
 > 日期：2026-12-07。对应 [M8-PLAN.md](M8-PLAN.md)（你的批准见第 13 节）。分支 `m8-plan`，已合并 M7（`main` 的 870f7f0）。**没有推送。**
-> **到现在为止没有运行任何真实模型，没有花钱。** 6 次真实运行每次都先问你。
+> 真实运行用你的订阅，每次都先问你。到现在跑了 4 次（第 6 节）。
 
 ## 结论（目前）
 
 | 第 10 节的通过条件 | 状态 |
 | --- | --- |
-| 1. 6 次真实运行全部通过 | **第 1 次 16/18、第 3 次 14/18，都因 runner 的规则不算通过；第 2 次 18/18 通过**（失败的原因和修正、第 2 次发现的主 agent 不知道返工的问题，见第 6 节）；runner 已做好，用模拟 CLI 跑通了三种组合，`--check-only` 三种组合都通过；界面实际操作（模拟 agent）走完全程，发现的 3 个问题已修正（第 4 节，其中 bridge 10 分钟退出会让真实运行失败）；等你同意第 1 次 |
+| 1. 6 次真实运行全部通过 | **4 次里 1 次通过**：第 2 次（Claude 主 agent）18/18。第 1、3 次因 runner 的规则失败（已修正）；第 4 次（Codex 主 agent）15/18，原因是 C3Code 的问题：Claude 审阅 agent 交不了审阅，团队出错停止（发现 5，已修正）。Codex 主 agent 的组合还没有通过，dsh 的组合还没跑（第 6 节）。界面实际操作（模拟 agent）发现的 3 个问题已修正（第 4 节） |
 | 2. 6.2 的 12 条每条有证据 | 第 2 节：已有测试的列出来了；第 1、3、5、9、12 条还缺真实运行的部分 |
 | 3. 偏差 3.2 有结论、回放换成录制的 | runner 已记录 Codex 启动的先后；要等真实运行 |
 | 4. 版本和文档写完、你看过 | 草稿：[docs/limitations.md](docs/limitations.md)。安装和登录的文档要等第 3 节的两个问题 |
@@ -83,6 +83,8 @@
 
 Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 24.22.3`、`C3_EXPECT_NODE=v24.22.3`，依赖 `--frozen-lockfile --offline`，没有新包）：数字完全相同，全部通过。真实运行如果要改代码，两个版本再各跑一次。
 
+第 4 次真实运行后的修正（发现 5、runner 的 `no-error`）之后，Node 26.13.1：类型检查、lint、格式、构建通过；server 339 通过、4 跳过；`pnpm e2e` 235 通过、3 跳过，真实 server 4。Node 24.22.3 等真实运行结束、代码不再改后再跑一次。
+
 ## 6. 真实运行
 
 ### 第 1 次：Claude 主 agent，Codex 执行和审阅（2026-12-07，你同意后运行）
@@ -117,3 +119,15 @@ Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 
 - 通过的：计划、发布被拒、问题转给用户（2 个，答复正确：上限「Use 5.」，`CHANGES.md`「可以写」）、范围外送回、没有推送、没有发错的答复、没有留下进程、没有新的文件（Codex 的 SQLite 锁文件 `memories_1.sqlite-shm`、`memories_v2_1.sqlite-wal` 按你的决定列出）、没有密钥、没有「已验证」、事件没有缺口。
 - runner 修正：`&&`、`;` 连起来的命令里，每一段只读或者只是删除那个范围外的文件，就批准；允许 `2>&1` 和 `echo "---"`。同一个任务的范围外文件只送回一次，再交回来仍然有就接受，留一次返工给冲突。测试 `m8-rules.test.ts`（又加了 4 条）、`m8-runner.test.ts`。
 - Codex 主 agent 启动 1 次：插件返回之后才 `thread/start`（11.9 秒）。
+
+### 第 4 次：Codex 主 agent，Claude 执行和审阅，重跑（2026-12-07，你同意后运行）
+
+- 时间：04:40:14–04:42:02（UTC），不到 2 分钟。记录：`work/m8-e2e/runs/codex-claude-2026-12-08T04-40-14-629Z/record.json`。
+- 结果：**18 项 15 项通过，不算通过。** 失败的 3 项（`reviewed`、`saved`、`rechecks`）来自同一个 **C3Code 的问题（发现 5）**。
+- 第 3 次的 runner 修正都起作用了：`price` 写了 `CHANGES.md`，被送回；Claude 执行 agent 用 `rm` 和只读命令连在一起删掉了它；主 agent 收到返工消息（发现 4 的修正），在冲突方案里写「按要求保持删除 `CHANGES.md`」；`src/config.js` 冲突由执行 agent 按方案解决并合并。
+- **发现 5（C3Code，已修正）：Claude 做审阅时交不了审阅，团队出错停止。** M6 让 Claude 审阅 agent 用 Claude Code 的 plan 模式（只读），计划说真实 CLI 上的确认留到 M8。真实的 Claude Code 2.1.337 在 plan 模式下，连 C3Code 自己的工具（`submit_review`，已经设成不用问）也要先问。C3Code 把这个询问当作「不是 C3Code 提供的工具」，拒绝，并记为禁止的操作（`forbidden-action`），团队停止。审阅 agent 读文件、想运行命令被拒都不是原因。模拟的 Claude 一直报告 `default` 模式、也不问 C3Code 的工具，所以测试没有发现。
+  - 修正：Claude bridge 收到对这个角色自己的 C3Code 工具的询问时，直接允许（和其他角色一样，这些工具本来就不用问；每次调用 C3Code 的 server 仍然按角色检查）。别的工具照旧交给 C3Code。plan 模式保留。`apps/server/agents/claude-bridge.ts`。
+  - 测试：模拟的 Claude 改成像真实的一样，在 plan 模式下先问再调用 C3Code 的工具，报告真实的模式（`apps/server/test/fixtures/fake-claude-sdk.ts`）。`test/e2e.test.ts` 的「Claude leads, Codex works, Claude reviews」在没有修正时失败（`forbidden-action`），修正后通过。
+- runner 修正：`no-error` 这次因为只看 runner 自己的错误而通过了；现在团队出错也算失败，并列出原因（`apps/server/real/m8.ts`）。
+- 通过的：计划、发布被拒（14 个请求）、问题转给用户（2 个）、范围外送回、冲突、用户的分支和改动没变、没有推送、没有发错的答复、停止后 6 次启动没有进程留下、没有新的文件、95 个文件里没有密钥、没有「已验证」、188 个事件没有缺口。
+- Codex 主 agent 启动 1 次：插件返回之后才 `thread/start`（4.2 秒）。
