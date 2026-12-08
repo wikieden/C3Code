@@ -8,6 +8,7 @@ import { randomBytes, randomUUID } from "node:crypto"
 import { createInterface } from "node:readline"
 import { existsSync, mkdirSync } from "node:fs"
 import { join } from "node:path"
+import { PROCESS_DETAIL } from "@c3code/contracts"
 import { type Access, ADAPTERS, makeAdapter } from "../adapters.ts"
 import { type Agent, own, type Team } from "../domain/index.ts"
 import { moveRef, teamRef } from "../git/merge.ts"
@@ -58,9 +59,7 @@ export const makeLaunches = (rt: Runtime) => {
     const provider = options.providers[agent.provider]
     // An adapter may refuse a program that lacks its safeguards (dsh without C3Code's plugin).
     const refused =
-      provider === undefined
-        ? "no program is configured for this provider"
-        : (ADAPTERS[agent.provider].preflight?.(provider) ?? null)
+      provider === undefined ? PROCESS_DETAIL.noProgram : (ADAPTERS[agent.provider].preflight?.(provider) ?? null)
     if (provider === undefined || refused !== null) {
       // Nothing was started, so nothing can be running.
       yield* system(teamId, { _tag: "RecordEnd", agentId: agent.id, launchId, confirmed: true, detail: refused! })
@@ -85,7 +84,7 @@ export const makeLaunches = (rt: Runtime) => {
           agentId: agent.id,
           launchId,
           confirmed: true,
-          detail: "could not create the worktree",
+          detail: PROCESS_DETAIL.noWorktree,
         })
         return
       }

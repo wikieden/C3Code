@@ -64,6 +64,7 @@ export const evolve = (team: Team, event: Event): Team => {
             paused: null,
             detail: "",
             capabilities: event.capabilities,
+            stopRequested: false,
           },
         },
       }
@@ -80,7 +81,10 @@ export const evolve = (team: Team, event: Event): Team => {
         turn: null,
         paused: null,
         detail: "",
+        stopRequested: false,
       })
+    case "AgentStopRequested":
+      return patchAgent(team, event.agentId, { stopRequested: true })
     case "LaunchStarting":
       return patchAgent(team, event.agentId, { process: "starting", launchId: event.launchId })
     case "LaunchRunning":
@@ -89,8 +93,21 @@ export const evolve = (team: Team, event: Event): Team => {
       return patchAgent(team, event.agentId, { process: event.outcome, turn: null, detail: event.detail })
     case "PlanProposed":
       return { ...team, planVersion: event.version, pending: { version: event.version, plan: event.plan } }
-    case "PlanDecided":
-      return { ...team, pending: null, approved: event.approved ? team.pending : team.approved }
+    case "PlanDecided": {
+      const chosen = event.providers ?? {}
+      // M7: the plan the team works to has the agents the user chose when approving.
+      const approved =
+        event.approved && team.pending !== null
+          ? {
+              ...team.pending,
+              plan: {
+                ...team.pending.plan,
+                tasks: team.pending.plan.tasks.map((t) => ({ ...t, provider: own(chosen, t.taskId) ?? t.provider })),
+              },
+            }
+          : team.approved
+      return { ...team, pending: null, approved }
+    }
     case "QuestionAsked":
       return {
         ...team,
@@ -134,6 +151,10 @@ export const evolve = (team: Team, event: Event): Team => {
       }
     case "MessageRequeued":
       return patchMessages(team, [event.messageId], { delivery: "queued", turnId: null })
+    case "MessageEdited":
+      return patchMessages(team, [event.messageId], { body: event.body })
+    case "MessageDeleted":
+      return patchMessages(team, [event.messageId], { delivery: "deleted" })
     case "MessagesHeld":
       return patchMessages(team, event.messageIds, { delivery: event.delivery })
     case "TurnSending":

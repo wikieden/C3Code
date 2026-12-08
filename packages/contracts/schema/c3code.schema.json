@@ -90,6 +90,22 @@
                         "unsigned-commits"
                       ]
                     }
+                  },
+                  "providers": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": [
+                        "sim-a",
+                        "sim-b",
+                        "claude",
+                        "codex",
+                        "dsh"
+                      ]
+                    }
                   }
                 },
                 "required": [
@@ -152,6 +168,31 @@
                   "_tag": {
                     "type": "string",
                     "enum": [
+                      "SendToAgent"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId",
+                  "text"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
                       "ResendMessage"
                     ]
                   },
@@ -162,6 +203,69 @@
                 "required": [
                   "_tag",
                   "messageId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "EditQueuedMessage"
+                    ]
+                  },
+                  "messageId": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "messageId",
+                  "text"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "DeleteQueuedMessage"
+                    ]
+                  },
+                  "messageId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "messageId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "StopAgent"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId"
                 ],
                 "additionalProperties": false
               },
@@ -816,6 +920,22 @@
                     "type": "null"
                   }
                 ]
+              },
+              "providers": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "enum": [
+                    "sim-a",
+                    "sim-b",
+                    "claude",
+                    "codex",
+                    "dsh"
+                  ]
+                }
               }
             },
             "required": [
@@ -1035,6 +1155,65 @@
             "required": [
               "_tag",
               "messageId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "MessageEdited"
+                ]
+              },
+              "messageId": {
+                "type": "string"
+              },
+              "body": {}
+            },
+            "required": [
+              "_tag",
+              "messageId",
+              "body"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "MessageDeleted"
+                ]
+              },
+              "messageId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "_tag",
+              "messageId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "AgentStopRequested"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId"
             ],
             "additionalProperties": false
           },
@@ -2815,6 +2994,22 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "providers": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": [
+                        "sim-a",
+                        "sim-b",
+                        "claude",
+                        "codex",
+                        "dsh"
+                      ]
+                    }
                   }
                 },
                 "required": [
@@ -3034,6 +3229,65 @@
                 "required": [
                   "_tag",
                   "messageId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "MessageEdited"
+                    ]
+                  },
+                  "messageId": {
+                    "type": "string"
+                  },
+                  "body": {}
+                },
+                "required": [
+                  "_tag",
+                  "messageId",
+                  "body"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "MessageDeleted"
+                    ]
+                  },
+                  "messageId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "messageId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "AgentStopRequested"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId"
                 ],
                 "additionalProperties": false
               },
@@ -4415,11 +4669,22 @@
                 "additionalProperties": false
               }
             ]
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "seq",
-          "event"
+          "event",
+          "at"
         ],
         "additionalProperties": false
       },
@@ -4862,6 +5127,9 @@
                         "roles"
                       ],
                       "additionalProperties": false
+                    },
+                    "stopRequested": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -4879,7 +5147,8 @@
                     "turn",
                     "paused",
                     "detail",
-                    "capabilities"
+                    "capabilities",
+                    "stopRequested"
                   ],
                   "additionalProperties": false
                 }
@@ -5024,7 +5293,8 @@
                         "sending",
                         "delivered",
                         "unsent",
-                        "unknown"
+                        "unknown",
+                        "deleted"
                       ]
                     },
                     "turnId": {
@@ -6070,12 +6340,42 @@
           },
           "available": {
             "type": "boolean"
+          },
+          "notices": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "cooperative-gate",
+                "network-not-sandboxed",
+                "every-action-asks",
+                "content-to-deepseek",
+                "own-subagents-not-managed"
+              ]
+            }
+          },
+          "unavailableReason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "not-configured",
+                  "safeguard-missing",
+                  "wrong-version"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "provider",
           "capabilities",
-          "available"
+          "available",
+          "notices",
+          "unavailableReason"
         ],
         "additionalProperties": false
       },

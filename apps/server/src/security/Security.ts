@@ -11,6 +11,10 @@
  *     and the caller must be authenticated. /mcp is checked by the agents' own credential
  *     (transport/mcp.ts) and /auth/session by the launch credential.
  *   - Sessions are kept in memory: a restart makes a new launch credential.
+ *   - M7: once the launch credential is used, or expires unused, a new one replaces it in
+ *     the same file, so `pnpm c3code open` works again without a restart. GET /auth/launch
+ *     (a fixed page and its script) is not checked for a session either: it is what turns
+ *     the credential into the browser's cookie (M7 plan 3.1).
  */
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -26,6 +30,8 @@ export const LAUNCH_CREDENTIAL_TTL_MS = 5 * 60_000
 /** Paths that are not checked for a user session; each has its own credential. */
 export const AGENT_PATH = "/mcp"
 export const EXCHANGE_PATH = "/auth/session"
+export const LAUNCH_PATH = "/auth/launch"
+export const LAUNCH_SCRIPT_PATH = "/auth/launch.js"
 
 const digest = (text: string) => createHash("sha256").update(text).digest()
 const same = (a: string, b: Buffer) => timingSafeEqual(digest(a), b)
@@ -46,28 +52,47 @@ export class Security extends Context.Service<
     readonly launchCredential: string
     readonly ttlMs?: number | undefined
     readonly now?: () => number
+    /** M7: called with each new launch credential, to write it where `open` reads it. */
+    readonly renew?: (credential: string) => void
   }) =>
-    Layer.sync(Security, () => {
-      const now = options.now ?? Date.now
-      const deadline = now() + (options.ttlMs ?? LAUNCH_CREDENTIAL_TTL_MS)
-      let launch: Buffer | null = digest(options.launchCredential)
-      // Only hashes are kept, so a memory dump of the map does not give a session away.
-      const sessions = new Set<string>()
-      return {
-        port: options.port,
-        exchange: (credential) => {
-          const expected = launch
-          if (expected === null || !same(credential, expected)) return null
-          // Used once, even when it has expired.
-          launch = null
-          if (now() > deadline) return null
-          const token = newSecret()
-          sessions.add(digest(token).toString("hex"))
-          return token
-        },
-        isSession: (token) => sessions.has(digest(token).toString("hex")),
-      }
-    })
+    Layer.effect(
+      Security,
+      Effect.gen(function* () {
+        const now = options.now ?? Date.now
+        const ttl = options.ttlMs ?? LAUNCH_CREDENTIAL_TTL_MS
+        let deadline = now() + ttl
+        let launch: Buffer | null = digest(options.launchCredential)
+        const renew = () => {
+          if (options.renew === undefined) return
+          const next = newSecret()
+          launch = digest(next)
+          deadline = now() + ttl
+          options.renew(next)
+        }
+        // An unused credential that expired is replaced too.
+        const timer = setInterval(() => now() > deadline && renew(), Math.min(ttl, 30_000))
+        timer.unref()
+        yield* Effect.addFinalizer(() => Effect.sync(() => clearInterval(timer)))
+        // Only hashes are kept, so a memory dump of the map does not give a session away.
+        const sessions = new Set<string>()
+        return {
+          port: options.port,
+          exchange: (credential) => {
+            const expected = launch
+            if (expected === null || !same(credential, expected)) return null
+            // Used once, even when it has expired.
+            launch = null
+            const expired = now() > deadline
+            renew()
+            if (expired) return null
+            const token = newSecret()
+            sessions.add(digest(token).toString("hex"))
+            return token
+          },
+          isSession: (token) => sessions.has(digest(token).toString("hex")),
+        }
+      }),
+    )
 }
 
 export const bearer = (request: HttpServerRequest.HttpServerRequest): string | null =>
@@ -120,7 +145,16 @@ export const guard = HttpRouter.middleware(
         const path = pathOf(request.url)
         if (path === null) return status(400)
         if (path === AGENT_PATH || path === EXCHANGE_PATH) return yield* httpEffect
-        if (!(yield* isUser(request))) return status(401)
+        if (path === LAUNCH_PATH || path === LAUNCH_SCRIPT_PATH) return yield* httpEffect
+        if (!(yield* isUser(request))) {
+          // The app's own address says how to get a session; nothing else is given away.
+          return path === "/"
+            ? HttpServerResponse.text("请运行 pnpm c3code open 打开 C3Code。\n", {
+                status: 401,
+                headers: { "cache-control": "no-store" },
+              })
+            : status(401)
+        }
         return yield* httpEffect
       })
   }),

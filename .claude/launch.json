@@ -1,8 +1,55 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "m0-server-built", "runtimeExecutable": "pnpm", "runtimeArgs": ["--dir", "work/m0-spike/project", "--filter", "@m0/server", "start"], "port": 4317, "autoPort": false },
-    { "name": "m0-web-built", "runtimeExecutable": "pnpm", "runtimeArgs": ["--dir", "work/m0-spike/project", "--filter", "@m0/web", "preview"], "port": 5318, "url": "http://127.0.0.1:5318" },
-    { "name": "m0-web-dev", "runtimeExecutable": "pnpm", "runtimeArgs": ["--dir", "work/m0-spike/project", "--filter", "@m0/web", "dev"], "port": 5317, "url": "http://127.0.0.1:5317" }
+    {
+      "name": "m0-server-built",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--dir",
+        "work/m0-spike/project",
+        "--filter",
+        "@m0/server",
+        "start"
+      ],
+      "port": 4317,
+      "autoPort": false
+    },
+    {
+      "name": "m0-web-built",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--dir",
+        "work/m0-spike/project",
+        "--filter",
+        "@m0/web",
+        "preview"
+      ],
+      "port": 5318,
+      "url": "http://127.0.0.1:5318"
+    },
+    {
+      "name": "m0-web-dev",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--dir",
+        "work/m0-spike/project",
+        "--filter",
+        "@m0/web",
+        "dev"
+      ],
+      "port": 5317,
+      "url": "http://127.0.0.1:5317"
+    },
+    {
+      "name": "web-mock",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--filter",
+        "@c3code/web",
+        "dev"
+      ],
+      "port": 5417,
+      "url": "http://127.0.0.1:5417"
+    }
   ]
 }

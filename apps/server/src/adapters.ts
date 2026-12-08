@@ -29,7 +29,7 @@ import {
   ready,
   unknown,
 } from "./adapterKit.ts"
-import type { Capabilities, Provider, TurnOutcome } from "@c3code/contracts"
+import type { Capabilities, NoticeId, Provider, TurnOutcome } from "@c3code/contracts"
 import { ACP_CAPABILITIES, acp } from "./acpAdapter.ts"
 import { checkDshProgram } from "./dsh.ts"
 import { CLAUDE_CAPABILITIES, CODEX_CAPABILITIES, claude, codex } from "./realAdapters.ts"
@@ -274,6 +274,12 @@ export interface AdapterEntry {
   readonly closeGraceMs: number
   /** Why this program must not be started, or null. Checked before every launch. */
   readonly preflight?: (program: ProgramConfig) => string | null
+  /**
+   * M7: what the user must be told before it starts, as fixed codes (contracts NoticeId).
+   * Claude and Codex declare none: a subagent's message is refused as a forbidden action
+   * (realAdapters.ts), and Codex runs with `multi_agent = false` (agents/codexConfig.ts).
+   */
+  readonly notices: ReadonlyArray<NoticeId>
 }
 
 export interface ProgramConfig {
@@ -282,13 +288,35 @@ export interface ProgramConfig {
 }
 
 export const ADAPTERS: Readonly<Record<Provider, AdapterEntry>> = {
-  "sim-a": { make: simA, capabilities: simCapabilities(true), closeGraceMs: 0 },
-  "sim-b": { make: simB, capabilities: simCapabilities(false), closeGraceMs: 0 },
-  claude: { make: claude, capabilities: CLAUDE_CAPABILITIES, closeGraceMs: 0 },
+  "sim-a": { make: simA, capabilities: simCapabilities(true), closeGraceMs: 0, notices: [] },
+  "sim-b": { make: simB, capabilities: simCapabilities(false), closeGraceMs: 0, notices: [] },
+  claude: { make: claude, capabilities: CLAUDE_CAPABILITIES, closeGraceMs: 0, notices: [] },
   // Codex deletes its MCP session as it closes; its credential must still work until then.
-  codex: { make: codex, capabilities: CODEX_CAPABILITIES, closeGraceMs: 5_000 },
+  codex: { make: codex, capabilities: CODEX_CAPABILITIES, closeGraceMs: 5_000, notices: [] },
   // The ACP bridge cancels the prompt, closes the session and ends dsh (up to a few seconds).
-  dsh: { make: acp, capabilities: ACP_CAPABILITIES, closeGraceMs: 10_000, preflight: checkDshProgram },
+  // M4 plan 2: its sandbox does not limit the network, it asks before every command and
+  // write, and what it sends goes to DeepSeek.
+  dsh: {
+    make: acp,
+    capabilities: ACP_CAPABILITIES,
+    closeGraceMs: 10_000,
+    preflight: checkDshProgram,
+    notices: ["cooperative-gate", "network-not-sandboxed", "every-action-asks", "content-to-deepseek"],
+  },
+}
+
+/**
+ * M7: why a provider cannot be used, as a fixed code, or null. A preflight refusal about
+ * the program's own version is "wrong-version"; any other is a missing safeguard.
+ */
+export const unavailableReason = (
+  provider: Provider,
+  program: ProgramConfig | undefined,
+): "not-configured" | "safeguard-missing" | "wrong-version" | null => {
+  if (program === undefined) return "not-configured"
+  const refused = ADAPTERS[provider].preflight?.(program) ?? null
+  if (refused === null) return null
+  return /^dsh \S+ is not the tested version/.test(refused) ? "wrong-version" : "safeguard-missing"
 }
 
 export const makeAdapter = (provider: Provider, options: AdapterOptions = { access: "none" }): Adapter =>

@@ -18,7 +18,8 @@ export const TeamSnapshot = Schema.Struct({
 })
 export type TeamSnapshot = typeof TeamSnapshot.Type
 
-export const EventEntry = Schema.Struct({ seq: Schema.Int, event: Event })
+/** `at` (M7): when the server committed it, for display only. Null for events saved before M7. */
+export const EventEntry = Schema.Struct({ seq: Schema.Int, event: Event, at: Schema.NullOr(Schema.String) })
 export type EventEntry = typeof EventEntry.Type
 
 /** Text of one version of a file, cut to a size limit. Null when that side has no such file. */

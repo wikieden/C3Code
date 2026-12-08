@@ -363,11 +363,14 @@ describe("E8: credentials", () => {
     expect(files.map((f) => f.slice(world.dir.length + 1))).toEqual(
       expect.arrayContaining(["data/c3code.db", "data/c3code.db-wal", "agents.jsonl", "data/launch-credential"]),
     )
-    for (const token of [...agentTokens, world.userToken, world.launchCredential]) {
+    // M7: once used, the launch credential is replaced in its file by a new one.
+    const renewed = readFileSync(world.tokenPath, "utf8")
+    expect(renewed).not.toBe(world.launchCredential)
+    for (const token of [...agentTokens, world.userToken, world.launchCredential, renewed]) {
       const places = { during, after, seen, output: world.output }
       expect(Object.entries(places).flatMap(([name, text]) => (text.includes(token) ? [name] : []))).toEqual([])
       const found = files.filter((file) => readFileSync(file).includes(token))
-      expect(found).toEqual(token === world.launchCredential ? [world.tokenPath] : [])
+      expect(found).toEqual(token === renewed ? [world.tokenPath] : [])
     }
 
     // Each role tried to send its own token, and every attempt was refused.

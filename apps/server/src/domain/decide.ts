@@ -4,6 +4,7 @@
  */
 import {
   type Actor,
+  PROCESS_DETAIL,
   type Agent,
   type AgentCommand,
   type Command,
@@ -93,7 +94,7 @@ class Draft {
   stop() {
     this.add({ _tag: "TeamStatusChanged", status: "stopping" })
     for (const agent of Object.values(this.team.agents)) {
-      if (agent.process === "requested") this.end(agent, "stopped", "never started")
+      if (agent.process === "requested") this.end(agent, "stopped", PROCESS_DETAIL.neverStarted)
     }
     return this.settleStop()
   }
@@ -438,11 +439,24 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context
         )
         if (missing.length > 0) return reject(`acknowledge these warnings first: ${missing.join(", ")}`)
       }
+      // M7: another agent for some tasks, chosen when approving. Each must be able to work.
+      const chosen = command.providers ?? {}
+      const chosenIds = Object.keys(chosen)
+      if (chosenIds.length > 0) {
+        if (!command.approve) return reject("agents can be changed only when approving")
+        const tasks = new Set(team.pending.plan.tasks.map((t) => t.taskId))
+        for (const taskId of chosenIds) {
+          if (!tasks.has(taskId)) return reject(`the plan has no task ${taskId}`)
+          const provider = own(chosen, taskId)!
+          if (!context.capabilities(provider).roles.includes("worker")) return reject(`${provider} cannot be a worker`)
+        }
+      }
       draft.add({
         _tag: "PlanDecided",
         version: command.version,
         approved: command.approve,
         note: command.note,
+        ...(chosenIds.length > 0 ? { providers: chosen } : {}),
       })
       // Every worktree starts from what the user saw when approving the first plan.
       const inspected = team.git?.inspection ?? null
@@ -452,6 +466,7 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context
       draft.message("lead", command.approve ? "plan-approved" : "plan-rejected", {
         version: command.version,
         note: command.note,
+        ...(chosenIds.length > 0 ? { providers: chosen } : {}),
       })
       return accept(draft.events)
     }
@@ -467,6 +482,42 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context
     case "SendToLead":
       if (team.status !== "active") return reject("the team is not active")
       return accept(draft.message("lead", "user", { text: command.text }).events)
+    case "SendToAgent": {
+      if (team.status !== "active") return reject("the team is not active")
+      const agent = own(team.agents, command.agentId)
+      if (agent === undefined) return reject("no such agent")
+      if (agent.role === "lead") return reject("send a message to the lead with SendToLead")
+      draft.message(agent.id, "user", { text: command.text })
+      // The lead gets the same text, so it knows what the user told its team.
+      return accept(draft.message("lead", "user", { text: command.text, sentTo: agent.id }).events)
+    }
+    case "EditQueuedMessage":
+    case "DeleteQueuedMessage": {
+      const message = team.messages.find((m) => m.id === command.messageId)
+      if (message === undefined || message.kind !== "user") return reject("only the user's own messages can be changed")
+      if (message.delivery !== "queued" && message.delivery !== "unsent") {
+        return reject("only a message that has not started to be sent can be changed")
+      }
+      if (command._tag === "DeleteQueuedMessage") {
+        return accept(draft.add({ _tag: "MessageDeleted", messageId: message.id }).events)
+      }
+      const body = typeof message.body === "object" && message.body !== null ? message.body : {}
+      return accept(
+        draft.add({ _tag: "MessageEdited", messageId: message.id, body: { ...body, text: command.text } }).events,
+      )
+    }
+    case "StopAgent": {
+      if (team.status !== "active") return reject("the team is not active")
+      const agent = own(team.agents, command.agentId)
+      if (agent === undefined) return reject("no such agent")
+      if (agent.role === "lead") return reject("to stop the lead, stop the team")
+      if (hasEnded(agent.process) || agent.stopRequested) return accept([])
+      draft.add({ _tag: "AgentStopRequested", agentId: agent.id })
+      // Never started: nothing to check.
+      if (agent.process === "requested")
+        draft.end(own(draft.team.agents, agent.id)!, "stopped", PROCESS_DETAIL.neverStarted)
+      return accept(draft.events)
+    }
     case "ResendMessage": {
       const message = team.messages.find((m) => m.id === command.messageId)
       if (message === undefined || (message.delivery !== "unsent" && message.delivery !== "unknown")) {
@@ -536,9 +587,9 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
     if (team.status === "active") draft.add({ _tag: "TeamStatusChanged", status: "interrupted" })
     for (const agent of Object.values(team.agents)) {
       if (agent.process === "requested") {
-        draft.end(agent, "interrupted", "the server restarted before this agent was started")
+        draft.end(agent, "interrupted", PROCESS_DETAIL.restartedBeforeStart)
       } else if (agent.process === "starting" || agent.process === "running") {
-        draft.end(agent, "unknown", "the server restarted; this agent's processes have not been checked")
+        draft.end(agent, "unknown", PROCESS_DETAIL.restartedUnchecked)
       }
     }
     return accept(draft.events)
@@ -702,7 +753,8 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
         if (agent.process === "unknown" && agent.detail === command.detail) return accept([])
         return accept(draft.end(agent, "unknown", command.detail).events)
       }
-      if (team.status === "stopping") return accept(draft.end(agent, "stopped", command.detail).events)
+      if (team.status === "stopping" || agent.stopRequested)
+        return accept(draft.end(agent, "stopped", command.detail).events)
       // M6: a worker or reviewer that has done its work and was ended has finished, not been interrupted.
       if (team.git !== null && !unfinished(team, agent))
         return accept(draft.end(agent, "finished", command.detail).events)
