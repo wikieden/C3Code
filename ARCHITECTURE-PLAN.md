@@ -65,11 +65,11 @@
 | **L0** | 契约 | Schema、RPC、事件、能力、进程之间的协议 | 任何逻辑、I/O |
 | **L1** | 协作核心 | 团队、任务、计划、审批、返工、合并、信箱的规则（`decide` / `evolve`） | I/O、时钟、随机数；出现 agent 的名字 |
 | **L2** | 应用服务 | 团队存储（事件 + 投影 + outbox）、执行器（按顺序执行意图）、审批、信箱投递、Git 流程；**定义端口**：`AgentRuntime`、`GitPort`、`ProcessPort`、`AgentChannel` | 导入 L3、L4、L5 的具体实现 |
-| **L3** | Agent 运行 | 实现 `AgentRuntime`：**终端运行**（新：ptyd 客户端、启动命令、交任务、hook 接收、OSC 7501）和**聊天运行**（现有的 bridge）；**provider 目录**：每个 agent 一份定义（命令行、能力、测试过的版本、hook 安装、密钥环境变量） | 协作规则；直接写数据库 |
-| **L4** | 基础设施 | SQLite、git runner 和 worktree、进程查找和停止、登录 shell 环境、密钥、安全文件、全局 hook 文件的备份和安装 | 知道团队或任务是什么 |
+| **L3** | 基础设施 | SQLite、git runner 和 worktree、进程查找和停止、登录 shell 环境、密钥、安全文件、全局 hook 文件的备份和安装 | 知道团队或任务是什么 |
+| **L4** | Agent 运行 | 实现 `AgentRuntime`：**终端运行**（新：ptyd 客户端、启动命令、交任务、hook 接收、OSC 7501）和**聊天运行**（现有的 bridge）；**provider 目录**：每个 agent 一份定义（命令行、能力、测试过的版本、hook 安装、密钥环境变量） | 协作规则；直接写数据库 |
 | **L5** | 接口 | 给用户：WebSocket RPC、HTTP、登录（`/auth/launch`）；给 agent：hook 端点（新）、agent 命令端点（新，给 `c3code` 命令用；替换 MCP）；安全检查（Host、Origin、会话） | 业务判断：只解码、鉴权、转给 L2 |
 
-**组装**：只有 `main.ts`（组装根）同时知道所有层，用 Effect 的 `Layer` 把 L3、L4、L5 的实现接到 L2 的端口上。测试用假的实现接同样的端口。
+**组装**：只有 `main.ts`（组装根）同时知道所有层，用 Effect 的 `Layer` 把 L3、L4、L5 的实现接到 L2 的端口上（L3 基础设施实现 `GitPort`、`ProcessPort`；L4 agent 运行实现 `AgentRuntime`，它可以用 L3）。测试用假的实现接同样的端口。
 
 **进程之外的客户端**（不在 server 里）：Web 界面、桌面 app、`c3code` 命令、ptyd。它们只通过 L0 的协议和 server 说话。
 
@@ -84,10 +84,10 @@
 | **approvals** | L2 | 审批的等待、回答、超时 | `approvals/answer.ts` → `app/approvals` |
 | **git-flow** | L2 | 范围检查、合并、冲突、保存分支（通过 `GitPort`） | `outbox/gitSteps.ts`、`checkScope.ts` 拆开 → `app/git-flow` |
 | **mailbox**（新） | L2 | 信箱投递：agent 空闲时送一行提示，送不了就留着（同 Orca） | 新：`app/mailbox` |
-| **agent-runtime** | L3 | `AgentRuntime` 的两种实现：终端、聊天 | `supervisor/launches.ts`、`runtime.ts`、`adapters.ts`、`realAdapters.ts`、`acpAdapter.ts`、`adapterKit.ts`、`prompts.ts` → `runtime/terminal`、`runtime/chat` |
-| **providers** | L3 | 每个 agent 一份定义；第一版 Claude、Codex（决定 C），之后 dsh、Antigravity | `dsh.ts`、`tested.ts`、`init.ts` 的探测部分 → `runtime/providers/{claude,codex,dsh}` |
-| **bridges** | L3（独立进程） | 聊天视图用的 bridge | `apps/server/agents` → `apps/bridges`（不变的协议） |
-| **infra** | L4 | git runner、processes、shellEnv、providerSecrets、security files、proxy、hook 文件安装 | `git/*`、`processes.ts`、`shellEnv.ts`、`providerSecrets.ts`、`proxy.ts`、`outsideCheck.ts` → `server/src/infra` |
+| **agent-runtime** | L4 | `AgentRuntime` 的两种实现：终端、聊天 | `supervisor/launches.ts`、`runtime.ts`、`adapters.ts`、`realAdapters.ts`、`acpAdapter.ts`、`adapterKit.ts`、`prompts.ts` → `runtime/terminal`、`runtime/chat` |
+| **providers** | L4 | 每个 agent 一份定义；第一版 Claude、Codex（决定 C），之后 dsh、Antigravity | `dsh.ts`、`tested.ts`、`init.ts` 的探测部分 → `runtime/providers/{claude,codex,dsh}` |
+| **bridges** | L4（独立进程） | 聊天视图用的 bridge | `apps/server/agents` → `apps/bridges`（不变的协议） |
+| **infra** | L3 | git runner、processes、shellEnv、providerSecrets、security files、proxy、hook 文件安装 | `git/*`、`processes.ts`、`shellEnv.ts`、`providerSecrets.ts`、`proxy.ts`、`outsideCheck.ts` → `server/src/infra` |
 | **transport** | L5 | RPC、HTTP、登录、hook 端点、agent 命令端点；MCP 在换完前保留 | `transport/*`、`http.ts`、`security/Security.ts` → `server/src/transport` |
 | **ptyd**（新） | 独立进程 | 持有所有终端；server、app 重启不影响 | 新：`apps/ptyd`（node-pty） |
 | **cli** | 客户端 | 给用户：`init`、`open`、`check`；给 agent：`c3code mail check/send`、`report` | `cli.ts`、`init.ts` 的命令部分 → `apps/cli` |
@@ -118,7 +118,7 @@
 
 - `core` 只能导入 `contracts` 和 `effect`；
 - `app` 不能导入 `runtime`、`infra`、`transport`；
-- `runtime`、`infra` 不能导入 `transport`；
+- `infra` 不能导入 `runtime`、`transport`；`runtime` 不能导入 `transport`；
 - `src` 不能导入 `test`、`sim`；
 - provider 的名字（`claude`、`codex`、`dsh` …）只能出现在 `runtime/providers` 和组装根。
 
