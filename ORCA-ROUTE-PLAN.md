@@ -103,3 +103,10 @@
 | **O6** | **守护命令**（决定 G）：完全访问下，清单里的命令仍要批准；Claude 用 PreToolUse hook 挡住；Codex 挡不住，界面说明 | 假 Claude 调守护命令：出卡片；拒绝后不执行 | Orca #13081 |
 | **O7** | Electron 主进程不做重活 | 桌面 e2e：server 或 ptyd 忙时窗口仍然响应 | Orca #53209 |
 | **docs** | 不做任何遥测（决定 H）；全局 hook 改了哪些文件、怎样卸载；支持范围：Claude + Codex、macOS、本机 | 检查 server 和 app 没有对外发统计的代码 | T3 #4123 |
+
+## 10. dsh 的终端模式（2026-12-08 决定）
+
+见 [DSH-COMBINATION.md](DSH-COMBINATION.md) 第 7 节：
+- dsh 照 Orca 接入：`dsh-tui` 在终端里跑，状态走 dsh 的 Claude 兼容 hook 桥，复用 O4 的 hook 脚本；
+- 安装时改 `~/.dsh/cordis.patch.yml` 里 C3Code 自己的带标记区域，并往各 profile 装 hook 包；先备份，可卸载，第一次安装前问你；
+- 排在 Claude、Codex 之后（决定 C）；v0.1 里 dsh 继续用 ACP 当执行 agent。

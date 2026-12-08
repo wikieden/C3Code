@@ -1,6 +1,6 @@
 # DeepSeek Harness（dsh）和 T3 Code、Orca、C3Code：生态和架构对比，怎样结合
 
-> 日期：2026-12-08。状态：**草稿，没有改代码**；第 6 节有要你定的事。
+> 日期：2026-12-08。状态：**决定 I 已定（照 Orca，见第 7 节）**；J 待定；K 改到 [PLUGIN-SYSTEMS.md](PLUGIN-SYSTEMS.md)。没有改代码。
 > 依据：
 > - 本地 dsh 克隆 `/Users/wiki/Documents/GitHub/deepseek-harness`（`841f76d3`，2026-11-28，`0.2.3-alpha.3`）：`docs/architecture.md` 和 `guard`、`jobs`、`goal`、`deliverables`、`team`、`experimental/hooks-claude-code` 等包的 README；
 > - 上一份对比 [deepseek-harness-comparison.md](deepseek-harness-comparison.md)（2026-11-30），这份不重复它的细节；
@@ -124,6 +124,18 @@
 | **I. 终端模式的 dsh 要不要改 `~/.dsh`** | ① 照 Orca：在 `~/.dsh/cordis.patch.yml` 里加 C3Code 自己的带标记区域，先备份、可卸载，第一次安装前再问你；② 不改全局：每次启动 `dsh-tui` 时用 C3Code 自己的 dsh home 或 profile | **②**：dsh 支持指定 home 和 profile（Orca 的列会话功能就把存储重定向到临时目录），不用碰你的设置，也符合你原来的规定。登录照现在 ACP 模式的做法，由 server 把 `DEEPSEEK_API_KEY` 交给 dsh，不读 `~/.dsh` 里的登录文件。`DSH_HOME` 能不能这样用要在动手前实测；做不到再回来问你 ① |
 | **J. 学 dsh 的设计（4.2）放在哪** | ① 「结果未知」、执行前落盘的测试、信箱可回放、交付物对照现在并进 R2、R3、O5 和 M6 的检查；jobs、goal、guard 放到 v0.1 之后（和机制 4 一起）；② 全部放到 v0.1 之后 | **①**：前四条只是给已有步骤加要求，不加新功能 |
 | **K. 插件系统** | ① 不做，只用 skill + 配方；② 以后做，插件在独立进程里跑、声明权限 | **①**，以后真要做再按 ② 的方式，不学 dsh 的同进程插件 |
+
+## 7. 你的决定（2026-12-08）
+
+- **I**：「按照 orca 方式处理」，即选 ①，不是建议的 ②。终端模式的 dsh 照 Orca 接入：
+  - 在 `~/.dsh/cordis.patch.yml` 里加 C3Code 自己的**带标记区域**，只改这一段；
+  - 把 hook 包（`dsh-hook-protocol`、`dsh-hooks-claude-code`）装进每个 dsh profile；
+  - 改之前备份，可以卸载；**第一次安装前再问你一次**（同决定 A）。
+  - 这取代你原来「不改 dsh 设置」的规定，**只限 C3Code 自己的区域和 hook 包**。
+  - 仍然**不读 `~/.dsh` 里的登录文件**。
+  - 时间照决定 C：排在 Claude、Codex 之后。
+- **J**：还没定（见 PLUGIN-SYSTEMS.md 第 4 节）。
+- **K**：你要先看各家的插件系统，见 [PLUGIN-SYSTEMS.md](PLUGIN-SYSTEMS.md)。
 
 ## 来源
 
