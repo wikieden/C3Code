@@ -105,6 +105,37 @@ describe("M6 criterion 5: files outside the scope", () => {
       { taskId: "api", by: "user", note: "stay inside src/api", number: 1, conflict: false },
     ])
   })
+
+  it("the reviewer gets the results as they are when it starts, not when the lead asked (M8 run 5)", async () => {
+    const repo = makeRepo(dirs)
+    world = await startGitWorld({
+      repo,
+      tasks: [gitTask("api")],
+      reviewer: "sim-a",
+      behavior: {
+        api: {
+          ...writes({ "docs/out.txt": "outside\n" }),
+          rework: [
+            { kind: "command", command: "rm docs/out.txt" },
+            { kind: "file", path: "src/api/a.txt", content: "reworked\n" },
+          ],
+        },
+      },
+    })
+    approving(world)
+    // The lead asks for the review as soon as the first result is in, before the user decides.
+    await untilTeam(world, "the review request", (t) =>
+      t.messages.some((m) => m.to === "reviewer" && m.kind === "review-request") ? t : null,
+    )
+    await untilTeam(world, "the record", (t) => t.git?.tasks.api?.record ?? null)
+    expect((await world.user({ _tag: "ReworkTask", taskId: "api", note: "stay inside src/api" })).status).toBe(200)
+    const reviewed = await untilTeam(world, "the review", (t) => (t.git?.review?.status === "current" ? t : null))
+    expect(reviewed.results).toEqual({ api: "api done after rework" })
+    const requests = reviewed.messages.filter((m) => m.to === "reviewer" && m.kind === "review-request")
+    expect(requests.map((m) => [m.delivery, m.body])).toEqual([
+      ["delivered", { goal: reviewed.goal, results: { api: "api done after rework" } }],
+    ])
+  })
 })
 
 describe("M6 criterion 6: the exit check for a CLI that only cooperates", () => {

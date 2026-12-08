@@ -101,8 +101,8 @@ const REMOVES_OUTSIDE = new RegExp(
 /** `rg` that only lists or searches: flags, quoted globs or patterns, plain paths. */
 const RG = /^rg(?:\s+-{1,2}[\w-]+(?:\s+'[^'$`]*')?)*(?:\s+'[^'$`]*')?(?:\s+[\w./-]+)*$/
 
-/** `echo` of a plain quoted separator, which workers put between reads. */
-const ECHO = /^echo\s+(?:"[\w .:=-]*"|'[\w .:=-]*')$/
+/** `echo` of a plain separator, quoted or not, which workers put between reads; `true` (run 5). */
+const ECHO = /^(?:echo(?:\s+(?:"[\w .:=-]*"|'[\w .:=-]*'|[\w.:=-]+))?|true)$/
 
 /**
  * M8 runs 1–3: workers chain reads with `&&` or `;`, sometimes with the removal of the outside

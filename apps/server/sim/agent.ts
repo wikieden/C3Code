@@ -258,12 +258,12 @@ const doWork = async (): Promise<ReadonlyArray<string | null> | null> => {
 }
 
 /** In a task turn: work, then ask or submit. Like Codex, sim-b learns a declined note only in a later turn. */
-const workThenFinish = async () => {
+const workThenFinish = async (note = "") => {
   const declined = await doWork()
   if (declined !== null && format === "sim-b") return
   const ask = behavior().ask
   if (ask !== undefined) return call("ask_lead", { text: ask })
-  return finish(declined === null ? "" : ` without declined steps (${declined.join("; ")})`)
+  return finish(`${note}${declined === null ? "" : ` without declined steps (${declined.join("; ")})`}`)
 }
 
 const worker = async (message: Incoming) => {
@@ -273,7 +273,7 @@ const worker = async (message: Incoming) => {
       if (rework !== undefined) {
         const resolve = (rework.conflictFiles ?? []).map((path) => ({ kind: "resolve", path }) as const)
         steps = [...resolve, ...(behavior().rework ?? [])]
-        return workThenFinish()
+        return workThenFinish(" after rework")
       }
       steps = undefined
       if (behavior().work !== undefined) return workThenFinish()
