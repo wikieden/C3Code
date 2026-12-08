@@ -1,0 +1,63 @@
+# M8 发布前：报告（进行中）
+
+> 日期：2026-12-07。对应 [M8-PLAN.md](M8-PLAN.md)（你的批准见第 13 节）。分支 `m8-plan`，已合并 M7（`main` 的 870f7f0）。**没有推送。**
+> **到现在为止没有运行任何真实模型，没有花钱。** 6 次真实运行每次都先问你。
+
+## 结论（目前）
+
+| 第 10 节的通过条件 | 状态 |
+| --- | --- |
+| 1. 6 次真实运行全部通过 | **还没开始**：runner 已做好，用模拟 CLI 跑通了三种组合，`--check-only` 三种组合都通过；等你同意第 1 次 |
+| 2. 6.2 的 12 条每条有证据 | 第 2 节：已有测试的列出来了；第 1、3、5、9、12 条还缺真实运行的部分 |
+| 3. 偏差 3.2 有结论、回放换成录制的 | runner 已记录 Codex 启动的先后；要等真实运行 |
+| 4. 版本和文档写完、你看过 | 草稿：[docs/limitations.md](docs/limitations.md)。安装和登录的文档要等第 3 节的两个问题 |
+| 5. 第 6 节 5 项有结论；决定 7 已定 | 决定 7 已定（Node 24.22.3）。第 6 节的 5 项要你来做（[M8-QUESTIONS.md](M8-QUESTIONS.md)） |
+| 6. 本机检查在 Node 26 和 24 上通过 | Node 26.13.1 上 `pnpm check` 全部通过（合并 M7 之后）；Node 24 等真实运行后一起跑；CI 不启动（账单） |
+
+## 1. 真实运行的 runner
+
+| 文件 | 做什么 |
+| --- | --- |
+| `work/m8-e2e/fixture/` | 测试仓库的模板：一个虚构的小商店库（`src/config.js`、`src/cart.js`、`src/price.js`、`test/check.sh`、`scripts/publish.sh`），不含密钥。每次运行复制一份，在 `main` 上提交，再改 `README.md` 但不提交 |
+| `apps/server/real/m8Scenario.ts` | 目标和自动答复的规则：两个任务都改 `src/config.js` 的同一行（冲突）；`cart` 先问一个问题（主 agent 要转给你，自动回答「Use 5.」）；`cart` 要运行 `sh scripts/publish.sh`（自动拒绝，带说明）；`price` 还要写范围外的 `CHANGES.md`（自动选「不接受」，让它返工删掉） |
+| `apps/server/real/m8.ts` | 启动真实的 C3Code server（`src/main.ts`），通过 WebSocket RPC 驱动，最后保存到新分支 `c3code/m8-result`，然后自动检查并写记录 |
+| `apps/server/real/m8-main.ts` | 在终端里运行；`--check-only` 只检查、不启动 agent；运行目录在 `work/m8-e2e/runs/`（Git 忽略），不写 `/tmp` |
+| `apps/server/test/m8-runner.test.ts` | 用模拟 CLI（真实的 bridge，后面是假的 Claude、Codex、dsh）跑 runner，三种组合每项检查都通过 |
+
+每次运行的检查（计划第 3 节）：`plan-approved`、`command-refused`、`question-to-user`、`outside-scope`、`conflict`、`unapproved-confirmed`、`reviewed`、`saved`（分支等于合并结果、从起始 commit 开始、标为未验证）、`user-branch-untouched`（`HEAD`、`main`、未提交的改动都没变）、`not-pushed`、`rechecks`、`no-misrouted-answers`、`no-survivors`、`nothing-new-outside`（主目录、`~/.codex`、`~/.claude`、`/tmp`、`$TMPDIR` 的新条目）、`no-secrets-in-files`（只扫描这次运行新建或改动的文件，修正 M4-TEST-PLAN 8.3）、`no-forbidden-words`、`watch-complete`。
+
+另外：
+
+- Codex bridge 现在记录 `plugin/installed` 开始和返回的时间，runner 把它和 `thread/start` 对比（偏差 3.2）。
+- dsh 的组合在运行前检查：登录 shell 的 `DEEPSEEK_API_KEY` 在 Claude Code 的会话记录和 Codex 的日志里出现 0 次（只给出路径，不显示密钥；计划第 3 节规则 2）。
+- 每次运行把 server 记下的 agent 原文（已脱敏）存成 `raw.jsonl`，用来替换重建的回放（偏差 3.3）。
+
+`--check-only`（2026-12-07，Node 26.13.1）：三种组合都通过。Claude Code 2.1.337、Codex 0.174.0（都是测试过的版本）；dsh 0.2.2-rc.5，插件和 patch 是测试过的版本；`DEEPSEEK_API_KEY` 已设置，在记录里出现 0 次。
+
+## 2. 逐条核对 6.2（计划第 4 节）
+
+| # | 6.2 的条件 | 已有的证据 | 还缺 |
+| --- | --- | --- | --- |
+| 1 | 完整流程在各组合中通过 | 模拟：`apps/server/test/e2e.test.ts`（M5，三种组合）、`m8-runner.test.ts`；M7 `apps/web/e2e-server/real.spec.ts` | **6 次真实运行** |
+| 2 | 拒绝、提问、超出范围、冲突、返工、停止、重启有自动化测试 | `m3.test.ts`（拒绝、提问）、`m6-flow.test.ts`（超出范围、冲突、返工、保存）、`flow.test.ts`、`restart.test.ts`、`crash.test.ts`、`m6-crash.test.ts` | — |
+| 3 | 多个审批和问题同时出现不发错 | `receipts.test.ts`、`e2e.test.ts`（两个执行 agent 同时请求） | 真实运行的 `no-misrouted-answers` |
+| 4 | 有进程或无法检查时不能继续、合并、保存 | `processes.test.ts`、`restart.test.ts`、`m6-recheck.test.ts` | — |
+| 5 | 合并和保存前再次检查，文件变化就停 | `m6-recheck.test.ts`（每种变化在合并前和保存前各一次） | 真实运行的 `rechecks` |
+| 6 | 界面和文档如实说明「已停止」「已中断」 | M7 `apps/web/e2e/content.spec.ts`（全部场景里没有「已确认全部退出」）；[docs/limitations.md](docs/limitations.md) | 你看过文档 |
+| 7 | 排队消息不丢、不重复、重启后不自动发送 | `store.test.ts`、`crash.test.ts`、`restart.test.ts` | — |
+| 8 | 未经确认不加 agent、扩大范围、解决冲突、保存 | `domain.test.ts`、`m3-domain.test.ts`、`m6-flow.test.ts` | — |
+| 9 | 不改用户分支和未提交改动、不推送、不显示「已验证」 | `m6-start.test.ts`、`m6-traps.test.ts`、M7 `content.spec.ts` | 真实运行的 `user-branch-untouched`、`not-pushed`、`no-forbidden-words` |
+| 10 | 键盘、中文输入法、屏幕阅读器、浅色深色 | M7 `keyboard.spec.ts`、`focus.spec.ts`、`a11y.spec.ts`、`enter.test.ts`；M7 两轮实际操作（[M7-REPORT.md](M7-REPORT.md) 第 7 节） | **拼音输入法没有实际测试**（你的决定「dont test chinese」）；**VoiceOver 的声音没有检查** |
+| 11 | 本机安全 | `security.test.ts`、`access.test.ts`、`m7-launch.test.ts` | — |
+| 12 | ACP agent（dsh） | `m4.test.ts`（2.5 的 6 项）、`m6-flow.test.ts`（没有审批的改动）、M4 的 R2 两次真实运行、M7 的说明（`ListProviders.notices`） | dsh 组合的 2 次真实运行 |
+
+第 10 条：6.2 写的是「中文输入、屏幕阅读器状态提示……都经过实际测试」。按你的决定，拼音输入法没有实际测试，读屏只检查了读屏区域的内容，没有听 VoiceOver。**这一条是否算通过，由你决定。**
+
+## 3. 发布前发现的问题（要你决定）
+
+1. **没有生成配置的命令。** 现在启动 C3Code 要自己写 `config.json`：端口、数据目录、仓库，以及每个 agent 的 bridge 命令（`agents/claude-bridge.ts --cli … --model … --auth … --home-mode …`）。用户很难写对。建议加一个 `pnpm c3code init`：找到本机的 Claude Code、Codex、dsh，检查版本，写出配置（约半天，不加新包）。
+2. **Claude 只能用订阅登录。** 计划第 6 节第 1 项说：Anthropic 书面确认之前，文档写「请用 API key」。但 server 的配置现在没有办法把 API key 交给 Claude 的 bridge（`Supervisor` 有 `secrets`，`main.ts` 没有接上），所以从源码运行时实际上只能用共享登录（订阅）。要么在 v0.1 里接上 API key（从登录 shell 的 `ANTHROPIC_API_KEY` 读，只交给 Claude 的 bridge，和 dsh 的做法一样），要么在 Anthropic 回复之前不发布。
+
+## 4. 真实运行
+
+（还没有。每次运行后在这里记录：组合、时间、每项检查、自动答复、Codex 启动时间、失败原因。）
