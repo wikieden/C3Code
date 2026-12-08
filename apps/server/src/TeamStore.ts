@@ -56,7 +56,10 @@ export class TeamStore extends Context.Service<
     readonly events: (
       teamId: string,
       afterSeq?: number,
-    ) => Effect.Effect<ReadonlyArray<{ readonly seq: number; readonly event: Event }>, SqlError | Schema.SchemaError>
+    ) => Effect.Effect<
+      ReadonlyArray<{ readonly seq: number; readonly event: Event; readonly at: string | null }>,
+      SqlError | Schema.SchemaError
+    >
     readonly teamIds: Effect.Effect<ReadonlyArray<string>, SqlError>
     /** Finds who owns a token, but only while that launch is current and running. */
     readonly authenticate: (token: string) => Effect.Effect<AgentIdentity | null, SqlError | Schema.SchemaError>
@@ -69,7 +72,12 @@ export class TeamStore extends Context.Service<
     /** Team ids with new commits. The supervisor is the only reader. */
     readonly changes: Queue.Dequeue<string>
     /** Every committed event, for clients watching a team. */
-    readonly committed: PubSub.PubSub<{ readonly teamId: string; readonly seq: number; readonly event: Event }>
+    readonly committed: PubSub.PubSub<{
+      readonly teamId: string
+      readonly seq: number
+      readonly event: Event
+      readonly at: string | null
+    }>
     readonly pendingIntents: (
       teamId: string,
     ) => Effect.Effect<ReadonlyArray<OutboxEntry>, SqlError | Schema.SchemaError>
@@ -142,13 +150,18 @@ export const layer = (context: DecideContext) =>
         readonly teamId: string
         readonly seq: number
         readonly event: Event
+        readonly at: string | null
       }>()
 
       const events = Effect.fn("TeamStore.events")(function* (teamId: string, afterSeq = 0) {
-        const rows = yield* sql<{ readonly seq: number; readonly payload: string }>`SELECT seq, payload FROM events
+        const rows = yield* sql<{
+          readonly seq: number
+          readonly payload: string
+          readonly at: string | null
+        }>`SELECT seq, payload, at FROM events
           WHERE team_id = ${teamId} AND seq > ${afterSeq} ORDER BY seq`
         return yield* Effect.forEach(rows, (row) =>
-          Effect.map(decodeEvent(row.payload), (event) => ({ seq: row.seq, event })),
+          Effect.map(decodeEvent(row.payload), (event) => ({ seq: row.seq, event, at: row.at })),
         )
       })
 
@@ -212,14 +225,16 @@ export const layer = (context: DecideContext) =>
             if (decision._tag === "Rejected") return yield* new Rejected({ reason: decision.reason })
             let seq = last
             let next = team
-            const saved: Array<{ readonly seq: number; readonly event: Event }> = []
+            const saved: Array<{ readonly seq: number; readonly event: Event; readonly at: string }> = []
+            // M7: when the server committed it, for display only; never read by the rules.
+            const at = new Date().toISOString()
             for (const event of decision.events) {
               // Encode and decode before saving, so an unreadable event can never be stored.
               const payload = yield* encodeEvent(event)
               yield* decodeEvent(payload)
               seq += 1
-              yield* sql`INSERT INTO events (team_id, seq, payload) VALUES (${teamId}, ${seq}, ${payload})`
-              saved.push({ seq, event })
+              yield* sql`INSERT INTO events (team_id, seq, payload, at) VALUES (${teamId}, ${seq}, ${payload}, ${at})`
+              saved.push({ seq, event, at })
               next = evolve(next, event)
               if (event._tag === "LaunchStarting") {
                 yield* sql`INSERT INTO credentials (token_hash, team_id, agent_id, launch_id)

@@ -1,0 +1,539 @@
+/**
+ * What the interface shows, worked out from the team as the server sees it. Pure functions:
+ * the same inputs give the same output, and none of them looks at a provider's name.
+ */
+import type {
+  Agent,
+  Approval,
+  Capabilities,
+  Git,
+  NoticeId,
+  Plan,
+  Provider,
+  ProviderInfo,
+  Question,
+  Team,
+  Unapproved,
+} from "@c3code/contracts"
+import type { Entry } from "../data/backend.ts"
+import { PROVIDER_NAME, ROLE_NAME, type StatusKey } from "../text/zh.ts"
+
+const own = <A>(record: Readonly<Record<string, A>>, key: string): A | undefined =>
+  Object.hasOwn(record, key) ? record[key] : undefined
+
+const hasEnded = (process: Agent["process"]) =>
+  process === "stopped" || process === "interrupted" || process === "finished"
+
+// ---- agent status (ui-design 4.2) ------------------------------------------------
+
+export const agentStatus = (team: Team, agent: Agent): StatusKey => {
+  const process = agent.process
+  const conflictTask = team.git?.merge.conflict?.taskId ?? null
+  const inConflict = agent.role === "worker" && agent.taskId !== null && agent.taskId === conflictTask
+  if (process === "unknown") return "unknown"
+  // M6: it did its work and was ended. Its task may still be in a conflict.
+  if (process === "finished") return inConflict ? "conflict" : "delivered"
+  if (process === "stopped") return "stopped"
+  if (process === "interrupted") return "interrupted"
+  if (team.status === "stopping") return "stopping"
+  if (agent.paused === "failed" || team.faults.some((f) => f.agentId === agent.id)) return "failed"
+  if (agent.paused === "interrupted") return "interrupted"
+  const waitsForUser =
+    team.approvals.some((a) => a.agentId === agent.id && a.state === "pending") ||
+    team.questions.some((q) => q.agentId === agent.id && q.status === "user")
+  if (waitsForUser) return "needs-you"
+  if (inConflict && agent.turn === null) return "conflict"
+  if (team.questions.some((q) => q.agentId === agent.id && q.status === "lead")) return "waiting-lead"
+  const delivered =
+    (agent.taskId !== null && own(team.results, agent.taskId) !== undefined) ||
+    (agent.role === "reviewer" && team.review !== null)
+  if (delivered && agent.turn === null) return "delivered"
+  if (process === "requested" || process === "starting") return "queued"
+  return "working"
+}
+
+/** Agents whose state may need the user first: unknown, then those waiting on the user. */
+const statusRank: Partial<Record<StatusKey, number>> = { unknown: 0, "needs-you": 1, failed: 1, conflict: 1 }
+
+export interface StripRow {
+  readonly agent: Agent
+  readonly status: StatusKey
+  /** The agent's last real progress line, never a guess from the time (ui-design 4.3). */
+  readonly detail: string | null
+  readonly lastAt: string | null
+}
+
+/** The team strip: every agent but the lead, those needing the user first. */
+export const stripRows = (team: Team, entries: ReadonlyArray<Entry>): ReadonlyArray<StripRow> =>
+  Object.values(team.agents)
+    .filter((a) => a.role !== "lead")
+    .map((agent) => ({
+      agent,
+      status: agentStatus(team, agent),
+      // After the process ended, the team line says what the check found; only "unknown" keeps its detail.
+      detail: agent.detail === "" || hasEnded(agent.process) ? null : agent.detail,
+      lastAt: lastTouched(entries, agent.id),
+    }))
+    .toSorted((a, b) => (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9))
+
+const lastTouched = (entries: ReadonlyArray<Entry>, agentId: string): string | null => {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i]!
+    if ("agentId" in entry.event && entry.event.agentId === agentId) return entry.at
+  }
+  return null
+}
+
+// ---- the items waiting for the user (one at a time) ---------------------------------
+
+export type PendingItem =
+  | { readonly kind: "unknown"; readonly id: string; readonly agent: Agent }
+  | { readonly kind: "interrupted"; readonly id: string }
+  | { readonly kind: "approval"; readonly id: string; readonly approval: Approval; readonly agent: Agent }
+  | { readonly kind: "question"; readonly id: string; readonly question: Question; readonly agent: Agent }
+  | { readonly kind: "failed"; readonly id: string; readonly agent: Agent }
+  | { readonly kind: "unapproved"; readonly id: string; readonly agent: Agent; readonly count: number }
+  /** Files outside the task's scope. With a repository the user accepts them before merging; without, it is a note. */
+  | {
+      readonly kind: "outside"
+      readonly id: string
+      readonly taskId: string
+      readonly files: ReadonlyArray<string>
+      readonly accept: boolean
+    }
+  /** M6: changes without a matching approval, found when the task was recorded. Merged only after the user confirms. */
+  | { readonly kind: "unconfirmed"; readonly id: string; readonly taskId: string; readonly unapproved: Unapproved }
+  | { readonly kind: "conflict"; readonly id: string; readonly conflict: NonNullable<Git["merge"]["conflict"]> }
+  /** M6: a check before recording, merging, reviewing or saving failed. */
+  | { readonly kind: "blocked"; readonly id: string; readonly blocked: NonNullable<Git["blocked"]> }
+  /** M7: the user stopped this agent alone; the team goes on. */
+  | { readonly kind: "agent-stopped"; readonly id: string; readonly agent: Agent }
+
+/** The order things arrived in, from the event log. Unknown items sort last. */
+const arrival = (entries: ReadonlyArray<Entry>) => {
+  const seen = new Map<string, number>()
+  for (const { seq, event } of entries) {
+    if (event._tag === "ApprovalRequested") seen.set(`approval:${event.approvalId}`, seq)
+    if (event._tag === "QuestionEscalated") seen.set(`question:${event.questionId}`, seq)
+    if (event._tag === "TurnEnded" && event.outcome === "failed") seen.set(`failed:${event.agentId}`, seq)
+    if (event._tag === "ActionUnapproved") seen.set(`unapproved:${event.agentId}`, seq)
+    if (event._tag === "ScopeChecked") seen.set(`outside:${event.taskId}`, seq)
+    if (event._tag === "TaskRecorded") {
+      seen.set(`outside:${event.taskId}`, seq)
+      seen.set(`unconfirmed:${event.taskId}`, seq)
+    }
+    if (event._tag === "ConflictFound") seen.set(`conflict:${event.taskId}:${event.at}`, seq)
+    if (event._tag === "GitBlocked") seen.set("blocked", seq)
+    if (event._tag === "AgentStopRequested") seen.set(`stopped:${event.agentId}`, seq)
+  }
+  return (id: string) => seen.get(id) ?? Number.MAX_SAFE_INTEGER
+}
+
+/**
+ * Everything waiting for the user, in the order it arrived; an agent whose process state
+ * cannot be confirmed comes first (ui-design section 5).
+ */
+export const pendingItems = (
+  team: Team,
+  entries: ReadonlyArray<Entry>,
+  dismissed: ReadonlySet<string> = new Set(),
+): ReadonlyArray<PendingItem> => {
+  const agent = (id: string) => own(team.agents, id)
+  const first: Array<PendingItem> = []
+  const rest: Array<PendingItem> = []
+  for (const a of Object.values(team.agents)) {
+    if (a.process === "unknown") first.push({ kind: "unknown", id: `unknown:${a.id}`, agent: a })
+  }
+  if (team.status === "interrupted" && first.length === 0) rest.push({ kind: "interrupted", id: "interrupted" })
+  for (const approval of team.approvals) {
+    const who = agent(approval.agentId)
+    if (approval.state === "pending" && who !== undefined && team.status === "active") {
+      rest.push({ kind: "approval", id: `approval:${approval.id}`, approval, agent: who })
+    }
+  }
+  for (const question of team.questions) {
+    const who = agent(question.agentId)
+    if (question.status === "user" && who !== undefined && team.status === "active") {
+      rest.push({ kind: "question", id: `question:${question.id}`, question, agent: who })
+    }
+  }
+  for (const a of Object.values(team.agents)) {
+    if (a.paused === "failed" && a.process === "running" && team.status === "active") {
+      rest.push({ kind: "failed", id: `failed:${a.id}`, agent: a })
+    }
+    const count = team.unapproved.filter((u) => u.agentId === a.id).length
+    if (count > 0) rest.push({ kind: "unapproved", id: `unapproved:${a.id}`, agent: a, count })
+  }
+  for (const a of Object.values(team.agents)) {
+    if (a.process === "stopped" && a.stopRequested && team.status === "active")
+      rest.push({ kind: "agent-stopped", id: `stopped:${a.id}`, agent: a })
+  }
+  const git = team.git
+  if (git === null) {
+    for (const [taskId, scope] of Object.entries(team.scopes)) {
+      if (scope.outside.length > 0)
+        rest.push({ kind: "outside", id: `outside:${taskId}`, taskId, files: scope.outside, accept: false })
+    }
+  } else {
+    for (const [taskId, task] of Object.entries(git.tasks)) {
+      const record = task.record
+      if (record === null || record.attempt !== task.attempt) continue
+      if (record.outside.length > 0 && !task.outsideAccepted)
+        rest.push({ kind: "outside", id: `outside:${taskId}`, taskId, files: record.outside, accept: true })
+      const u = record.unapproved
+      if (u !== null && u.files.length + u.tools.length > 0 && !task.unapprovedConfirmed)
+        rest.push({ kind: "unconfirmed", id: `unconfirmed:${taskId}`, taskId, unapproved: u })
+    }
+    const conflict = git.merge.conflict
+    // While the worker resolves it (by "agent"), nothing waits for the user.
+    if (conflict !== null && conflict.by !== "agent" && team.status === "active")
+      rest.push({ kind: "conflict", id: `conflict:${conflict.taskId}:${conflict.at}`, conflict })
+    if (git.blocked !== null) rest.push({ kind: "blocked", id: "blocked", blocked: git.blocked })
+  }
+  const order = arrival(entries)
+  return [...first, ...rest.toSorted((a, b) => order(a.id) - order(b.id))].filter((i) => !dismissed.has(i.id))
+}
+
+// ---- capabilities and notices --------------------------------------------------------
+
+/** Notices before the lead starts (on the new-task page). */
+export const leadNotices = (lead: ProviderInfo | undefined): ReadonlyArray<NoticeLine> => {
+  const lines: Array<NoticeLine> = [{ id: "cost", provider: null }]
+  if (lead === undefined) return lines
+  return [...lines, ...noticesOf(lead)]
+}
+
+export type NoticeLine = { readonly id: NoticeId | "no-resume" | "cost"; readonly provider: Provider | null }
+
+const noticesOf = (entry: ProviderInfo): ReadonlyArray<NoticeLine> => {
+  const ids = new Set<NoticeLine["id"]>(entry.notices)
+  // These two follow from the declared capabilities, so they show whatever else is declared.
+  if (entry.capabilities.gateStrength === "cooperative") ids.add("cooperative-gate")
+  if (!entry.capabilities.resumesSession) ids.add("no-resume")
+  return [...ids].map((id) => ({ id, provider: entry.provider }))
+}
+
+/** The plan with the agents the user chose for some tasks (M7 3.3), as the team would work to it. */
+export const withChoices = (plan: Plan, chosen: Readonly<Record<string, Provider>>): Plan => ({
+  ...plan,
+  tasks: plan.tasks.map((t) => (Object.hasOwn(chosen, t.taskId) ? { ...t, provider: chosen[t.taskId]! } : t)),
+})
+
+/**
+ * Notices for the agents a plan would start (above its confirm button). Every provider the
+ * plan uses as a worker or reviewer, once, in plan order.
+ */
+export const planNotices = (plan: Plan, providers: ReadonlyArray<ProviderInfo>): ReadonlyArray<NoticeLine> => {
+  const used = [
+    ...new Set<Provider>([...plan.tasks.map((t) => t.provider), ...(plan.reviewer === null ? [] : [plan.reviewer])]),
+  ]
+  return used.flatMap((p) => {
+    const entry = providers.find((e) => e.provider === p)
+    return entry === undefined ? [] : noticesOf(entry)
+  })
+}
+
+/** Whether "send now" can be offered to this agent. v0.1 queues everything. */
+export const canSendNow = (capabilities: Capabilities) =>
+  (capabilities.midTurnMessages as string) !== "unused" && (capabilities.midTurnMessages as string) !== "unsupported"
+
+/** Providers that may take a role, with the reason the others may not. */
+export const choices = (providers: ReadonlyArray<ProviderInfo>, role: "lead" | "worker" | "reviewer") =>
+  providers.map((entry) => ({
+    entry,
+    allowed: entry.available && entry.capabilities.roles.includes(role),
+    why: !entry.available
+      ? ("unavailable" as const)
+      : entry.capabilities.roles.includes(role)
+        ? null
+        : ("role" as const),
+  }))
+
+// ---- the conversation ------------------------------------------------------------------
+
+export type StreamItem =
+  | { readonly kind: "goal"; readonly seq: number; readonly text: string }
+  | {
+      readonly kind: "user"
+      readonly seq: number
+      readonly text: string
+      readonly delivery: string
+      /** The agent it went to besides the lead (M7 SendToAgent), or null for the lead. */
+      readonly to: string | null
+    }
+  | {
+      readonly kind: "plan"
+      readonly seq: number
+      readonly version: number
+      readonly plan: Plan
+      readonly state: "pending" | "approved" | "rejected" | "old"
+    }
+  | {
+      readonly kind: "decision"
+      readonly seq: number
+      readonly at: string | null
+      readonly text: string
+      readonly note: string | null
+      readonly detail: string | null
+    }
+  | {
+      readonly kind: "result"
+      readonly seq: number
+      readonly taskId: string
+      readonly agentId: string | null
+      readonly summary: string
+    }
+  | { readonly kind: "review"; readonly seq: number; readonly verdict: string; readonly summary: string }
+  | { readonly kind: "fault"; readonly seq: number; readonly agentId: string; readonly reason: string }
+  /** Something the Git layer found (M6), as a line in the record. */
+  | {
+      readonly kind: "git"
+      readonly seq: number
+      readonly at: string | null
+      readonly text: string
+      readonly files: ReadonlyArray<string>
+    }
+  | { readonly kind: "team"; readonly seq: number; readonly status: "stopping" | "stopped" | "interrupted" | "active" }
+
+/**
+ * The conversation with the lead, built from the event log: the goal, plans, results,
+ * review, and a one-line record of each decision the user made (Orca's approval record).
+ */
+export const streamItems = (team: Team, entries: ReadonlyArray<Entry>): ReadonlyArray<StreamItem> => {
+  const items: Array<StreamItem> = []
+  const approvals = new Map(team.approvals.map((a) => [a.id, a]))
+  const questions = new Map(team.questions.map((q) => [q.id, q]))
+  const plans = new Map<number, Plan>()
+  for (const { seq, event, at } of entries) {
+    switch (event._tag) {
+      case "TeamCreated":
+        items.push({ kind: "goal", seq, text: event.goal })
+        break
+      case "MessageQueued":
+        // A message straight to an agent also goes to the lead, marked with `sentTo`: shown once, from that copy.
+        if (event.kind === "user" && event.to === "lead") {
+          const now = team.messages.find((m) => m.id === event.messageId)
+          // The current text, after any edit; a deleted message is no longer part of the conversation.
+          const body = (now?.body ?? event.body) as { text?: unknown; sentTo?: unknown } | null
+          const delivery = now?.delivery ?? event.delivery
+          if (typeof body?.text === "string" && delivery !== "deleted") {
+            const to = typeof body.sentTo === "string" ? body.sentTo : null
+            items.push({ kind: "user", seq, text: body.text, delivery, to })
+          }
+        }
+        break
+      case "PlanProposed": {
+        plans.set(event.version, event.plan)
+        const state =
+          team.pending?.version === event.version
+            ? "pending"
+            : team.approved?.version === event.version
+              ? "approved"
+              : "old"
+        items.push({ kind: "plan", seq, version: event.version, plan: event.plan, state })
+        break
+      }
+      case "PlanDecided": {
+        const chosen = Object.entries(event.providers ?? {})
+        items.push({
+          kind: "decision",
+          seq,
+          at,
+          text: `plan:${event.version}:${event.approved}`,
+          note: event.note,
+          detail:
+            chosen.length === 0
+              ? null
+              : chosen
+                  .map(([taskId, p]) => `${planTaskTitle(team, event.version, plans, taskId)} → ${PROVIDER_NAME[p]}`)
+                  .join("；"),
+        })
+        break
+      }
+      case "ApprovalDecided": {
+        const approval = approvals.get(event.approvalId)
+        items.push({
+          kind: "decision",
+          seq,
+          at,
+          text: `approval:${event.approve}:${approval?.agentId ?? ""}`,
+          note: event.note,
+          detail: approval?.request.command ?? approval?.request.tool ?? null,
+        })
+        break
+      }
+      case "QuestionAnswered":
+        if (event.by === "user") {
+          items.push({
+            kind: "decision",
+            seq,
+            at,
+            text: `answer:${questions.get(event.questionId)?.agentId ?? ""}`,
+            note: event.text,
+            detail: null,
+          })
+        }
+        break
+      case "ResultSubmitted": {
+        const owner = Object.values(team.agents).find((a) => a.taskId === event.taskId)
+        items.push({ kind: "result", seq, taskId: event.taskId, agentId: owner?.id ?? null, summary: event.summary })
+        break
+      }
+      case "ReviewSubmitted":
+        items.push({ kind: "review", seq, verdict: event.verdict, summary: event.summary })
+        break
+      case "TeamFaulted":
+        items.push({ kind: "fault", seq, agentId: event.agentId, reason: event.reason })
+        break
+      case "TeamStatusChanged":
+        items.push({ kind: "team", seq, status: event.status })
+        break
+      case "AgentStopRequested":
+        items.push({ kind: "decision", seq, at, text: `stop-agent:${event.agentId}`, note: null, detail: null })
+        break
+      case "OutOfScopeAccepted":
+        items.push({ kind: "decision", seq, at, text: `outside:${event.taskId}`, note: null, detail: null })
+        break
+      case "UnapprovedConfirmed":
+        items.push({ kind: "decision", seq, at, text: `unapproved:${event.taskId}`, note: null, detail: null })
+        break
+      case "ReworkRequested":
+        items.push({
+          kind: "decision",
+          seq,
+          at,
+          text: `rework:${event.by}:${event.taskId}`,
+          note: event.note,
+          detail: null,
+        })
+        break
+      case "ConflictFound":
+        items.push({ kind: "git", seq, at, text: `conflict:${event.taskId}`, files: event.files })
+        break
+      case "ResolutionChosen":
+        items.push({ kind: "decision", seq, at, text: `resolve:${event.by}`, note: null, detail: null })
+        break
+      case "ResolutionSubmitted":
+        items.push({ kind: "decision", seq, at, text: "resolved", note: null, detail: null })
+        break
+      case "GitUnblocked":
+        items.push({ kind: "decision", seq, at, text: `retry:${event.rerecord}`, note: null, detail: null })
+        break
+      case "SaveRequested":
+        items.push({ kind: "decision", seq, at, text: "save", note: null, detail: event.branch })
+        break
+      case "AgentContinued":
+        items.push({
+          kind: "decision",
+          seq,
+          at,
+          text: `continue:${event.agentId}`,
+          note: null,
+          detail: null,
+        })
+        break
+    }
+  }
+  // A plan the user asked to change shows as such.
+  return items.map((item) =>
+    item.kind === "plan" &&
+    item.state === "old" &&
+    items.some((d) => d.kind === "decision" && d.text === `plan:${item.version}:false`)
+      ? { ...item, state: "rejected" as const }
+      : item,
+  )
+}
+
+const planTaskTitle = (team: Team, version: number, plans: ReadonlyMap<number, Plan>, taskId: string) =>
+  plans.get(version)?.tasks.find((t) => t.taskId === taskId)?.goal ?? taskTitle(team, taskId)
+
+// ---- the merged changes (M6 GetChanges) ----------------------------------------------
+
+export interface DiffLine {
+  readonly kind: "add" | "del" | "ctx" | "hunk"
+  readonly text: string
+}
+
+const HEADER =
+  /^(?:index |--- |\+\+\+ |new file mode|deleted file mode|old mode|new mode|similarity index|rename from|rename to|copy from|copy to)/
+
+/** A `git diff` as files of lines, for the monospace view (no diff library, M7 plan decision 2). */
+export const diffFiles = (
+  diff: string,
+): ReadonlyArray<{ readonly path: string; readonly lines: ReadonlyArray<DiffLine> }> => {
+  const files: Array<{ path: string; lines: Array<DiffLine> }> = []
+  for (const line of diff.split("\n")) {
+    const start = /^diff --git a\/.* b\/(.*)$/.exec(line)
+    if (start !== null) {
+      files.push({ path: start[1]!, lines: [] })
+      continue
+    }
+    const file = files.at(-1)
+    if (file === undefined || (file.lines.length === 0 && HEADER.test(line))) continue
+    if (line.startsWith("@@")) file.lines.push({ kind: "hunk", text: line })
+    else if (line.startsWith("+")) file.lines.push({ kind: "add", text: line.slice(1) })
+    else if (line.startsWith("-")) file.lines.push({ kind: "del", text: line.slice(1) })
+    else if (line.startsWith(" ")) file.lines.push({ kind: "ctx", text: line.slice(1) })
+    else if (line !== "") file.lines.push({ kind: "ctx", text: line })
+  }
+  return files
+}
+
+/**
+ * The merged changes are drawn in parts (M7 report 4, the user's choice B): drawing 5,000
+ * lines at once blocked the page for 1.4–1.9 s. A part is whole files, at least one, adding
+ * files while the part stays within PART_LINES lines. Returns where the part after `from` ends.
+ */
+export const PART_LINES = 500
+
+export const diffPartEnd = (
+  files: ReadonlyArray<{ readonly lines: ReadonlyArray<unknown> }>,
+  from: number,
+  budget: number = PART_LINES,
+): number => {
+  let end = from
+  let lines = 0
+  while (end < files.length && (end === from || lines + files[end]!.lines.length <= budget)) {
+    lines += files[end]!.lines.length
+    end++
+  }
+  return end
+}
+
+/** The lead's own state, for the top bar. */
+export const leadOf = (team: Team): Agent | undefined => own(team.agents, "lead")
+
+/** Messages to the lead that the user wrote and that have not gone out. */
+export const queuedForLead = (team: Team) =>
+  team.messages.filter(
+    (m) => m.to === "lead" && m.kind === "user" && m.delivery !== "delivered" && m.delivery !== "deleted",
+  )
+
+/** Whether the user may still change or take back this message: theirs, and not started to be sent (M7 3.3). */
+export const editable = (message: Team["messages"][number]) =>
+  message.kind === "user" && (message.delivery === "queued" || message.delivery === "unsent")
+
+/** The agent a copy to the lead was sent to (M7 SendToAgent), or null. */
+export const sentTo = (message: Team["messages"][number]): string | null => {
+  const to = (message.body as { sentTo?: unknown } | null)?.sentTo
+  return typeof to === "string" ? to : null
+}
+
+/** True when nothing should continue, merge or save: some process state is unconfirmed. */
+export const blocked = (team: Team) => Object.values(team.agents).some((a) => a.process === "unknown")
+
+/** The display name for an agent: its task for workers, its role otherwise. */
+export const agentTitle = (team: Team, agent: Agent): string => {
+  if (agent.role === "worker" && agent.taskId !== null) {
+    const task = team.approved?.plan.tasks.find((t) => t.taskId === agent.taskId)
+    return task?.goal ?? agent.taskId
+  }
+  return ROLE_NAME[agent.role]
+}
+
+/** "title（provider）", as the interface names an agent everywhere. */
+export const agentName = (team: Team, agent: Agent): string =>
+  `${agentTitle(team, agent)}（${PROVIDER_NAME[agent.provider]}）`
+
+export const taskTitle = (team: Team, taskId: string): string =>
+  (team.approved ?? team.pending)?.plan.tasks.find((t) => t.taskId === taskId)?.goal ?? taskId

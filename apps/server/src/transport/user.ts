@@ -18,9 +18,11 @@ import {
   C3Rpcs,
   type Capabilities,
   type ChangesView,
+  type NoticeId,
   type Provider,
   Rejected,
   StrictParse,
+  type UnavailableReason,
   type UserRequest,
   UserRequest as UserRequestSchema,
 } from "@c3code/contracts"
@@ -45,6 +47,10 @@ export class Providers extends Context.Service<
     readonly all: ReadonlyArray<Provider>
     readonly configured: ReadonlyArray<string>
     readonly capabilities: (provider: Provider) => Capabilities
+    /** M7: what to tell the user before it starts, as fixed codes. */
+    readonly notices: (provider: Provider) => ReadonlyArray<NoticeId>
+    /** M7: why it cannot be used, or null. */
+    readonly unavailable: (provider: Provider) => UnavailableReason | null
   }
 >()("c3code/Providers") {}
 
@@ -104,7 +110,7 @@ const RpcHandlers = C3Rpcs.toLayer(
             const last = past.at(-1)?.seq ?? afterSeq
             const next = Stream.fromSubscription(subscription).pipe(
               Stream.filter((entry) => entry.teamId === teamId && entry.seq > last),
-              Stream.map(({ seq, event }) => ({ seq, event })),
+              Stream.map(({ seq, event, at }) => ({ seq, event, at })),
             )
             return Stream.concat(Stream.fromIterable(past), next)
           }),
@@ -116,7 +122,9 @@ const RpcHandlers = C3Rpcs.toLayer(
           providers.all.map((provider) => ({
             provider,
             capabilities: providers.capabilities(provider),
-            available: providers.configured.includes(provider),
+            available: providers.configured.includes(provider) && providers.unavailable(provider) === null,
+            notices: providers.notices(provider),
+            unavailableReason: providers.unavailable(provider),
           })),
         ),
     })

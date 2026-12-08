@@ -1,0 +1,212 @@
+/* What the built interface adds to the prototype's styles. */
+.block {
+  display: block;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.self-start {
+  align-self: flex-start;
+}
+.plain {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pad {
+  padding: 0 16px;
+}
+.flush {
+  padding-left: 0;
+  padding-right: 0;
+}
+.ok {
+  color: var(--accent);
+}
+.warnText {
+  color: var(--warn);
+}
+.bad {
+  color: var(--bad);
+}
+.hintline {
+  padding: 6px 4px 0;
+}
+.banner {
+  margin: 0 16px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 14px;
+}
+.banner.error {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+.tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 7px;
+  border: 1px solid var(--control);
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  vertical-align: 1px;
+}
+.quote {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--control);
+  background: var(--side);
+  border-radius: 0 9px 9px 0;
+  overflow-wrap: anywhere;
+}
+.quote .by {
+  display: block;
+  margin-bottom: 2px;
+}
+.quote p {
+  white-space: pre-wrap;
+}
+.notices {
+  border: 1px solid var(--warn);
+  border-radius: 11px;
+  background: var(--warn-soft);
+  color: var(--text);
+  padding: 10px 14px;
+  margin-top: 8px;
+}
+.notices h3 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--warn);
+  margin: 0 0 4px;
+}
+.notices ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.files {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 14px;
+}
+.avail {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 0;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.group {
+  margin: 0;
+  font-weight: 500;
+}
+.project p {
+  margin: 0 0 6px;
+}
+.strip ul .worker {
+  border-top: 1px solid var(--line);
+}
+.queue {
+  margin-bottom: 8px;
+}
+.queue > .small {
+  padding: 0 4px;
+}
+.record code {
+  font-size: 12.5px;
+}
+.card details,
+.log {
+  padding: 10px 16px;
+}
+.log > summary {
+  padding: 0;
+}
+/* M6: repository warnings and new files, each confirmed with a checkbox. */
+.warnings {
+  border: 1px solid var(--warn);
+  border-radius: 11px;
+  background: var(--warn-soft);
+  padding: 10px 14px;
+  gap: 10px;
+}
+.warnings legend {
+  float: left;
+  width: 100%;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--warn);
+}
+.warning {
+  display: grid;
+  gap: 4px;
+}
+.check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+}
+.check input {
+  accent-color: var(--accent);
+}
+.note.bad {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+.record.warn {
+  color: var(--warn);
+}
+.row-acts {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+/* The conflict's versions of a file, side by side in words: monospace, wrapped, never markup. */
+.conflict {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.pre.code {
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--side);
+  font:
+    12.5px/1.65 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+.diff .h {
+  color: var(--muted);
+  background: var(--side);
+}
+[tabindex="-1"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

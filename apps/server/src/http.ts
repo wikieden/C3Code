@@ -11,9 +11,11 @@ import * as Layer from "effect/Layer"
 import { exchangeRoute, guard } from "./security/Security.ts"
 import { mcpRoutes } from "./transport/mcp.ts"
 import { httpUserRoutes, rpcRoutes } from "./transport/user.ts"
+import { webRoutes } from "./transport/web.ts"
 
 export { CurrentAgent, McpConnections, type ToolCall } from "./transport/mcp.ts"
 export { Changes, Providers, Recheck } from "./transport/user.ts"
+export { DEFAULT_WEB_DIR, WebFiles } from "./transport/web.ts"
 export { REQUEST_ID_DESCRIPTION } from "@c3code/contracts"
 
 export interface RouteEntry {
@@ -45,7 +47,7 @@ const recording = Layer.effect(HttpRouter.HttpRouter)(
   }),
 )
 
-export const routes = Layer.mergeAll(mcpRoutes, httpUserRoutes, rpcRoutes, exchangeRoute, guard).pipe(
+export const routes = Layer.mergeAll(mcpRoutes, httpUserRoutes, rpcRoutes, exchangeRoute, webRoutes, guard).pipe(
   Layer.provide(recording),
   Layer.provideMerge(Layer.sync(RouteTable, () => [])),
 )

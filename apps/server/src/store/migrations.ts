@@ -27,6 +27,8 @@ const MIGRATIONS: ReadonlyArray<(sql: SqlClient.SqlClient) => Effect.Effect<unkn
         redactions TEXT NOT NULL)`,
       sql`CREATE INDEX raw_messages_launch ON raw_messages (launch_id, id)`,
     ]),
+  // 2 (M7): when each event was committed, for display only. Older events have none.
+  (sql) => sql`ALTER TABLE events ADD COLUMN at TEXT`,
 ]
 
 export const LATEST_VERSION = MIGRATIONS.length

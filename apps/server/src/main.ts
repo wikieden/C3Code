@@ -10,9 +10,9 @@ import * as Layer from "effect/Layer"
 import { readFileSync } from "node:fs"
 import { createServer } from "node:http"
 import type { Capabilities, Provider } from "@c3code/contracts"
-import { ADAPTERS, capabilitiesOf } from "./adapters.ts"
+import { ADAPTERS, capabilitiesOf, unavailableReason } from "./adapters.ts"
 import { checkVersion, makeGit } from "./git/runner.ts"
-import { McpConnections, Providers, routes } from "./http.ts"
+import { DEFAULT_WEB_DIR, McpConnections, Providers, routes, WebFiles } from "./http.ts"
 import { prepareDataDir, UnsafeDataDir, writeSecretFile } from "./security/files.ts"
 import { newSecret, Security } from "./security/Security.ts"
 import * as Supervisor from "./supervisor/Supervisor.ts"
@@ -37,6 +37,8 @@ interface Config {
   readonly capabilityOverrides?: Readonly<Partial<Record<Provider, Capabilities>>>
   /** Tests only: how long the launch credential can be exchanged. */
   readonly launchCredentialTtlMs?: number
+  /** M7: the built interface to serve at /. Default: apps/web/dist in this repository. */
+  readonly webDir?: string
 }
 
 const configPath = process.argv[2]
@@ -92,9 +94,20 @@ const server = HttpRouter.serve(routes, { disableLogger: true }).pipe(
       all: Object.keys(ADAPTERS) as ReadonlyArray<Provider>,
       configured: Object.keys(config.providers),
       capabilities,
+      notices: (provider) => ADAPTERS[provider].notices,
+      unavailable: (provider) => unavailableReason(provider, config.providers[provider]),
     }),
   ),
-  Layer.provide(Security.layer({ port: config.port, launchCredential, ttlMs: config.launchCredentialTtlMs })),
+  Layer.provide(Layer.succeed(WebFiles, { dir: config.webDir ?? DEFAULT_WEB_DIR })),
+  Layer.provide(
+    Security.layer({
+      port: config.port,
+      launchCredential,
+      ttlMs: config.launchCredentialTtlMs,
+      // M7: a used or expired credential is replaced in the same file, for `pnpm c3code open`.
+      renew: (next) => writeSecretFile(paths.launchCredentialPath, next),
+    }),
+  ),
   Layer.provide(TeamStore.layerSqlite(paths.dbPath, { capabilities, git: gitMode })),
   Layer.provide(NodeHttpServer.layer(createServer, { host: "127.0.0.1", port: config.port })),
 )

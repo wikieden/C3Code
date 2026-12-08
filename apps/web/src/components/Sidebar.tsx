@@ -1,0 +1,85 @@
+/** Tasks, grouped only by what they need (ui-design 2), and whether each agent can run. */
+import { useApp } from "../app/App.tsx"
+import { pendingItems } from "../model/team.ts"
+import { PROVIDER_NAME, T } from "../text/zh.ts"
+
+export function Sidebar({
+  open,
+  current,
+  onClose,
+}: {
+  readonly open: boolean
+  readonly current: string | null
+  readonly onClose: () => void
+}) {
+  const { state, openTeam, team } = useApp()
+  const rows = [...state.teams.values()]
+    .filter((t) => t.team.exists)
+    .map((t) => {
+      const waiting = pendingItems(t.team, t.entries).length
+      const active = t.team.status === "active" || t.team.status === "stopping"
+      const finished =
+        t.team.git?.save?.status === "saved" ||
+        (t.team.git === null && t.team.review !== null && Object.values(t.team.agents).every((a) => a.turn === null))
+      return { t, waiting, group: waiting > 0 ? "needs" : active && !finished ? "active" : "recent" }
+    })
+  const group = (name: string, label: string) => {
+    const list = rows.filter((r) => r.group === name)
+    if (list.length === 0) return null
+    return (
+      <>
+        <h2 className="group">{label}</h2>
+        {list.map(({ t, waiting }) => (
+          <button
+            key={t.id}
+            className="row"
+            aria-current={t.id === current ? "page" : undefined}
+            onClick={() => openTeam(t.id)}
+          >
+            <span className="grow clip">{t.team.goal}</span>
+            {waiting > 0 && (
+              <span className="badge" aria-label={`${waiting} 项等你处理`}>
+                {waiting}
+              </span>
+            )}
+          </button>
+        ))}
+      </>
+    )
+  }
+  return (
+    <nav className={`side${open ? " open" : ""}`} aria-label="任务">
+      <div className="brand">{T.appName}</div>
+      <button className="row" aria-current={current === null ? "page" : undefined} onClick={() => openTeam(null)}>
+        <span aria-hidden="true">＋</span> {T.newTask}
+      </button>
+      {group("needs", T.groups.needsYou)}
+      {group("active", T.groups.active)}
+      {group("recent", T.groups.recent)}
+      <div className="project">
+        {team?.team.git?.base != null && (
+          <p>
+            {T.project}：{T.projectBase} <code>{team.team.git.base.slice(0, 7)}</code>
+          </p>
+        )}
+        <h2 className="group flush">{T.agents}</h2>
+        <ul className="avail">
+          {state.providers.map((p) => (
+            <li key={p.provider}>
+              <span>{PROVIDER_NAME[p.provider]}</span>{" "}
+              <span className={p.available ? "ok" : "warnText"}>{p.available ? T.available : T.unavailable}</span>
+              {!p.available && p.unavailableReason !== null && (
+                <span className="small block">{T.unavailableReason[p.unavailableReason]}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+      {open && (
+        <button className="sr" onClick={onClose}>
+          关闭任务列表
+        </button>
+      )}
+    </nav>
+  )
+}

@@ -15,7 +15,16 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type Plan, Rejected, type UserCommand } from "@c3code/contracts"
 import { toolsForRole } from "../src/domain/index.ts"
-import { Changes, McpConnections, Providers, Recheck, REQUEST_ID_DESCRIPTION, RouteTable, routes } from "../src/http.ts"
+import {
+  Changes,
+  McpConnections,
+  Providers,
+  Recheck,
+  REQUEST_ID_DESCRIPTION,
+  RouteTable,
+  routes,
+  WebFiles,
+} from "../src/http.ts"
 import { Security } from "../src/security/Security.ts"
 import * as TeamStore from "../src/TeamStore.ts"
 import { capabilitiesOf } from "../src/adapters.ts"
@@ -35,10 +44,17 @@ const setup = Effect.fnUntraced(function* (version: string = "2025-06-18") {
   yield* Effect.addFinalizer(() => Effect.sync(() => rmSync(dir, { recursive: true, force: true })))
   const launchCredential = randomBytes(32).toString("base64url")
   const app = HttpRouter.serve(routes, { disableLogger: true }).pipe(
+    Layer.provide(Layer.succeed(WebFiles, { dir: null })),
     Layer.provide(Layer.succeed(Recheck, { agent: () => Effect.succeed({ check: "unknown" }) })),
     Layer.provide(Layer.succeed(Changes, { get: () => Effect.fail(new Rejected({ reason: "no repository" })) })),
     Layer.provide(
-      Layer.succeed(Providers, { all: ["sim-a", "sim-b"], configured: ["sim-a"], capabilities: capabilitiesOf() }),
+      Layer.succeed(Providers, {
+        all: ["sim-a", "sim-b"],
+        configured: ["sim-a"],
+        capabilities: capabilitiesOf(),
+        notices: () => [],
+        unavailable: () => null,
+      }),
     ),
     Layer.provideMerge(Security.layer({ port, launchCredential })),
     Layer.provideMerge(McpConnections.layer),

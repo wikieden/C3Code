@@ -60,6 +60,8 @@ export interface ServerOptions {
   readonly launchCredentialTtlMs?: number
   /** False to leave the launch credential unused. */
   readonly exchange?: boolean
+  /** M7: the built interface to serve at /. */
+  readonly webDir?: string
 }
 
 export class World {
@@ -118,6 +120,7 @@ export class World {
       providerEnv: options.providerEnv,
       capabilityOverrides: options.capabilityOverrides,
       launchCredentialTtlMs: options.launchCredentialTtlMs,
+      webDir: options.webDir,
     }
     writeFileSync(join(this.dir, "config.json"), JSON.stringify(config))
     rmSync(this.tokenPath, { force: true })

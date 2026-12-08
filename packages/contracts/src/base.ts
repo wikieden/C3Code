@@ -113,16 +113,32 @@ export type ApprovalRequest = typeof ApprovalRequest.Type
 /** Commands only the user may send. They have no MCP tools. */
 export const UserCommand = Schema.Union([
   Schema.TaggedStruct("CreateTeam", { goal: Text, lead: Provider }),
-  /** `acknowledged`: every kind of warning shown for this version (M6). Needed only when there are some. */
+  /**
+   * `acknowledged`: every kind of warning shown for this version (M6). Needed only when there are some.
+   * `providers` (M7): another agent for some tasks, by task id. Only when approving; each
+   * must be able to work. The plan the team works to is the one with these agents.
+   */
   Schema.TaggedStruct("DecidePlan", {
     version: Schema.Int,
     approve: Schema.Boolean,
     note: Schema.NullOr(Text),
     acknowledged: Schema.optionalKey(Schema.Array(GitWarningKind)),
+    providers: Schema.optionalKey(Schema.Record(TaskId, Provider)),
   }),
   Schema.TaggedStruct("AnswerUserQuestion", { questionId: Id, text: Text }),
   Schema.TaggedStruct("SendToLead", { text: Text }),
+  /** M7: a message straight to a worker or the reviewer. The lead gets the same text, marked as sent to that agent. */
+  Schema.TaggedStruct("SendToAgent", { agentId: Id, text: Text }),
   Schema.TaggedStruct("ResendMessage", { messageId: Id }),
+  /** M7: change a message of the user's that has not started to be sent (queued or unsent). */
+  Schema.TaggedStruct("EditQueuedMessage", { messageId: Id, text: Text }),
+  /** M7: take back a message of the user's that has not started to be sent (queued or unsent). */
+  Schema.TaggedStruct("DeleteQueuedMessage", { messageId: Id }),
+  /**
+   * M7: stop one worker or the reviewer, as StopTeam does for all. The team stays active:
+   * the user then continues it (ResumeTeam), changes the plan through the lead, or stops the team.
+   */
+  Schema.TaggedStruct("StopAgent", { agentId: Id }),
   /** Continues one agent after a failed or interrupted turn. */
   Schema.TaggedStruct("ContinueAgent", { agentId: Id }),
   /** Approves or declines one waiting request, once. There is no "for the session" (M3 plan 3.2). */
@@ -383,6 +399,8 @@ export const Event = Schema.Union([
     version: Schema.Int,
     approved: Schema.Boolean,
     note: Schema.NullOr(Text),
+    /** M7: the user chose another agent for these tasks when approving. */
+    providers: Schema.optionalKey(Schema.Record(TaskId, Provider)),
   }),
   Schema.TaggedStruct("QuestionAsked", { questionId: Id, agentId: Id, text: Text }),
   Schema.TaggedStruct("QuestionEscalated", { questionId: Id, text: Text }),
@@ -405,6 +423,12 @@ export const Event = Schema.Union([
     delivery: Schema.Literals(["queued", "unsent"]),
   }),
   Schema.TaggedStruct("MessageRequeued", { messageId: Id }),
+  /** M7: the user changed a message before it started to be sent. */
+  Schema.TaggedStruct("MessageEdited", { messageId: Id, body: Schema.Unknown }),
+  /** M7: the user took a message back before it started to be sent. It stays in the record as deleted. */
+  Schema.TaggedStruct("MessageDeleted", { messageId: Id }),
+  /** M7: the user stopped this agent alone. Its launch is stopped like a team's. */
+  Schema.TaggedStruct("AgentStopRequested", { agentId: Id }),
   Schema.TaggedStruct("MessagesHeld", {
     messageIds: Schema.Array(Id),
     delivery: Schema.Literals(["unsent", "unknown"]),

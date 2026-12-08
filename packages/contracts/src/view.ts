@@ -64,6 +64,8 @@ export const AgentView = Schema.Struct({
   paused: Schema.NullOr(Schema.Literals(["failed", "interrupted"])),
   detail: Schema.String,
   capabilities: Capabilities,
+  /** M7: the user stopped this agent alone; cleared when it is continued. */
+  stopRequested: Schema.Boolean,
 })
 export type Agent = typeof AgentView.Type
 
@@ -82,7 +84,8 @@ export const MessageView = Schema.Struct({
   to: Schema.String,
   kind: MessageKind,
   body: Schema.Unknown,
-  delivery: Schema.Literals(["queued", "sending", "delivered", "unsent", "unknown"]),
+  /** deleted (M7): the user took it back before it started to be sent. */
+  delivery: Schema.Literals(["queued", "sending", "delivered", "unsent", "unknown", "deleted"]),
   turnId: Schema.NullOr(Schema.String),
 })
 export type Message = typeof MessageView.Type
