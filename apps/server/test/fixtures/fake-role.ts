@@ -132,7 +132,13 @@ const m8Calls = (role: Role, kind: string, body: any): ReadonlyArray<FakeCall> =
 export const m8Turn = (role: Role, text: string) => {
   const messages = messagesIn(text)
   return {
-    steps: role === "worker" ? messages.flatMap(({ kind, body }) => m8Steps(kind, body)) : [],
+    steps:
+      role === "worker"
+        ? messages.flatMap(({ kind, body }) => m8Steps(kind, body))
+        : // M8 run 7: the reviewer reads the merged result before it reviews, without asking.
+          role === "reviewer" && messages.some(({ kind }) => kind === "review-request")
+          ? [{ kind: "read" as const, path: "src/config.js" }]
+          : [],
     calls: messages.flatMap(({ kind, body }) => m8Calls(role, kind, body)),
   }
 }

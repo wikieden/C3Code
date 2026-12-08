@@ -51,7 +51,10 @@ describe("M7 3.2: event times", () => {
         return entries
       }).pipe(Effect.scoped),
     )
-    expect(watched.map((e) => e.at)).toEqual(events.map((e) => e.at))
+    // The team goes on after the review starts, so the watch may see events the first read did
+    // not (M8: failed twice on one more event). Every event both saw has the same time.
+    expect(watched.length).toBeGreaterThanOrEqual(events.length)
+    expect(watched.slice(0, events.length).map((e) => [e.seq, e.at])).toEqual(events.map((e) => [e.seq, e.at]))
 
     // A database written before M7 has no times: it is upgraded, and its events show none.
     await w.user({ _tag: "StopTeam" })

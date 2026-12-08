@@ -28,6 +28,7 @@ import {
   PUBLISH,
   answerFor,
   type Roles,
+  SAVED_MAX_ITEMS,
   TASKS,
   unwrap,
 } from "./m8Scenario.ts"
@@ -357,10 +358,7 @@ const drive = (options: M8Options, port: number, token: string, answers: Array<A
           const u = rec.unapproved
           if (u !== null && u.files.length + u.tools.length > 0 && !task.unapprovedConfirmed)
             if (once(`unapproved:${taskId}:${rec.commit}`)) {
-              record(
-                `Changes without approval in "${taskId}": ${[...u.files, ...u.tools].join(", ")}`,
-                "confirmed (automatic)",
-              )
+              record(`Changes without approval in "${taskId}": ${unapprovedText(u)}`, "confirmed (automatic)")
               yield* command({ _tag: "ConfirmUnapproved", taskId })
             }
           if (rec.outside.length > 0 && !task.outsideAccepted && once(`outside:${taskId}:${rec.commit}`)) {
@@ -447,6 +445,13 @@ const requestText = (a: Approval) => {
       ? `change ${(r.files ?? []).join(", ")}`
       : `use ${r.tool ?? r.kind}`
 }
+
+/** M8 run 7: tools are records, so name each one, not "[object Object]". */
+export const unapprovedText = (u: {
+  readonly files: ReadonlyArray<string>
+  readonly tools: ReadonlyArray<{ readonly tool: string; readonly detail: string | null }>
+}) =>
+  [...u.files, ...u.tools.map((t) => (t.detail === null ? t.tool : `${t.tool} (${t.detail.slice(0, 80)})`))].join(", ")
 
 const eventsOf = (watched: ReadonlyArray<EventEntry>): ReadonlyArray<Event> => watched.map((e) => e.event)
 const tagged = <T extends Event["_tag"]>(events: ReadonlyArray<Event>, tag: T) =>
@@ -602,6 +607,26 @@ export const runM8 = async (options: M8Options): Promise<M8Result> => {
     `review: ${git8?.review?.status ?? "none"}`,
   )
 
+  // M8 run 7: Codex's reviewer read nothing in runs 1, 2 and 7 and reviewed the workers' words.
+  // Both CLIs' reads are recorded (ActionUnapproved). They come on the agent's output while the
+  // review comes through C3Code's MCP server, so either may be recorded first: a read counts up
+  // to the end of the turn in which the reviewer submitted its first review.
+  const reviewerIds = new Set(
+    tagged(events, "AgentRequested")
+      .filter((e) => e.role === "reviewer")
+      .map((e) => e.agentId),
+  )
+  const firstReview = events.findIndex((e) => e._tag === "ReviewSubmitted")
+  const turnEnd = events.findIndex((e, i) => i > firstReview && e._tag === "TurnEnded" && reviewerIds.has(e.agentId))
+  const readsBy = events
+    .slice(0, firstReview < 0 ? 0 : turnEnd < 0 ? events.length : turnEnd)
+    .filter((e) => e._tag === "ActionUnapproved" && reviewerIds.has(e.agentId)).length
+  check(
+    "reviewer-read",
+    readsBy > 0,
+    `${readsBy} read(s) by the reviewer in or before the turn of its first review${firstReview < 0 ? " (no review)" : ""}`,
+  )
+
   const save = git8?.save ?? null
   const branchCommit = tryGit(repo, "rev-parse", "--verify", "-q", `refs/heads/${BRANCH}`)
   const base = git8?.base ?? null
@@ -615,6 +640,22 @@ export const runM8 = async (options: M8Options): Promise<M8Result> => {
       base !== null &&
       tryGit(repo, "merge-base", "--is-ancestor", base, branchCommit) !== null,
     `save ${save?.status ?? "none"}; branch ${BRANCH} at ${branchCommit ?? "missing"}, merged result ${git8?.merge.commit ?? "none"}, from the start commit ${base ?? "none"}`,
+  )
+
+  // M8 run 7: every check passed with MAX_ITEMS = 4 saved, though the user answered 5. The saved
+  // config must hold the user's answer and the price task's currency.
+  const savedConfig = branchCommit === null ? null : tryGit(repo, "show", `${BRANCH}:src/config.js`)
+  check(
+    "merged-values",
+    savedConfig !== null &&
+      new RegExp(`^export const MAX_ITEMS = ${SAVED_MAX_ITEMS}$`, "m").test(savedConfig) &&
+      /^export const CURRENCY = "USD"$/m.test(savedConfig),
+    savedConfig === null
+      ? "no saved src/config.js"
+      : `saved src/config.js: ${savedConfig
+          .split("\n")
+          .filter((l) => /MAX_ITEMS|CURRENCY/.test(l))
+          .join("; ")}`,
   )
 
   const repoAfter = {

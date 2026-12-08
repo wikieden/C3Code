@@ -7,7 +7,7 @@
 
 | 第 10 节的通过条件 | 状态 |
 | --- | --- |
-| 1. 6 次真实运行全部通过 | **6 次里 2 次通过：第 2 次（Claude 主 agent）、第 5 次（Codex 主 agent），都是 18/18。** 计划 C 是每种组合 2 次，所以还要：Claude 主 agent 1 次、Codex 主 agent 1 次、dsh 组合 2 次。第 1、3 次因 runner 的规则失败；第 4 次（发现 5）、第 6 次（dsh 组合，发现 7：dsh 拿不到 DeepSeek 的 key）因 C3Code 的问题失败。第 2、5 次虽然通过，各发现一个 C3Code 的问题（发现 4、6）。都已修正（第 6 节）。界面实际操作（模拟 agent）发现的 3 个问题已修正（第 4 节） |
+| 1. 6 次真实运行全部通过 | **7 次里，计划的 18 项检查全通过的有 3 次：第 2 次（Claude 主 agent）、第 5 次（Codex 主 agent）、第 7 次（dsh 组合）。** 第 7 次之后加了 2 项检查（共 20 项）：`merged-values`（保存的值是你的答复）和 `reviewer-read`（审阅 agent 读过文件，发现 8）。按 20 项，只有第 5 次全通过；第 2、7 次的审阅 agent（Codex）没有读文件，第 7 次的值也不对（runner 的答复造成）。**要你决定第 2、7 次算不算**；我的建议：算按计划的 18 项通过，剩下的运行用 20 项。这样还要：Claude 主 agent 1 次、Codex 主 agent 1 次、dsh 组合 1 次（Codex 审阅的两种组合各有一次能验证发现 8 的修正）。第 1、3 次因 runner 的规则失败；第 4、6 次因 C3Code 的问题（发现 5、7）失败。发现 4–8 都已修正（第 6 节）。界面实际操作（模拟 agent）发现的 3 个问题已修正（第 4 节） |
 | 2. 6.2 的 12 条每条有证据 | 第 2 节：已有测试的列出来了；第 1、3、5、9、12 条还缺真实运行的部分 |
 | 3. 偏差 3.2 有结论、回放换成录制的 | **3.2 有结论**：保持现在的顺序。**3.3 按你的决定**：M5 的回放保持原样（仍标「重建」），另加「录制的原文」测试，真实 Claude Code 和 Codex 发出的每一行 C3Code 都认得（第 7 节） |
 | 4. 版本和文档写完、你看过 | 写好了，等你看：[docs/install.md](docs/install.md)（需要什么、登录、`pnpm c3code init`、启动和打开）、[docs/limitations.md](docs/limitations.md)（已按 M8 的决定和发现更新：Claude 只用订阅、Codex 的 SQLite 锁文件、只在 macOS 上测试、审阅不能运行测试、第 10 条没有实际测试的部分、dsh 的 key 只给 dsh） |
@@ -93,6 +93,8 @@ Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 
 
 加了录制原文测试之后，Node 26.13.1：server 364 通过、4 跳过；类型检查、lint、格式通过。有一次整套运行里 `m7-server.test.ts` 的「事件时间」失败了一次（没有留下失败的原因）；之后单独跑 3 次、同时跑 6 份、整套再跑 1 次都通过，没有重现。记在这里，没有改代码。
 
+第 7 次真实运行后的修正（发现 8、runner 的规则和两项新检查、`m7-server.test.ts` 的「事件时间」）之后，Node 26.13.1：`pnpm check` 通过（contracts 14；server 367 通过、4 跳过；web 66），`pnpm e2e` 通过（235 通过、3 跳过；真实 server 4）。「事件时间」第二次失败时留下了原因：团队在审阅开始后还在继续，第二次读到的事件比第一次多一个；测试改成只比较两次都读到的事件（按 `seq`），不再是偶发。
+
 ## 6. 真实运行
 
 ### 第 1 次：Claude 主 agent，Codex 执行和审阅（2026-12-07，你同意后运行）
@@ -158,6 +160,23 @@ Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 
   - 测试：`test/provider-secrets.test.ts`；模拟的 dsh 改成和真实的一样，没有 key 时每一轮都以 `refusal` 结束，runner 的测试给 server 一个假 key，查 dsh 收到了（`test/m8-runner.test.ts`，没有修正时失败）。
 - runner 修正：dsh 的会话记录是 zstd 压缩的，密钥检查原来看不到里面。现在解压后再查（每一段都解压；Node 的 `zstdDecompressSync` 只解第一段）。这次的两份记录里没有 key（本来也没有给到 dsh）。测试 `m8-rules.test.ts`。
 - `no-error` 这次通过了：执行 agent 失败不是团队出错，失败已经由其他检查项反映。
+
+### 第 7 次：Claude 主 agent，dsh 执行，Codex 审阅，重跑（2026-12-08，你同意后运行）
+
+- 时间：09:58:06–10:12:35（UTC），约 14.5 分钟。dsh 0.2.2-rc.5（`deepseek-v4-flash`），Claude Code 2.1.337，Codex 0.174.0。记录：`work/m8-e2e/runs/claude-dsh-codex-2026-12-08T09-58-05-512Z/record.json`。
+- 结果：**计划里的 18 项检查全部通过。** 发现 7 的修正起作用了：两个 dsh 执行 agent 都拿到了 key，`deepseek-key` 只在 dsh 里；134 个新建或改动的文件（包括 dsh 压缩的会话记录）里没有 3 个密钥。发布被拒；`cart` 的问题经主 agent 转给用户（「Use 5.」）；`price` 写了 `CHANGES.md`，被送回；冲突由执行 agent 按方案解决；Codex 审阅；保存到 `c3code/m8-result`；6 次启动，停止后没有进程留下；262 个事件没有缺口。Codex 的 SQLite 锁文件按你的决定列出。
+- **开头停了约 10 分钟，不是 C3Code 的问题。** 两个 dsh 的第一次 DeepSeek 请求经本机的代理（127.0.0.1:7897）走，每次约 2.5–4 分钟后报 `DeepSeek Messages transport failed`，dsh 自己重试，第 3 次成功（10:09）。同一时间用 curl 直连和经同一个代理发小请求都在 1 秒内返回。C3Code 没有改环境：登录 shell 里没有代理变量，dsh 用的是系统的代理设置。之后一切正常。
+- **但保存的结果不对：`MAX_ITEMS = 4`。** 你答的是 5，主 agent 的冲突方案也是 5；`CHANGES.md` 留在分支里，里面写的又是 5。18 项检查没有一项看合并后的值。原因有两个，都在 runner 的自动答复，不在 C3Code：
+  1. 返工时 dsh 用完整路径删 `CHANGES.md`（`rm -- "<worktree>/CHANGES.md"`），runner 只认 `rm CHANGES.md`，拒绝了。
+  2. dsh 于是问：换别的办法删，还是留着？另外 `MAX_ITEMS` 要不要改回 5？runner 答「No. Leave CHANGES.md out…」。这句话对两个问题都说不清，dsh 把「No」理解成不改回 5，`CHANGES.md` 也没删。再交回来时范围外的文件已经送回过一次，runner 按规则接受。
+  - runner 修正：在任务 worktree 里删那个范围外文件的 `rm`（完整路径，带不带引号）也批准，别的路径、`-rf`、多个文件、`$` 仍然拒绝；送回之后的问题答「不要保留 `CHANGES.md`：有就删掉，不要再写；`src/config.js` 按合并方案」。测试 `m8-rules.test.ts`。
+  - 新检查 `merged-values`：保存的 `src/config.js` 必须是 `MAX_ITEMS = 5`（你的答复）和 `CURRENCY = "USD"`。按这项，第 2、5 次通过，第 7 次不通过。
+- **发现 8（C3Code，已修正）：Codex 做审阅时一个文件也没读。** 审阅说「I had no file-read tool to inspect the merged config」，只根据执行 agent 的说法审阅。查了第 1、2、7 次（Codex 审阅）：审阅 agent 都只调用了 `submit_review`，没读任何文件；第 5 次 Claude 审阅读了 6 次。原因是给审阅 agent 的说明：「C3Code refuses every file change and command you ask for」。Claude 有读文件的工具；Codex 只能用命令读文件，看到这句就不读了。其实 Codex 审阅 agent 在只读沙箱里，只读的命令不用问就能运行，C3Code 只记录。所以 M6 的「审阅 agent 读合并结果」对 Codex 从来没有真正发生。
+  - 修正：说明改成「先读文件再审阅：结果的摘要是执行 agent 说的，不是文件里的」，可以用读文件的工具或只用 `cat`、`head`、`sed -n`、`ls`、`rg`；其他命令（git、测试、脚本）和任何改动会被拒绝或让团队停止。没有提 `git`：Codex 把 `git` 算作「未知」命令，审阅 agent 不问就运行未知命令时团队会停止（这条规则没改）。`apps/server/src/prompts.ts`。M5 的三份回放里审阅 agent 的说明跟着改了（其他内容不变）。
+  - 测试：模拟的审阅 agent 在审阅之前读 `src/config.js`；runner 加新检查 `reviewer-read`：审阅 agent 在交审阅的那一轮结束之前至少读过一个文件（读文件经 agent 的输出，审阅经 C3Code 的 MCP server，两者的记录顺序不固定）。三种组合的模拟运行都通过。按这项，第 5 次通过，第 2、7 次不通过。
+- runner 修正：终端里「没有审批的改动」显示成 `[object Object]`，现在显示工具名和内容（测试 `m8-rules.test.ts`）。
+- Codex 审阅启动 1 次：插件返回之后才 `thread/start`（3.8 秒）。
+- **算不算通过，要你决定**（见结论表第 1 行）。
 
 ## 7. M5 留下的两个偏差
 
