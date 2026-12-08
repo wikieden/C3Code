@@ -88,8 +88,63 @@ describe("rule 5: an unknown stored event stops processing", () => {
       unapproved: [],
       worktrees: {},
       scopes: {},
+      git: null,
     })
     expect(decodes(TeamView, { ...team, status: "paused" })).toBe(false)
+  })
+})
+
+const user = (command: object) => ({ teamId: "team", requestId: "r1", command })
+
+describe("M6: the Git layer's contracts decode strictly", () => {
+  it("DecidePlan works with and without acknowledged warnings, and rejects an unknown warning", () => {
+    const decide = { _tag: "DecidePlan", version: 1, approve: true, note: null }
+    expect(decodes(UserRequest, user(decide))).toBe(true)
+    expect(decodes(UserRequest, user({ ...decide, acknowledged: ["uncommitted-changes", "lfs"] }))).toBe(true)
+    expect(decodes(UserRequest, user({ ...decide, acknowledged: ["everything"] }))).toBe(false)
+  })
+
+  it("every new user command rejects unknown fields", () => {
+    const commands = [
+      { _tag: "AcceptOutOfScope", taskId: "api" },
+      { _tag: "ConfirmUnapproved", taskId: "api" },
+      { _tag: "ReworkTask", taskId: "api", note: "again" },
+      { _tag: "ResolveConflict", by: "user" },
+      { _tag: "MarkResolved" },
+      { _tag: "RetryGitStep", rerecord: true },
+      { _tag: "SaveResult", branch: "c3/result", newFiles: ["src/a.txt"] },
+    ]
+    for (const command of commands) {
+      expect({ command, ok: decodes(UserRequest, user(command)) }).toEqual({ command, ok: true })
+      expect({ command, ok: decodes(UserRequest, user({ ...command, approved: true })) }).toEqual({
+        command,
+        ok: false,
+      })
+    }
+  })
+
+  it("SaveResult refuses branch names that are not plain", () => {
+    for (const branch of ["-x", "a..b", "a b", "", "x".repeat(101)]) {
+      expect({ branch, ok: decodes(UserRequest, user({ _tag: "SaveResult", branch, newFiles: [] })) }).toEqual({
+        branch,
+        ok: false,
+      })
+    }
+  })
+
+  it("the lead's new tools take no identity and no extra fields", () => {
+    expect(decodes(AgentTools.request_rework.parameters, { requestId: "x1", taskId: "api", note: "n" })).toBe(true)
+    expect(
+      decodes(AgentTools.request_rework.parameters, { requestId: "x1", taskId: "api", note: "n", by: "user" }),
+    ).toBe(false)
+    expect(decodes(AgentTools.propose_resolution.parameters, { requestId: "x1", text: "keep both" })).toBe(true)
+  })
+
+  it("a stored M6 event with an unknown field stops processing", () => {
+    const merged = { _tag: "MergeRecorded", entries: [], commit: "a".repeat(40), newFiles: [], newFilesComplete: true }
+    expect(decodes(Event, merged)).toBe(true)
+    expect(decodes(Event, { ...merged, verified: true })).toBe(false)
+    expect(decodes(Event, { ...merged, commit: "main" })).toBe(false)
   })
 })
 

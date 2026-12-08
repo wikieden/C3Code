@@ -58,7 +58,16 @@ describe("A: plan, tasks and results", () => {
         .map((e) => e.data.name),
     ).toEqual(["propose_plan", "assign_task", "assign_task", "start_review"])
     const tools = world.log().find((e) => e.role === "lead" && e.event === "ready")?.data as ReadonlyArray<string>
-    expect(tools).toEqual(["answer_question", "ask_user", "assign_task", "propose_plan", "start_review"])
+    // M6 adds request_rework and propose_resolution.
+    expect(tools).toEqual([
+      "answer_question",
+      "ask_user",
+      "assign_task",
+      "propose_plan",
+      "propose_resolution",
+      "request_rework",
+      "start_review",
+    ])
   })
 
   it("A4: gives a worker only its own task", async () => {

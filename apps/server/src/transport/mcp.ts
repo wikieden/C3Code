@@ -23,7 +23,7 @@ import {
   TOOL_COMMANDS,
   type ToolName,
 } from "@c3code/contracts"
-import { own } from "../domain.ts"
+import { own } from "../domain/index.ts"
 import { bearer } from "../security/Security.ts"
 import { type AgentIdentity, TeamStore } from "../TeamStore.ts"
 
@@ -53,6 +53,8 @@ export const AgentToolkit = Toolkit.make(
   make("ask_lead"),
   make("submit_result"),
   make("submit_review"),
+  make("request_rework"),
+  make("propose_resolution"),
 )
 
 /**

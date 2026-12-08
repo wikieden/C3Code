@@ -332,7 +332,8 @@ const start = async (hello: BridgeHello) => {
   const codexHome = auth === "subscription" ? args["codex-home"]! : join(home, "codex-home")
   if (auth === "api-key") mkdirSync(codexHome, { mode: 0o700 })
   mkdirSync(join(home, "tmp"), { mode: 0o700 })
-  const worker = hello.access === "worker-tools"
+  // M6 plan 2.6: a reviewer with tools still gets the read-only sandbox; only workers write.
+  const worker = hello.access === "worker-tools" && hello.role !== "reviewer"
   // Codex ignores the worker's rules unless its folder is trusted (agents/codexConfig.ts).
   const trustFolders = worker ? [process.cwd(), realpathSync(process.cwd())] : []
   if (!shared) {

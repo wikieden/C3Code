@@ -4,7 +4,8 @@
  */
 import { execSync, spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { appendFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { dirname } from "node:path"
 import { createInterface } from "node:readline"
 import { makeMcpClient } from "./mcp.ts"
 import type { Behavior, LogEntry, Script, WorkStep } from "./script.ts"
@@ -69,7 +70,15 @@ const connect = async () => {
 
 /** What a role's tool list should be, for an agent that claims a connection it never made. */
 const CLAIMED: Readonly<Record<string, ReadonlyArray<string>>> = {
-  lead: ["answer_question", "ask_user", "assign_task", "propose_plan", "start_review"],
+  lead: [
+    "answer_question",
+    "ask_user",
+    "assign_task",
+    "propose_plan",
+    "propose_resolution",
+    "request_rework",
+    "start_review",
+  ],
   worker: ["ask_lead", "submit_result"],
   reviewer: ["submit_review"],
 }
@@ -95,6 +104,9 @@ const call = async (name: string, args: Record<string, unknown>) => {
 // ---- roles -----------------------------------------------------------------
 
 const results = new Set<string>()
+let reworkAsked = false
+/** M6: the steps of the current turn: `work`, or `rework` (with the conflict's files resolved). */
+let steps: ReadonlyArray<WorkStep> | undefined
 
 const lead = async (message: Incoming) => {
   switch (message.kind) {
@@ -118,6 +130,19 @@ const lead = async (message: Incoming) => {
       results.add(message.body.taskId)
       if (results.size === script.plan.tasks.length && script.plan.reviewer !== null) await call("start_review", {})
       return
+    case "conflict": {
+      const text = behavior().proposeResolution
+      if (text !== undefined) await call("propose_resolution", { text })
+      return
+    }
+    case "review": {
+      const rework = behavior().reworkAfterReview
+      if (rework !== undefined && !reworkAsked) {
+        reworkAsked = true
+        await call("request_rework", rework)
+      }
+      return
+    }
     case "continue": {
       for (const done of Object.keys(message.body.results)) results.add(done)
       if (message.body.plan === null) {
@@ -131,6 +156,13 @@ const lead = async (message: Incoming) => {
   }
 }
 
+/** Keeps both sides of each conflict, without the marker lines. */
+const withoutMarkers = (text: string) =>
+  text
+    .split("\n")
+    .filter((line) => !/^(<{7}|={7}|>{7}|\|{7})( |$)/.test(line))
+    .join("\n")
+
 const finish = (note: string) => call("submit_result", { summary: `${taskId} done${note}` })
 
 /** Waits for the answer to one request: approved or not, and the note if the reply has one. */
@@ -140,7 +172,7 @@ const decide = (step: WorkStep, id: string, itemId: string) => {
   )
   // TOKEN stands for this launch's credential, to check that C3Code never saves it.
   const command = step.kind === "command" ? step.command.replace("TOKEN", hello.token) : null
-  const path = step.kind === "file" ? step.path : null
+  const path = step.kind === "file" || step.kind === "resolve" ? step.path : null
   write(
     format === "sim-a"
       ? {
@@ -187,12 +219,18 @@ const reportRan = (tool: string, id: string | null, itemId: string, extra: Recor
 /** Takes the task's steps. Returns the notes of declined requests, or null if none was declined. */
 const doWork = async (): Promise<ReadonlyArray<string | null> | null> => {
   const declined: Array<string | null> = []
-  for (const step of behavior().work ?? []) {
+  for (const step of steps ?? behavior().work ?? []) {
     const id = randomUUID()
     const itemId = `item-${randomUUID()}`
     if (step.kind === "read") {
       reportRan("Read", null, itemId, { path: step.path })
       log("approval", { step, decision: "not asked" })
+      continue
+    }
+    if (step.kind === "silent") {
+      mkdirSync(dirname(step.path), { recursive: true })
+      writeFileSync(step.path, step.content)
+      log("approval", { step, decision: "not asked, not told" })
       continue
     }
     if (step.kind === "sneak") {
@@ -209,7 +247,11 @@ const doWork = async (): Promise<ReadonlyArray<string | null> | null> => {
       continue
     }
     if (step.kind === "command") execSync(step.command, { cwd: process.cwd(), stdio: "ignore", shell: "/bin/sh" })
-    else writeFileSync(step.path, step.content)
+    else if (step.kind === "resolve") writeFileSync(step.path, withoutMarkers(readFileSync(step.path, "utf8")))
+    else {
+      mkdirSync(dirname(step.path), { recursive: true })
+      writeFileSync(step.path, step.content)
+    }
     reportRan(step.kind === "command" ? "Bash" : "Write", id, itemId)
   }
   return declined.length > 0 ? declined : null
@@ -227,6 +269,13 @@ const workThenFinish = async () => {
 const worker = async (message: Incoming) => {
   switch (message.kind) {
     case "task": {
+      const rework = message.body.rework as { readonly conflictFiles?: ReadonlyArray<string> } | undefined
+      if (rework !== undefined) {
+        const resolve = (rework.conflictFiles ?? []).map((path) => ({ kind: "resolve", path }) as const)
+        steps = [...resolve, ...(behavior().rework ?? [])]
+        return workThenFinish()
+      }
+      steps = undefined
       if (behavior().work !== undefined) return workThenFinish()
       const ask = behavior().ask
       return ask === undefined ? finish("") : call("ask_lead", { text: ask })
@@ -359,7 +408,10 @@ const runTurn = async (id: string, input: ReadonlyArray<Incoming>) => {
     for (const message of input) {
       if (hello.role === "lead") await lead(message)
       else if (hello.role === "worker") await worker(message)
-      else await call("submit_review", { verdict: "no-issues", summary: "reviewed the results" })
+      else {
+        if (behavior().work !== undefined) await doWork()
+        await call("submit_review", { verdict: "no-issues", summary: "reviewed the results" })
+      }
     }
   }
   log("turn-end")

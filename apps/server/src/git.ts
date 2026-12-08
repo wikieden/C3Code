@@ -1,28 +1,9 @@
-/** The few git commands C3Code runs in M3: worktrees and the files a task changed. */
-import { execFile } from "node:child_process"
-
-/** Runs git with a fixed environment. Returns its trimmed output, or null if it failed. */
-export const git = (cwd: string, args: ReadonlyArray<string>): Promise<string | null> =>
-  new Promise((resolve) => {
-    execFile(
-      "git",
-      [...args],
-      {
-        cwd,
-        timeout: 20_000,
-        // No pager, no prompts, and none of the user's hooks or global settings change the output.
-        env: {
-          PATH: process.env.PATH ?? "/usr/bin:/bin",
-          HOME: process.env.HOME ?? "",
-          GIT_TERMINAL_PROMPT: "0",
-          GIT_CONFIG_NOSYSTEM: "1",
-          GIT_PAGER: "cat",
-          LC_ALL: "C",
-        },
-      },
-      (error, stdout) => resolve(error === null ? stdout.trim() : null),
-    )
-  })
+/**
+ * M3's scope rule, and the list of files a task changed for teams without the Git layer.
+ * Every git call goes through src/git/runner.ts (M6 plan 2.3).
+ */
+import { join } from "node:path"
+import { makeGit } from "./git/runner.ts"
 
 const lines = (text: string) => text.split("\n").filter((line) => line !== "")
 
@@ -31,8 +12,16 @@ const lines = (text: string) => text.split("\n").filter((line) => line !== "")
  * not ignore. Sorted, without repeats. Null if git could not tell.
  */
 export const changedFiles = async (worktree: string, base: string): Promise<ReadonlyArray<string> | null> => {
-  const tracked = await git(worktree, ["diff", "--name-only", "--no-renames", base])
-  const untracked = await git(worktree, ["ls-files", "--others", "--exclude-standard"])
+  const git = makeGit({ workRoot: join(worktree, "..") })
+  const tracked = await git.out(worktree, [
+    "diff",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--name-only",
+    "--no-renames",
+    base,
+  ])
+  const untracked = await git.out(worktree, ["ls-files", "--others", "--exclude-standard"])
   if (tracked === null || untracked === null) return null
   return [...new Set([...lines(tracked), ...lines(untracked)])].toSorted()
 }

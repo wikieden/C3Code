@@ -17,6 +17,7 @@ import * as Stream from "effect/Stream"
 import {
   C3Rpcs,
   type Capabilities,
+  type ChangesView,
   type Provider,
   Rejected,
   StrictParse,
@@ -30,6 +31,12 @@ export class Recheck extends Context.Service<
   Recheck,
   { readonly agent: (teamId: string, agentId: string) => Effect.Effect<unknown, Rejected> }
 >()("c3code/Recheck") {}
+
+/** M6: the merged result's changes and the current conflict, read from git when asked. */
+export class Changes extends Context.Service<
+  Changes,
+  { readonly get: (teamId: string) => Effect.Effect<ChangesView, Rejected> }
+>()("c3code/Changes") {}
 
 /** The providers this server knows, with what each declares, for ListProviders. */
 export class Providers extends Context.Service<
@@ -82,6 +89,7 @@ const RpcHandlers = C3Rpcs.toLayer(
     const store = yield* TeamStore
     const recheck = yield* Recheck
     const providers = yield* Providers
+    const changes = yield* Changes
     const services = Context.make(TeamStore, store).pipe(Context.add(Recheck, recheck))
     return C3Rpcs.of({
       Command: (body) => Effect.provideContext(runCommand(body), services),
@@ -101,6 +109,7 @@ const RpcHandlers = C3Rpcs.toLayer(
             return Stream.concat(Stream.fromIterable(past), next)
           }),
         ),
+      GetChanges: ({ teamId }) => changes.get(teamId),
       ListTeams: () => Effect.orDie(store.teamIds),
       ListProviders: () =>
         Effect.succeed(
