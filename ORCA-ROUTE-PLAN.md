@@ -17,12 +17,12 @@
 | 部分 | Orca | C3Code 照做 |
 | --- | --- | --- |
 | **运行 agent** | 每个 agent 是用户装好的官方 CLI（`claude`、`codex` …），在真实终端（PTY）里运行；终端由独立的 daemon（node-pty）持有，app 重启不影响 | 新增 `apps/ptyd`：独立 daemon，持有所有 PTY；server 和桌面 app 通过本机 socket 连接它。agent 用自己的登录，C3Code 不再给它传 key |
-| **界面** | 默认显示 agent 自己的终端画面；另有「原生聊天」视图（Claude 用 stream-json，Codex 用 app-server） | Web 界面加终端视图（xterm.js），**默认**；现有的 bridge 保留为「聊天视图」，同 Orca |
+| **界面** | 每个 agent 可选「Chat」或「CLI」；**新用户首次引导默认选 Chat**。Chat 用协议（Claude 用 Agent SDK，Codex 用 app-server，其他走 ACP）；CLI 显示 agent 自己的终端画面。详见 [ORCA-MODES.md](ORCA-MODES.md) | 现有的 bridge 作为「聊天视图」，**默认**；Web 界面加终端视图（xterm.js），可选，同 Orca |
 | **交任务** | 第一条用命令行参数（`claude -- "<任务>"`）；之后用 bracketed paste 贴进终端，50 ms 后发回车；草稿用 `--prefill` | 照做 |
 | **知道状态** | 在 agent 的全局设置里装 hook：`~/.claude/settings.json`、`~/.codex/hooks.json`（并在 `~/.codex/config.toml` 写信任记录）。hook 把事件发到本机的 hook server；只有带 `ORCA_PANE_KEY`、端口和 token 的终端里才生效，其他地方什么都不做。没有 hook 时读终端输出里的 OSC 7501 | 照做：环境变量改名 `C3CODE_PANE_KEY`、`C3CODE_HOOK_PORT`、`C3CODE_HOOK_TOKEN`；改之前先备份原文件（同 Orca 的 `hooks.json.pre-orca`）；卸载时移除。**要改你的全局设置，见决定 A** |
 | **审批** | 默认完全访问，没有审批。选「询问」时：只有 Claude 的 PermissionRequest hook 能被 Orca 挂起并回答，显示成卡片；Codex 在自己的终端里问 | 照做。默认完全访问；「询问」模式下 Claude 的请求进 C3Code 的审批卡片，Codex 在终端里问 |
 | **协作** | `orca` 命令 + skill 文档；消息存在信箱（SQLite）；agent 空闲时，Orca 往它的终端里输入一行「You have N orchestration messages. Run `orca … check`」再回车 | `c3code` 命令 + skill 文档 + 信箱，**替换现在的 MCP 协作工具**；投递方式同 Orca |
-| **默认设置** | 终端视图；完全访问 | 照做 |
+| **默认设置** | 聊天（首次引导）；完全访问 | 照做（默认视图 2026-12-08 改，见第 8 节） |
 
 **复用 Orca 的代码**：Orca 是 MIT 许可证，可以复制它的代码，但要保留它的版权声明（放进 `THIRD-PARTY-NOTICES.md`，复制的文件头注明来源）。复制前先看那部分代码依赖的模块，只搬需要的。
 
@@ -45,7 +45,7 @@
 | **O5 协作** | `c3code` 命令（发消息、查信箱、提交结果、请求审阅）+ skill 文档 + 信箱；空闲时投递提示行 | 假 agent 完成主导 → 执行 → 审阅的完整流程 |
 | **O6 审批（询问模式）** | Claude 的 PermissionRequest hook 挂起 → C3Code 卡片 → 回答 | 假 Claude：允许、拒绝、超时 |
 | **O7 桌面 app** | app 启动并管理 ptyd；退出时问是否停止 agent（同 Orca） | 打包后的 app e2e |
-| **O8 真实运行** | Claude 主导 Codex、Codex 主导 Claude，各 2 次（花钱或用订阅额度，**每次先问你**） | 同 M8 的检查项，去掉「每次写文件都经过批准」，加上「终端视图里看得到全过程」 |
+| **O8 真实运行** | Claude 主导 Codex、Codex 主导 Claude，各 2 次（花钱或用订阅额度，**每次先问你**） | 同 M8 的检查项，去掉「每次写文件都经过批准」，加上「聊天视图里看得到全过程，切到终端视图也看得到」（第 8 节） |
 
 ## 4. 怎样算通过
 
@@ -88,6 +88,10 @@
 - **C**：第一版只做 Claude 和 Codex；dsh、Antigravity 之后再接。
 - **D**：「do as orca」：同 Orca。bridge 保留为可选的聊天视图；协作改用 `c3code` 命令 + skill + 信箱，MCP 协作工具换完后删除（删除前仍按第 5 节问你）。
 - 另外：权限默认完全访问（同 Orca）。
+- **默认视图**（2026-12-08，你选「默认聊天」）：原来写「默认终端视图（同 Orca）」，但 Orca 现在首次引导默认 Chat（见 [ORCA-MODES.md](ORCA-MODES.md)）。改为：
+  - 默认聊天视图（现有的 bridge）；终端视图可选，每个 agent 能单独切换；
+  - O1、O2 仍在 v0.1 里（决定 B 不变），只是不再是默认界面；
+  - O8 的检查项「终端视图里看得到全过程」改为「默认的聊天视图里看得到全过程，切到终端视图也看得到」。
 
 ## 9. 结合 T3 Code 和 Orca 后加的要求（2026-12-08 批准）
 

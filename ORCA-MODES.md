@@ -4,7 +4,7 @@
 > - 文档：`docs/site/content/docs/agents/{native-chat,supported,session-history,hibernation,hooks-memory}.mdx`、`model/{agents-sessions,session-restore}.mdx`；
 > - 源码：`src/shared/agent-launch/catalog/`、`src/main/{acp,claude/structured,codex/structured,native-chat,agent-hooks,daemon}/`；
 > - 之前的 [ARCHITECTURE-DEEPDIVE.md](ARCHITECTURE-DEEPDIVE.md) 第 3、4、5、6 节。
-> 只读了文档和代码结构，没有运行 Orca。
+> 只读了文档和代码结构，没有运行 Orca 或 T3 Code。第 7 节和 T3 Code 比。
 
 ## 0. 一句话
 
@@ -126,19 +126,57 @@ agent 实际跑在终端里，Orca 读它写在磁盘上的 transcript，显示�
 1. **决定 D 的结构和 Orca 一样**：终端运行 + 可选的聊天运行，聊天视图用 Claude SDK、Codex app-server、其他走 ACP。不用改方向。
 2. **[ORCA-ROUTE-PLAN.md](ORCA-ROUTE-PLAN.md) 第 1 节有两处要更新**：
    - 「Claude 用 stream-json」不准确：Orca 的 Claude 聊天用的是 **Claude Agent SDK**（SDK 内部和 CLI 之间才是 stream-json）。C3Code 现有的 claude-bridge 也用 Agent SDK，所以一致。
-   - 「默认终端视图（同 Orca）」**已经过时**：Orca 现在**首次引导默认 Chat**。C3Code 默认用终端还是聊天，需要你重新确认（见下）。
+   - 「默认终端视图（同 Orca）」**已经过时**：Orca 现在**首次引导默认 Chat**。C3Code 默认用聊天，已定（见下）。
 3. **值得学的**：
    - 两种模式之间「复制过去继续」，原对话不动；
    - 聊天状态存在自己的日志里，不靠 CLI 的 transcript。C3Code 的事件存储本来就是这样。
 4. **要避开的**：CLI 模式交任务的那堆怪癖。C3Code 只在假 CLI 测试能重现时才加对应的配置项（见上次「接入更多 agent」的讨论）。
 
-**要你确认的一件事**：C3Code 的默认视图。
-- ① 照 Orca 现在的做法：默认聊天，终端作为可选；
-- ② 照计划原来写的：默认终端，聊天作为可选。
+**你的决定（2026-12-08）：默认聊天**。
+- C3Code 默认用聊天视图（现有的 bridge），终端视图可选，每个 agent 能单独切换。
+- O1、O2 仍在 v0.1 里，只是不再是默认界面。
+- 已写进 [ORCA-ROUTE-PLAN.md](ORCA-ROUTE-PLAN.md) 第 1 节和第 8 节。
 
-**我的建议：①**。理由：
-- 聊天模式下状态更准，审批卡片对 Claude、Codex 都能用；
-- 现有的 bridge 已经能跑，风险小；
-- 终端视图做完（O2）后，想看原生画面的人随时可以切过去。
+## 7. 和 T3 Code 一起比
 
-但这会让 O1–O2（ptyd、终端视图）的优先级降一些。
+T3 Code 依据：源码 c2c02575 的 `docs/user/`（`terminal.md`、`permission-modes.md`、`portable-handoffs.md`、`updating.md`、`providers-acp.md`、`outside-agents.md`、`cli.md`）。
+
+**一句话**：T3 Code **只有 Chat 模式**。它的终端是给人用的 shell，不是跑 agent 的地方；Orca 两种都有。
+
+### 7.1 总表
+
+| | Orca CLI 模式 | Orca Chat 模式 | T3 Code |
+| --- | --- | --- | --- |
+| **agent 怎么跑** | 官方 CLI 在 PTY 里 | 协议：Claude Agent SDK、`codex app-server`、ACP（约 20 个） | 协议：10 个内置 driver（Claude Agent SDK、`codex app-server`、Cursor SDK、`opencode serve`、`pi --mode rpc`、`muse serve`、几家 ACP）+ ACP Registry |
+| **界面** | agent 自己的终端画面 | Orca 的聊天界面 | T3 的聊天界面（Web、桌面、手机） |
+| **终端是什么** | 就是 agent 本身 | 不需要 | 给人用的内置终端（每个 5,000 行 / 8 MiB 回滚，重连保留）；agent 的命令一般不在这里跑（Devin 例外）；`t3 triage` 会在你的终端里启动 Claude、Codex 或 Antigravity |
+| **状态** | hook + OSC 7501 + 标题 | 协议事件 | 协议事件 |
+| **权限** | 默认跳过；Manual 只有 Claude 能显示卡片 | Manual / Auto / Yolo（Codex 另有 Ask / Approve for me / Full access） | Supervised / Auto-accept edits / Auto / Full access（默认 Full access）；不支持的模式退回 Supervised；管理员策略能限制可选模式；子 agent 的审批显示在主对话里 |
+| **换 agent、跨模式** | 「Continue in chat」复制过去 | 「Continue in terminal」复制过去 | 对话中途换 provider：按预算挑历史（默认 16k token）交给新 agent，省掉的部分 agent 可以用工具按需读 |
+| **重启后** | daemon 持有 agent，重新接上；机器重启后只剩布局和回滚 | 自动恢复（新安装默认开） | 「重启后继续」默认开：更新、崩溃、**机器重启**后自动恢复进行中的对话；等你审批或回答的不恢复；连续崩溃 3 次停下等你 |
+| **外部 agent 进来** | `orca orchestration` 命令给 agent 用 | 同左 | T3 自己是 MCP server：终端里的 Claude Code、Codex，ChatGPT 都能连进来派活；本机还有 `t3 thread start/send` |
+| **能接的 agent** | 任何 CLI（约 40 个预配置） | 约 20 个 | 10 个内置 + ACP Registry |
+| **在哪里** | 本机、SSH、WSL、远程 Orca Server | 本机、远程 Orca Server（WSL、SSH 用终端聊天） | 服务端可以在任何机器；Web、桌面、手机都连同一个服务端 |
+
+### 7.2 核心区别
+
+1. **T3 押 Chat，Orca 两边都押**。
+   - T3：一个 agent 一个 driver，自己维护协议适配（Codex 的适配大约 6.8 万行）；agent 没有结构化协议就接不进来。
+   - Orca：没协议的 agent 也能用 CLI 模式接；代价是 CLI 模式那一堆交任务和状态判断的怪癖。
+2. **重启恢复的方式不同**。
+   - Orca CLI：进程一直活着（daemon），恢复靠「接回去」；机器重启就没了。
+   - T3 和 Orca Chat：状态在自己的存储里，恢复靠「重新开会话 + 补历史」；机器重启也能继续。T3 还写清楚了哪些不自动恢复（等审批的、连续崩溃的）。
+3. **换 agent**：Orca 是「复制过去」，原对话不动；T3 是同一个对话里换 provider，按 token 预算挑历史。T3 的规则更细（原始请求和最近几轮优先，你的新消息不截断）。
+4. **权限**：T3 的档位更多，而且写清每家退回到哪一档；Orca CLI 模式基本只有「跳过」和「Claude 卡片」两种。
+5. **对外**：T3 把自己做成 MCP server，让外面的 agent 来用它；Orca 给 agent 一个命令行。
+
+### 7.3 对 C3Code（默认聊天之后）
+
+| 学谁 | 什么 | 落到哪一步 |
+| --- | --- | --- |
+| T3 | 重启后继续的规则：默认开；等审批、等回答的不自动恢复；连续崩溃 N 次停下 | R3「结果未知」已经覆盖「不自动重试副作用」；规则写进 R3 的测试 |
+| T3 | 每种权限模式写清每家 agent 退回到哪一档，界面上照实显示 | O6，和守护命令的「挡不住」一样标出来 |
+| T3 | 换 agent 时历史按预算挑，原始请求优先，新消息不截断 | v0.1 之后；v0.1 先只做 Orca 式「复制过去继续」 |
+| Orca | 终端视图可选、能切换；agent 在 ptyd 里，界面重启不中断 | O1、O2 |
+| Orca | 没有协议的 agent 用终端模式接 | O3、O4（`c3code.yaml` 自己加 agent） |
+| 都不学 | T3 的 driver 越写越大；Orca CLI 模式的交任务怪癖 | 只在假 CLI 测试能重现时加配置项 |
