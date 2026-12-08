@@ -452,7 +452,14 @@ const start = async (hello: BridgeHello) => {
   })
   // Awaited below; this only stops an early failure from counting as unhandled.
   accountRead.catch(() => undefined)
-  const pluginsRead = shared ? enabledPlugins() : Promise.resolve<ReadonlyArray<string>>([])
+  // M8 (M5 deviation 3.2): when `plugin/installed` starts and answers, against `thread/start`.
+  if (shared) report.set("pluginsStartAt", Date.now())
+  const pluginsRead = shared
+    ? enabledPlugins().then((plugins) => {
+        report.set("pluginsDoneAt", Date.now())
+        return plugins
+      })
+    : Promise.resolve<ReadonlyArray<string>>([])
   pluginsRead.catch(() => undefined)
 
   const config = await request("config/read", { includeLayers: false, cwd: process.cwd() })

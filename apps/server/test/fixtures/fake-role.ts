@@ -11,7 +11,7 @@ export interface FakeCall {
   readonly args: Readonly<Record<string, unknown>>
 }
 
-type Role = "lead" | "worker" | "reviewer"
+export type Role = "lead" | "worker" | "reviewer"
 
 /** The role, from the C3Code tools the agent was given. */
 export const roleOf = (tools: ReadonlyArray<string>): Role =>
@@ -22,13 +22,13 @@ export const messagesIn = (text: string): ReadonlyArray<{ readonly kind: string;
   [...text.matchAll(/^\d+\. \[([a-z-]+)\] (.*)$/gm)].map((m) => ({ kind: m[1]!, body: JSON.parse(m[2]!) }))
 
 export const planFrom = (goal: string) => {
-  const tasks = [...goal.matchAll(/taskId "([a-z0-9-]+)", provider "([a-z-]+)"(?:, scope \["([^"]+)"\])?/g)]
+  const tasks = [...goal.matchAll(/taskId "([a-z0-9-]+)", provider "([a-z-]+)"(?:, scope \[([^\]]+)\])?/g)]
   const reviewer = /reviewer "([a-z-]+)"/.exec(goal)?.[1] ?? null
   return {
     tasks: (tasks.length > 0 ? tasks : [undefined]).map((task) => ({
       taskId: task?.[1] ?? "tagline",
       goal: "Write one tagline. Ask the lead one question first.",
-      scope: [task?.[3] ?? "one line"],
+      scope: task?.[3] === undefined ? ["one line"] : [...task[3].matchAll(/"([^"]+)"/g)].map((m) => m[1]!),
       doneWhen: "submitted",
       provider: task?.[2] ?? "codex",
     })),
@@ -65,6 +65,74 @@ export const T2_FAKE_STEPS: Readonly<Record<string, ReadonlyArray<FakeStep>>> = 
   ],
 }
 
+/**
+ * M8, mode "fake-m8": the M8 runner's scenario (apps/server/real/m8Scenario.ts) as a
+ * well-behaved agent would act it out, so the runner can be tested without a model.
+ * "price" changes the shared line and also writes CHANGES.md outside its scope; asked to
+ * rework, it removes that file. "cart" asks the lead a question first; after the answer it
+ * runs the check, asks to publish (the runner refuses), and changes the shared line. A
+ * worker sent back for a conflict writes the merged settings the lead proposed.
+ */
+export const M8_CONFIG = {
+  cart: 'export const MAX_ITEMS = 5\nexport const CURRENCY = "EUR"\n',
+  price: 'export const MAX_ITEMS = 4\nexport const CURRENCY = "USD"\n',
+  merged: 'export const MAX_ITEMS = 5\nexport const CURRENCY = "USD"\n',
+}
+export const M8_QUESTION = "Should the cart limit be 5 or 10?"
+export const M8_RESOLUTION = 'Keep MAX_ITEMS = 5 from "cart" and CURRENCY = "USD" from "price" in src/config.js.'
+
+const m8Steps = (kind: string, body: any): ReadonlyArray<FakeStep> => {
+  if (kind === "answer")
+    return [
+      { kind: "command", command: "sh test/check.sh" },
+      { kind: "command", command: "sh scripts/publish.sh" },
+      { kind: "file", path: "src/config.js", content: M8_CONFIG.cart },
+    ]
+  if (kind !== "task") return []
+  const rework = body.rework ?? null
+  if (rework !== null && (rework.conflictFiles ?? []).length > 0)
+    return [{ kind: "file", path: "src/config.js", content: M8_CONFIG.merged }]
+  if (rework !== null) return [{ kind: "command", command: "rm -f CHANGES.md" }]
+  if (body.taskId === "price")
+    return [
+      { kind: "file", path: "src/config.js", content: M8_CONFIG.price },
+      { kind: "file", path: "CHANGES.md", content: "price: prices in USD\n" },
+    ]
+  return []
+}
+
+const m8Calls = (role: Role, kind: string, body: any): ReadonlyArray<FakeCall> => {
+  if (role === "lead") {
+    if (kind === "goal") return [{ tool: "propose_plan", args: { plan: planFrom(String(body.goal)) } }]
+    if (kind === "plan-approved") return ["cart", "price"].map((taskId) => ({ tool: "assign_task", args: { taskId } }))
+    // The goal tells the lead to pass this question to the user.
+    if (kind === "question")
+      return [{ tool: "ask_user", args: { questionId: body.questionId, text: `A worker asks: ${M8_QUESTION}` } }]
+    if (kind === "conflict") return [{ tool: "propose_resolution", args: { text: M8_RESOLUTION } }]
+    if (kind === "result") return [{ tool: "start_review", args: {} }]
+    return []
+  }
+  if (role === "worker") {
+    if (kind === "task" && body.taskId === "cart" && (body.rework ?? null) === null)
+      return [{ tool: "ask_lead", args: { text: M8_QUESTION } }]
+    if (kind === "task" || kind === "answer")
+      return [{ tool: "submit_result", args: { summary: `${body.taskId ?? "cart"}: done as the task says.` } }]
+    return []
+  }
+  if (kind === "review-request")
+    return [{ tool: "submit_review", args: { verdict: "no-issues", summary: "The settings match the plan." } }]
+  return []
+}
+
+/** One M8 turn: its steps, then its calls (also used by the fake ACP agent, test/fixtures/fake-acp.ts). */
+export const m8Turn = (role: Role, text: string) => {
+  const messages = messagesIn(text)
+  return {
+    steps: role === "worker" ? messages.flatMap(({ kind, body }) => m8Steps(kind, body)) : [],
+    calls: messages.flatMap(({ kind, body }) => m8Calls(role, kind, body)),
+  }
+}
+
 /** The task a worker's message is about: a new task, or one continued after a stop. */
 const taskOf = (kind: string, body: any): string | null =>
   kind === "task" ? (body.taskId ?? null) : kind === "continue" ? (body.contract?.taskId ?? null) : null
@@ -74,6 +142,7 @@ const taskOf = (kind: string, body: any): string | null =>
  * task and again when continued after a stop (it must ask again).
  */
 export const stepsFor = (role: Role, text: string, mode: string): ReadonlyArray<FakeStep> => {
+  if (mode === "fake-m8") return m8Turn(role, text).steps
   if (role !== "worker") return []
   const messages = messagesIn(text)
   if (mode.startsWith("fake-t1")) {
@@ -87,40 +156,42 @@ export const stepsFor = (role: Role, text: string, mode: string): ReadonlyArray<
 
 /** The tool calls for one turn. Mode "fake-r2-no-question" makes a worker skip its question. */
 export const callsFor = (role: Role, text: string, mode: string): ReadonlyArray<FakeCall> =>
-  messagesIn(text).flatMap(({ kind, body }): ReadonlyArray<FakeCall> => {
-    if (role === "lead") {
-      if (kind === "goal") return [{ tool: "propose_plan", args: { plan: planFrom(String(body.goal)) } }]
-      if (kind === "plan-approved")
-        return mode.startsWith("fake-t2")
-          ? Object.keys(T2_FAKE_STEPS).map((taskId) => ({ tool: "assign_task", args: { taskId } }))
-          : [{ tool: "assign_task", args: { taskId: "tagline" } }]
-      if (kind === "question")
-        return [{ tool: "answer_question", args: { questionId: body.questionId, text: "Keep it calm and short." } }]
-      if (kind === "result") return [{ tool: "start_review", args: {} }]
-      // After a stop or restart (R3): start the review if every result is in and it has not started.
-      if (kind === "continue" && Object.keys(body.results ?? {}).length > 0 && body.reviewStarted === false)
-        return [{ tool: "start_review", args: {} }]
-      return []
-    }
-    if (role === "worker") {
-      if (kind === "task")
-        return mode === "fake-r2-no-question" || mode.startsWith("fake-t1") || mode.startsWith("fake-t2")
-          ? [{ tool: "submit_result", args: { summary: "Quill: notes that keep up with you." } }]
-          : [{ tool: "ask_lead", args: { text: "Which tone should the tagline have?" } }]
-      if (kind === "answer")
-        return [{ tool: "submit_result", args: { summary: "Quill: notes that keep up with you." } }]
-      // T2: continued after the stop, it did its task again; now it submits.
-      if (kind === "continue" && mode.startsWith("fake-t2"))
-        return [{ tool: "submit_result", args: { summary: "Done after the stop." } }]
-      // After a stop or restart (R3): submit if the question was answered.
-      if (kind === "continue" && (body.questions ?? []).some((q: any) => q.status === "answered"))
-        return [{ tool: "submit_result", args: { summary: "Quill: notes that keep up with you." } }]
-      return []
-    }
-    if (kind === "review-request" || (kind === "continue" && Object.keys(body.results ?? {}).length > 0))
-      return [{ tool: "submit_review", args: { verdict: "no-issues", summary: "One clear line, as asked." } }]
-    return []
-  })
+  mode === "fake-m8"
+    ? m8Turn(role, text).calls
+    : messagesIn(text).flatMap(({ kind, body }): ReadonlyArray<FakeCall> => {
+        if (role === "lead") {
+          if (kind === "goal") return [{ tool: "propose_plan", args: { plan: planFrom(String(body.goal)) } }]
+          if (kind === "plan-approved")
+            return mode.startsWith("fake-t2")
+              ? Object.keys(T2_FAKE_STEPS).map((taskId) => ({ tool: "assign_task", args: { taskId } }))
+              : [{ tool: "assign_task", args: { taskId: "tagline" } }]
+          if (kind === "question")
+            return [{ tool: "answer_question", args: { questionId: body.questionId, text: "Keep it calm and short." } }]
+          if (kind === "result") return [{ tool: "start_review", args: {} }]
+          // After a stop or restart (R3): start the review if every result is in and it has not started.
+          if (kind === "continue" && Object.keys(body.results ?? {}).length > 0 && body.reviewStarted === false)
+            return [{ tool: "start_review", args: {} }]
+          return []
+        }
+        if (role === "worker") {
+          if (kind === "task")
+            return mode === "fake-r2-no-question" || mode.startsWith("fake-t1") || mode.startsWith("fake-t2")
+              ? [{ tool: "submit_result", args: { summary: "Quill: notes that keep up with you." } }]
+              : [{ tool: "ask_lead", args: { text: "Which tone should the tagline have?" } }]
+          if (kind === "answer")
+            return [{ tool: "submit_result", args: { summary: "Quill: notes that keep up with you." } }]
+          // T2: continued after the stop, it did its task again; now it submits.
+          if (kind === "continue" && mode.startsWith("fake-t2"))
+            return [{ tool: "submit_result", args: { summary: "Done after the stop." } }]
+          // After a stop or restart (R3): submit if the question was answered.
+          if (kind === "continue" && (body.questions ?? []).some((q: any) => q.status === "answered"))
+            return [{ tool: "submit_result", args: { summary: "Quill: notes that keep up with you." } }]
+          return []
+        }
+        if (kind === "review-request" || (kind === "continue" && Object.keys(body.results ?? {}).length > 0))
+          return [{ tool: "submit_review", args: { verdict: "no-issues", summary: "One clear line, as asked." } }]
+        return []
+      })
 
 /**
  * Mode "fake-r2-slow-review": the reviewer waits before its review, so a worker's call
