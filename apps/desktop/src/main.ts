@@ -32,6 +32,10 @@ import {
 } from "./server.ts"
 
 app.setName("C3Code")
+// The app's own data (window state, cookies, the single-instance lock). $C3CODE_USER_DATA moves it,
+// so a test's app neither shares the session of, nor waits on, a C3Code app that is already open.
+if (process.env.C3CODE_USER_DATA !== undefined && process.env.C3CODE_USER_DATA !== "")
+  app.setPath("userData", resolve(process.env.C3CODE_USER_DATA))
 
 const home = homedir()
 const configPath = resolve(process.env.C3CODE_CONFIG ?? join(home, ".c3code", "config.json"))

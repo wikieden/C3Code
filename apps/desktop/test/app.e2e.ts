@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { _electron, type ElectronApplication } from "playwright-core"
 import { afterEach, beforeAll, describe, expect, it } from "vitest"
 import { isUp, readConfig } from "../src/server.ts"
@@ -73,9 +73,14 @@ const launch = async (configPath: string, packaged = false) => {
       PATH: "/usr/bin:/bin",
       USER: process.env.USER ?? "",
       C3CODE_CONFIG: configPath,
+      // Its own data folder: an open C3Code app would otherwise hold the single-instance lock.
+      C3CODE_USER_DATA: join(dirname(configPath), "user-data"),
     },
   })
   apps.push(app)
+  expect(await app.evaluate(({ app: electronApp }) => electronApp.getPath("userData"))).toBe(
+    join(dirname(configPath), "user-data"),
+  )
   return app
 }
 
@@ -100,7 +105,13 @@ describe("the desktop app", () => {
     if (SHOTS !== undefined) await page.screenshot({ path: join(SHOTS, "desktop-signed-in.png") })
     const log = readFileSync(t.logPath, "utf8")
     expect(log).toContain("C3Code desktop: starting the server")
-    expect(log).toMatch(/node v26\.13\.1/)
+    // The checkout's pinned Node (package.json devEngines), not the first one on the PATH.
+    const pinned = (
+      JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
+        devEngines: { runtime: { version: string } }
+      }
+    ).devEngines.runtime.version
+    expect(log).toContain(`node v${pinned}`)
     // Another site never opens in the window.
     await page.evaluate(() => (location.href = "https://example.com/"))
     await page.waitForTimeout(500)
