@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest"
 import {
   configToml,
+  reviewerConfigToml,
   rulesLoadedFrom,
   sharedOverrides,
   WORKER_RULES,
@@ -259,6 +260,27 @@ describe("Codex settings for a worker with tools", () => {
     expect(overrides).toContain('shell_environment_policy.inherit="all"')
     expect(overrides).toContain("sandbox_workspace_write.exclude_slash_tmp=true")
     expect(sharedOverrides("m")).toContain('shell_environment_policy.inherit="none"')
+  })
+
+  it("gives a reviewer the shell to read, still read-only, without network or environment (finding 10)", () => {
+    const toml = reviewerConfigToml("m", "subscription")
+    for (const line of [
+      'sandbox_mode = "read-only"',
+      "shell_tool = true",
+      'inherit = "none"',
+      'approval_policy = "on-request"',
+    ])
+      expect(toml).toContain(line)
+    expect(toml).not.toMatch(/workspace-write|network_access = true|danger|never/)
+    const overrides = sharedOverrides("m", false, true)
+    const keys = overrides.map((o) => o.slice(0, o.indexOf("=")))
+    expect(new Set(keys).size).toBe(keys.length)
+    expect(overrides).toContain("features.shell_tool=true")
+    expect(overrides).toContain('sandbox_mode="read-only"')
+    expect(overrides).toContain('shell_environment_policy.inherit="none"')
+    // The lead keeps no shell.
+    expect(sharedOverrides("m")).toContain("features.shell_tool=false")
+    expect(configToml("m", "subscription")).toContain("shell_tool = false")
   })
 
   it("asks for untrusted in the thread, with rules that make Codex ask or refuse", () => {

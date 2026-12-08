@@ -46,6 +46,7 @@ import {
   WORKER_RULES,
   WORKER_RULES_DIR,
   WORKER_RULES_FILE,
+  reviewerConfigToml,
   WORKER_THREAD_POLICY,
   workerConfigToml,
 } from "./codexConfig.ts"
@@ -334,10 +335,16 @@ const start = async (hello: BridgeHello) => {
   mkdirSync(join(home, "tmp"), { mode: 0o700 })
   // M6 plan 2.6: a reviewer with tools still gets the read-only sandbox; only workers write.
   const worker = hello.access === "worker-tools" && hello.role !== "reviewer"
+  // M8 finding 10: a reviewer with tools reads through the shell, still in the read-only sandbox.
+  const reviewer = hello.access === "worker-tools" && hello.role === "reviewer"
   // Codex ignores the worker's rules unless its folder is trusted (agents/codexConfig.ts).
   const trustFolders = worker ? [process.cwd(), realpathSync(process.cwd())] : []
   if (!shared) {
-    const toml = worker ? workerConfigToml(args.model, auth) + trustToml(trustFolders) : configToml(args.model, auth)
+    const toml = worker
+      ? workerConfigToml(args.model, auth) + trustToml(trustFolders)
+      : reviewer
+        ? reviewerConfigToml(args.model, auth)
+        : configToml(args.model, auth)
     writeFileSync(join(codexHome, "config.toml"), toml, { mode: 0o600 })
   }
   if (worker) {
@@ -358,10 +365,9 @@ const start = async (hello: BridgeHello) => {
   const cliArgs = [
     "app-server",
     ...(shared
-      ? [...sharedOverrides(args.model, worker), ...(worker ? [trustOverride(trustFolders)] : [])].flatMap((o) => [
-          "-c",
-          o,
-        ])
+      ? [...sharedOverrides(args.model, worker, reviewer), ...(worker ? [trustOverride(trustFolders)] : [])].flatMap(
+          (o) => ["-c", o],
+        )
       : []),
   ]
   report.set("access", hello.access)
@@ -480,7 +486,9 @@ const start = async (hello: BridgeHello) => {
     cwd: process.cwd(),
     ...(hello.instructions === null ? {} : { developerInstructions: hello.instructions }),
     model: args.model,
-    approvalPolicy: worker ? WORKER_THREAD_POLICY : "on-request",
+    // A reviewer asks too (finding 10): its requests are refused, so commands that are not
+    // known reads never run, rather than run in the sandbox and stop the team.
+    approvalPolicy: worker || reviewer ? WORKER_THREAD_POLICY : "on-request",
     // Only the user approves. Any automatic reviewer stops the team (src/realAdapters.ts).
     approvalsReviewer: "user",
     sandbox: worker ? "workspace-write" : "read-only",

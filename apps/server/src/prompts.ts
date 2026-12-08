@@ -31,14 +31,14 @@ const WORKER_TOOLS_TEXT = [
  * M6 plan 2.6: a reviewer reads the merged result, and only reads.
  * M8 run 7: Codex reads files only by running commands, and "C3Code refuses every ... command"
  * kept its reviewer from reading anything in runs 1, 2 and 7. Its folder is read-only (the
- * sandbox), so commands that only read run without asking; the text now names them. Codex calls
- * `git` "unknown", which a reviewer may not run (src/realAdapters.ts), so it is not among them.
+ * sandbox) and, since finding 10, it has the shell, with Codex asking about anything that is not a
+ * known read; the text names the reads. Codex calls `git` "unknown", so it is not among them.
  */
 export const REVIEWER_TOOLS_TEXT = [
   "Besides C3Code's tools, you can read the files in your current folder, which holds every task's work merged together.",
   "Read the files before you review: a result's summary is what its worker said, not what is in the files.",
   "Use your file-reading tools, or only these commands: cat, head, sed -n, ls, rg. Your folder is read-only.",
-  "Any other command (git, tests, scripts) and every file change is refused or stops the team. You have no web access.",
+  "C3Code refuses any other command (git, tests, scripts) and every file change. You have no web access.",
 ].join("\n")
 
 const toolsText = (role: Role, access: Access): string => {

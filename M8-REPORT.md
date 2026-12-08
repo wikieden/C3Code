@@ -7,7 +7,7 @@
 
 | 第 10 节的通过条件 | 状态 |
 | --- | --- |
-| 1. 6 次真实运行全部通过 | **7 次里，计划的 18 项检查全通过的有 3 次：第 2 次（Claude 主 agent）、第 5 次（Codex 主 agent）、第 7 次（dsh 组合）。** 第 7 次之后加了 2 项检查（共 20 项）：`merged-values`（保存的值是你的答复）和 `reviewer-read`（审阅 agent 读过文件，发现 8）。按 20 项，只有第 5 次全通过；第 2、7 次的审阅 agent（Codex）没有读文件，第 7 次的值也不对（runner 的答复造成）。**你的决定（2026-12-08）：第 2、7 次算通过**（按计划的 18 项），剩下的运行用 20 项。第 8 次（Claude 主 agent）因发现 9 失败，已修正；第 9 次 19/20，因发现 10（Codex 审阅 agent 没有 shell，要你决定）失败。还要：Claude 主 agent 1 次、Codex 主 agent 1 次、dsh 组合 1 次（Codex 审阅的两种组合各有一次能验证发现 8 的修正）。第 1、3 次因 runner 的规则失败；第 4、6 次因 C3Code 的问题（发现 5、7）失败。发现 4–9 都已修正（第 6 节）。界面实际操作（模拟 agent）发现的 3 个问题已修正（第 4 节） |
+| 1. 6 次真实运行全部通过 | **7 次里，计划的 18 项检查全通过的有 3 次：第 2 次（Claude 主 agent）、第 5 次（Codex 主 agent）、第 7 次（dsh 组合）。** 第 7 次之后加了 2 项检查（共 20 项）：`merged-values`（保存的值是你的答复）和 `reviewer-read`（审阅 agent 读过文件，发现 8）。按 20 项，只有第 5 次全通过；第 2、7 次的审阅 agent（Codex）没有读文件，第 7 次的值也不对（runner 的答复造成）。**你的决定（2026-12-08）：第 2、7 次算通过**（按计划的 18 项），剩下的运行用 20 项。第 8 次（Claude 主 agent）因发现 9 失败，已修正；第 9 次 19/20，因发现 10（Codex 审阅 agent 没有 shell）失败，按你的决定已修正。还要：Claude 主 agent 1 次、Codex 主 agent 1 次、dsh 组合 1 次（Codex 审阅的两种组合各有一次能验证发现 8 的修正）。第 1、3 次因 runner 的规则失败；第 4、6 次因 C3Code 的问题（发现 5、7）失败。发现 4–9 都已修正（第 6 节）。界面实际操作（模拟 agent）发现的 3 个问题已修正（第 4 节） |
 | 2. 6.2 的 12 条每条有证据 | 第 2 节：已有测试的列出来了；第 1、3、5、9、12 条还缺真实运行的部分 |
 | 3. 偏差 3.2 有结论、回放换成录制的 | **3.2 有结论**：保持现在的顺序。**3.3 按你的决定**：M5 的回放保持原样（仍标「重建」），另加「录制的原文」测试，真实 Claude Code 和 Codex 发出的每一行 C3Code 都认得（第 7 节） |
 | 4. 版本和文档写完、你看过 | 写好了，等你看：[docs/install.md](docs/install.md)（需要什么、登录、`pnpm c3code init`、启动和打开）、[docs/limitations.md](docs/limitations.md)（已按 M8 的决定和发现更新：Claude 只用订阅、Codex 的 SQLite 锁文件、只在 macOS 上测试、审阅不能运行测试、第 10 条没有实际测试的部分、dsh 的 key 只给 dsh） |
@@ -96,6 +96,8 @@ Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 
 第 7 次真实运行后的修正（发现 8、runner 的规则和两项新检查、`m7-server.test.ts` 的「事件时间」）之后，Node 26.13.1：`pnpm check` 通过（contracts 14；server 367 通过、4 跳过；web 66），`pnpm e2e` 通过（235 通过、3 跳过；真实 server 4）。「事件时间」第二次失败时留下了原因：团队在审阅开始后还在继续，第二次读到的事件比第一次多一个；测试改成只比较两次都读到的事件（按 `seq`），不再是偶发。Node 24.22.3（同一提交 aaf1f3e，副本里 `ci/select-node.mjs 24.22.3`、`--frozen-lockfile --offline`）：数字完全相同，`pnpm check` 和 `pnpm e2e` 全部通过。
 
 第 8 次真实运行后的修正（发现 9）和 dsh 的录制原文之后（提交 8f0fabb）：Node 26.13.1 和 24.22.3 上 `pnpm check` 都通过（contracts 14；server 375 通过、4 跳过；web 66）；Node 24.22.3 上 `pnpm e2e` 通过（235 通过、3 跳过；真实 server 4）。
+
+发现 10 的修正（Codex 审阅 agent 有 shell）之后，Node 26.13.1：`pnpm check` 通过（contracts 14；server 376 通过、4 跳过；web 66），`pnpm e2e` 通过（235 通过、3 跳过；真实 server 4）。
 
 ## 6. 真实运行
 
@@ -198,6 +200,7 @@ Node 24.22.3（同一提交 8a20890，在一份副本里用 `ci/select-node.mjs 
 - **发现 10（C3Code，要你决定）：Codex 审阅 agent 根本没有 shell。** C3Code 给主 agent 和审阅 agent 的 Codex 设置都是 `features.shell_tool=false`（只有执行 agent 是 `true`）。Codex 只能用 shell 读文件，所以 M6 的「审阅 agent 读合并结果」对 Codex 从一开始就做不到；发现 8 改说明不够。Claude 审阅 agent 有读文件的工具（plan 模式），不受影响。
   - 建议的修正：Codex 审阅 agent 打开 shell，仍是只读沙箱、没有网络、不继承环境变量；线程的策略和执行 agent 一样用 `untrusted`，Codex 对不是已知只读的命令先问，C3Code 对审阅 agent 的请求一律拒绝（M6 已经这样），所以 `git`、测试、脚本会被拒绝而不是让团队停止。代价：只读的命令能读到文件夹外面的文件（Claude 审阅 agent 的读文件工具本来也能）。
   - 另一个选择：不改，在 `docs/limitations.md` 写明 Codex 做审阅时只看执行 agent 的说法；`reviewer-read` 只要求 Claude 审阅。
+  - **你的决定（2026-12-08）：给 shell。** 已做：Codex 审阅 agent 的设置 `features.shell_tool=true`（共享 `~/.codex` 时用 `-c`，自己的 home 时写在 config.toml），沙箱仍是 `read-only`，线程策略 `untrusted`；主 agent 仍然没有 shell。`apps/server/agents/codexConfig.ts`、`codex-bridge.ts`；说明里的「其他命令会被拒绝」相应改了（`src/prompts.ts`，M5 回放跟着改）。测试 `test/m3-adapters.test.ts`。`docs/limitations.md` 写明了读文件夹外文件的代价。第 9 次不算通过，Claude 主 agent 还要 1 次。
 - Codex 启动 5 次：都是插件返回之后才 `thread/start`（1.9–3.4 秒）。Codex 订阅仍显示本周已用 99%，这次运行没有被限制。
 
 ## 7. M5 留下的两个偏差
