@@ -1,6 +1,6 @@
 /**
  * What the simulated backend says each provider declares. The capabilities are copied from
- * M5's adapters (`apps/server/src/realAdapters.ts`, `acpAdapter.ts`, `adapters.ts`); a test
+ * M5's adapters (`apps/server/src/runtime/chat/realAdapters.ts`, `acpAdapter.ts`, `adapters.ts`); a test
  * against the real server compares them with `ListProviders` (test/server.test.ts).
  */
 import type { Capabilities, Provider, ProviderInfo } from "@c3code/contracts"

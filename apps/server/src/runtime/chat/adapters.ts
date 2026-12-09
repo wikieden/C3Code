@@ -31,7 +31,7 @@ import {
 } from "./adapterKit.ts"
 import type { Capabilities, NoticeId, Provider, TurnOutcome } from "@c3code/contracts"
 import { ACP_CAPABILITIES, acp } from "./acpAdapter.ts"
-import { checkDshProgram } from "./dsh.ts"
+import { checkDshProgram } from "../providers/dsh.ts"
 import { CLAUDE_CAPABILITIES, CODEX_CAPABILITIES, claude, codex } from "./realAdapters.ts"
 
 export type { Access, Adapter, AdapterOptions, AgentSignal, Hello } from "./adapterKit.ts"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { proxyEnv, proxySummary } from "../src/proxy.ts"
+import { proxyEnv, proxySummary } from "../src/infra/proxy.ts"
 
 describe("proxy settings passed to the CLIs", () => {
   it("passes nothing when no proxy is set", () => {

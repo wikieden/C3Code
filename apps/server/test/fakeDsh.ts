@@ -6,7 +6,14 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { ACP_BRIDGE, ASK_PLUGIN, ASK_PLUGIN_LOADED, askPatch, DSH_PATCH, DSH_TESTED_VERSION } from "../src/dsh.ts"
+import {
+  ACP_BRIDGE,
+  ASK_PLUGIN,
+  ASK_PLUGIN_LOADED,
+  askPatch,
+  DSH_PATCH,
+  DSH_TESTED_VERSION,
+} from "../src/runtime/providers/dsh.ts"
 
 const FAKE_ACP = resolve(import.meta.dirname, "fixtures/fake-acp.ts")
 const PLAYER = resolve(import.meta.dirname, "../src/replay/player.ts")

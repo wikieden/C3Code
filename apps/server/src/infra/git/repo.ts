@@ -7,7 +7,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from "
 import { homedir } from "node:os"
 import { isAbsolute, join, relative, resolve } from "node:path"
 import type { GitWarning } from "@c3code/contracts"
-import { overlappingScopes } from "../domain/git.ts"
+import { overlappingScopes } from "../../domain/git.ts"
 import { configuredDrivers, type Git } from "./runner.ts"
 
 const lines = (text: string) => text.split("\n").filter((l) => l !== "")

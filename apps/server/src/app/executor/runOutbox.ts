@@ -5,12 +5,12 @@
 import * as Effect from "effect/Effect"
 import type { Intent } from "@c3code/contracts"
 import type { makeAnswer } from "../approvals/answer.ts"
-import { type Agent, hasEnded, own, type Team } from "../domain/index.ts"
-import type { makeLaunches } from "../supervisor/launches.ts"
-import { launchOf, type Runtime } from "../supervisor/runtime.ts"
-import type { OutboxEntry } from "../TeamStore.ts"
-import type { makeCheckScope } from "./checkScope.ts"
-import type { makeGitSteps } from "./gitSteps.ts"
+import { type Agent, hasEnded, own, type Team } from "../../domain/index.ts"
+import type { makeLaunches } from "../../runtime/launches.ts"
+import { launchOf, type Runtime } from "../../runtime/runtime.ts"
+import type { OutboxEntry } from "../store/TeamStore.ts"
+import type { makeCheckScope } from "../git-flow/checkScope.ts"
+import type { makeGitSteps } from "../git-flow/gitSteps.ts"
 
 type Launches = ReturnType<typeof makeLaunches>
 

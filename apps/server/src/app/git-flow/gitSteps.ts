@@ -7,12 +7,12 @@ import * as Effect from "effect/Effect"
 import { existsSync, mkdirSync } from "node:fs"
 import { join, relative, resolve } from "node:path"
 import { Rejected, type Team, type Unapproved } from "@c3code/contracts"
-import { capabilitiesOf } from "../adapters.ts"
-import { hasEnded, own } from "../domain/index.ts"
-import { mergeable, taskGit, wantedMerge, workerOf } from "../domain/git.ts"
-import { outsideScope } from "../git.ts"
-import { changesView } from "../git/changes.ts"
-import { mergeAll, mergeCommit, mergeTree, moveRef, teamRef } from "../git/merge.ts"
+import { capabilitiesOf } from "../../runtime/chat/adapters.ts"
+import { hasEnded, own } from "../../domain/index.ts"
+import { mergeable, taskGit, wantedMerge, workerOf } from "../../domain/git.ts"
+import { outsideScope } from "../../infra/git.ts"
+import { changesView } from "../../infra/git/changes.ts"
+import { mergeAll, mergeCommit, mergeTree, moveRef, teamRef } from "../../infra/git/merge.ts"
 import {
   changedBetween,
   conflictMarkers,
@@ -20,12 +20,12 @@ import {
   ignoredFingerprint,
   recordWorktree,
   worktreeTree,
-} from "../git/record.ts"
-import { commonDir, configHash, inspectRepo } from "../git/repo.ts"
-import { makeGit } from "../git/runner.ts"
-import { checkLaunch } from "../processes.ts"
-import type { makeLaunches } from "../supervisor/launches.ts"
-import { launchOf, type Runtime } from "../supervisor/runtime.ts"
+} from "../../infra/git/record.ts"
+import { commonDir, configHash, inspectRepo } from "../../infra/git/repo.ts"
+import { makeGit } from "../../infra/git/runner.ts"
+import { checkLaunch } from "../../infra/processes.ts"
+import type { makeLaunches } from "../../runtime/launches.ts"
+import { launchOf, type Runtime } from "../../runtime/runtime.ts"
 
 type Launches = ReturnType<typeof makeLaunches>
 

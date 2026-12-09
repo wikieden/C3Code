@@ -7,7 +7,7 @@ import { spawn } from "node:child_process"
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs"
 import { basename, join } from "node:path"
 import { createInterface } from "node:readline"
-import { redactRaw } from "../../src/store/raw.ts"
+import { redactRaw } from "../../src/app/store/raw.ts"
 
 export const tee = (dir: string, agent: ReadonlyArray<string>) => {
   const agentId = basename(process.cwd())

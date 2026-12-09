@@ -28,11 +28,11 @@ import { randomUUID } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync } from "node:fs"
 import { userInfo } from "node:os"
 import { dirname, join } from "node:path"
-import { proxyEnv, proxySummary } from "../src/proxy.ts"
-import { agentBaseEnv } from "../src/shellEnv.ts"
+import { proxyEnv, proxySummary } from "../src/infra/proxy.ts"
+import { agentBaseEnv } from "../src/infra/shellEnv.ts"
 import { fileURLToPath } from "node:url"
 import { toolsForRole } from "../src/domain/index.ts"
-import { WORKER_TOOLS, WORKER_WRITE_TOOLS } from "../src/adapterKit.ts"
+import { WORKER_TOOLS, WORKER_WRITE_TOOLS } from "../src/runtime/chat/adapterKit.ts"
 import type { Role } from "@c3code/contracts"
 import {
   type BridgeHello,
@@ -202,7 +202,7 @@ const start = async (hello: BridgeHello) => {
   const home = mkdtempSync(join(args["home-root"], "claude-"))
   mkdirSync(join(home, "tmp"), { mode: 0o700 })
   // The user's shell environment, as C3Code gave it to this bridge, without the variables
-  // C3Code keeps for itself (src/shellEnv.ts). What follows replaces the rest.
+  // C3Code keeps for itself (src/infra/shellEnv.ts). What follows replaces the rest.
   const base = agentBaseEnv(process.env)
   // With an API key, no user name either: Claude Code would look for a Keychain login under it.
   const dropped = shared ? [] : ["USER", "LOGNAME"].filter((name) => name in base.env)

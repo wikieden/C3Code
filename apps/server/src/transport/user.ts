@@ -1,7 +1,7 @@
 /**
  * The user's API. Clients use Effect RPC over WebSocket at /rpc (the contracts' `C3Rpcs`);
  * non-browser clients and tests may also use POST /user/command and GET /user/teams/:teamId.
- * Every route here is behind `guard` (security/Security.ts): Host, Origin and the user's
+ * Every route here is behind `guard` (Security.ts): Host, Origin and the user's
  * session are checked before any of this runs.
  */
 import * as Context from "effect/Context"
@@ -26,7 +26,7 @@ import {
   type UserRequest,
   UserRequest as UserRequestSchema,
 } from "@c3code/contracts"
-import { TeamStore } from "../TeamStore.ts"
+import { TeamStore } from "../app/store/TeamStore.ts"
 
 /** Re-checks an agent's processes. The server supplies the result, never the caller. */
 export class Recheck extends Context.Service<

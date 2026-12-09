@@ -3,9 +3,9 @@
  * M6 moves this into the Git layer.
  */
 import * as Effect from "effect/Effect"
-import { own } from "../domain/index.ts"
-import { changedFiles, outsideScope } from "../git.ts"
-import type { Runtime } from "../supervisor/runtime.ts"
+import { own } from "../../domain/index.ts"
+import { changedFiles, outsideScope } from "../../infra/git.ts"
+import type { Runtime } from "../../runtime/runtime.ts"
 
 /** The scope check, built on the shared runtime. */
 export const makeCheckScope = (rt: Runtime) => {

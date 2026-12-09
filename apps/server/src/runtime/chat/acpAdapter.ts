@@ -30,7 +30,7 @@ import {
 } from "./adapterKit.ts"
 import type { ApprovalRequest, Capabilities, TurnOutcome } from "@c3code/contracts"
 import type { Role } from "@c3code/contracts"
-import { instructionsFor, turnText } from "./prompts.ts"
+import { instructionsFor, turnText } from "../prompts.ts"
 
 const forbidden = fault("forbidden-action")
 

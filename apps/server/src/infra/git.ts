@@ -1,6 +1,6 @@
 /**
  * M3's scope rule, and the list of files a task changed for teams without the Git layer.
- * Every git call goes through src/git/runner.ts (M6 plan 2.3).
+ * Every git call goes through src/infra/git/runner.ts (M6 plan 2.3).
  */
 import { join } from "node:path"
 import { makeGit } from "./git/runner.ts"

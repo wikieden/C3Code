@@ -6,8 +6,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
-import { LAUNCH_PATH as SERVER_LAUNCH_PATH } from "../../server/src/security/Security.ts"
-import { LAUNCH_CREDENTIAL_FILE as SERVER_CREDENTIAL_FILE } from "../../server/src/security/files.ts"
+import { LAUNCH_PATH as SERVER_LAUNCH_PATH } from "../../server/src/transport/Security.ts"
+import { LAUNCH_CREDENTIAL_FILE as SERVER_CREDENTIAL_FILE } from "../../server/src/infra/security/files.ts"
 import { isExternalLink, isOwnPage, statusPage } from "../src/pages.ts"
 import {
   LAUNCH_CREDENTIAL_FILE,

@@ -7,7 +7,7 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, w
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
-import { compareOutside, snapshotFolder, snapshotRepo } from "../src/outsideCheck.ts"
+import { compareOutside, snapshotFolder, snapshotRepo } from "../src/infra/outsideCheck.ts"
 
 const dirs: Array<string> = []
 afterEach(() => {

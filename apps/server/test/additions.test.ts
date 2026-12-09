@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import type { Team } from "../src/domain/index.ts"
-import { listProcesses } from "../src/processes.ts"
+import { listProcesses } from "../src/infra/processes.ts"
 import type { LogEntry } from "../sim/script.ts"
 import { isAlive, pause, plan, task, World } from "./harness.ts"
 

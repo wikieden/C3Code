@@ -16,7 +16,7 @@ import {
   GitRefused,
   makeGit,
   parseVersion,
-} from "../src/git/runner.ts"
+} from "../src/infra/git/runner.ts"
 import { makeTrapRepo, snapshotUserRepo, type TrapRepo } from "./gitFixture.ts"
 
 let trap: TrapRepo
@@ -297,8 +297,10 @@ describe("M6 2.3: every git call goes through the runner", () => {
     walk(root)
     expect(files.length).toBeGreaterThan(20)
     const starts = /(execFile|execFileSync|spawn|spawnSync|exec|execSync)\(\s*["'`]git["'`]/
-    const offenders = files.filter((f) => !f.endsWith(join("git", "runner.ts")) && starts.test(readFileSync(f, "utf8")))
+    const offenders = files.filter(
+      (f) => !f.endsWith(join("infra", "git", "runner.ts")) && starts.test(readFileSync(f, "utf8")),
+    )
     expect(offenders).toEqual([])
-    expect(starts.test(readFileSync(join(root, "git", "runner.ts"), "utf8"))).toBe(true)
+    expect(starts.test(readFileSync(join(root, "infra", "git", "runner.ts"), "utf8"))).toBe(true)
   })
 })

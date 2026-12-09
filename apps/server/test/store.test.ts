@@ -9,7 +9,7 @@
  */
 import { DatabaseSync } from "node:sqlite"
 import { afterEach, describe, expect, it } from "vitest"
-import { REDACTED } from "../src/store/raw.ts"
+import { REDACTED } from "../src/app/store/raw.ts"
 import { plan, task, World } from "./harness.ts"
 
 let world: World

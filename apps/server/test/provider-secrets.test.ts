@@ -2,8 +2,8 @@
  * M8 run 6: dsh got no key from the server. Its key is read once and given to dsh alone.
  */
 import { describe, expect, it } from "vitest"
-import { providerSecrets } from "../src/providerSecrets.ts"
-import { agentBaseEnv } from "../src/shellEnv.ts"
+import { providerSecrets } from "../src/infra/providerSecrets.ts"
+import { agentBaseEnv } from "../src/infra/shellEnv.ts"
 
 const program = { command: "node", args: [] }
 

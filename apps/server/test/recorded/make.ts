@@ -19,7 +19,7 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, join, resolve } from "node:path"
-import { TESTED_CLIS } from "../../src/tested.ts"
+import { TESTED_CLIS } from "../../src/runtime/providers/tested.ts"
 
 type Json = null | boolean | number | string | Array<Json> | { [key: string]: Json }
 

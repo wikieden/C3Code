@@ -11,12 +11,12 @@
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
-import type { ProgramConfig } from "./adapters.ts"
+import type { ProgramConfig } from "../chat/adapters.ts"
 
 /** The version tested in M4. Another version is not started until it is tested (M4 plan 8.3, item 5). */
 export const DSH_TESTED_VERSION = "0.2.2-rc.5"
 
-const AGENTS = resolve(import.meta.dirname, "../agents")
+const AGENTS = resolve(import.meta.dirname, "../../../agents")
 export const ASK_PLUGIN = join(AGENTS, "dsh-ask-plugin.mjs")
 /** Turns off subagents, teams, workflows, the web, skills, goals and telemetry (M4 plan 2). */
 export const DSH_PATCH = join(AGENTS, "dsh-c3code.patch.yml")
