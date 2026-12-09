@@ -15,7 +15,7 @@ import { join, relative } from "node:path"
 import { zstdDecompressSync } from "node:zlib"
 import { DatabaseSync } from "node:sqlite"
 import type { Approval, Event, EventEntry, Team, UserCommand } from "@c3code/contracts"
-import { listProcesses } from "../src/processes.ts"
+import { listProcesses } from "../src/infra/processes.ts"
 import { rpcClient } from "../test/rpcClient.ts"
 import {
   bothPaths,

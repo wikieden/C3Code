@@ -31,8 +31,8 @@ import { mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
-import { proxyEnv, proxySummary } from "../src/proxy.ts"
-import { agentBaseEnv } from "../src/shellEnv.ts"
+import { proxyEnv, proxySummary } from "../src/infra/proxy.ts"
+import { agentBaseEnv } from "../src/infra/shellEnv.ts"
 import {
   cliErrorLine,
   configToml,
@@ -388,7 +388,7 @@ const start = async (hello: BridgeHello) => {
   ]
   report.set("access", hello.access)
   // The user's shell environment, as C3Code gave it to this bridge, without the variables
-  // C3Code keeps for itself (src/shellEnv.ts). What follows replaces the rest.
+  // C3Code keeps for itself (src/infra/shellEnv.ts). What follows replaces the rest.
   const base = agentBaseEnv(process.env)
   const env: Record<string, string> = {
     ...base.env,
@@ -505,7 +505,7 @@ const start = async (hello: BridgeHello) => {
     // A reviewer asks too (finding 10): its requests are refused, so commands that are not
     // known reads never run, rather than run in the sandbox and stop the team.
     approvalPolicy: worker || reviewer ? WORKER_THREAD_POLICY : "on-request",
-    // Only the user approves. Any automatic reviewer stops the team (src/realAdapters.ts).
+    // Only the user approves. Any automatic reviewer stops the team (src/runtime/chat/realAdapters.ts).
     approvalsReviewer: "user",
     sandbox: worker ? "workspace-write" : "read-only",
     serviceName: "c3code-m1",

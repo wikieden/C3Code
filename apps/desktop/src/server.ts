@@ -7,7 +7,7 @@
  * - The server is not bundled into the app (the user's decision, 2026-12-08): bundling it would
  *   also ship the Claude Agent SDK, which waits for Anthropic's answer (M8 §6 item 5).
  * - An app opened from the Finder does not get the login shell's environment, so it is read from
- *   `$SHELL -ilc`, as the server reads it for the agents (apps/server/src/shellEnv.ts). The keys
+ *   `$SHELL -ilc`, as the server reads it for the agents (apps/server/src/infra/shellEnv.ts). The keys
  *   in it (ANTHROPIC_API_KEY, DEEPSEEK_API_KEY) then reach the server as they do from a terminal.
  * - The Node is the checkout's pinned one (`corepack pnpm exec node`), not whatever is first on
  *   the PATH, which can be older than C3Code supports.
@@ -18,7 +18,7 @@ import { type ChildProcess, spawn } from "node:child_process"
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, writeSync } from "node:fs"
 import { join } from "node:path"
 
-/** Must match apps/server/src/security/Security.ts and files.ts (test/server.test.ts checks). */
+/** Must match apps/server/src/transport/Security.ts and files.ts (test/server.test.ts checks). */
 export const LAUNCH_PATH = "/auth/launch"
 export const LAUNCH_CREDENTIAL_FILE = "launch-credential"
 

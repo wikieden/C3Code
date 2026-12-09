@@ -17,8 +17,8 @@
  */
 import type { Provider } from "@c3code/contracts"
 import { join, resolve } from "node:path"
-import type { ProgramConfig } from "./adapters.ts"
-import type { DshLaunch } from "./dsh.ts"
+import type { ProgramConfig } from "./runtime/chat/adapters.ts"
+import type { DshLaunch } from "./runtime/providers/dsh.ts"
 
 const AGENTS = resolve(import.meta.dirname, "../agents")
 

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { buildConfig, type InitInput } from "../src/init.ts"
-import { nodeSupported, TESTED_CLIS } from "../src/tested.ts"
+import { nodeSupported, TESTED_CLIS } from "../src/runtime/providers/tested.ts"
 
 const CLI = resolve(import.meta.dirname, "../src/cli.ts")
 const MAIN = resolve(import.meta.dirname, "../src/main.ts")

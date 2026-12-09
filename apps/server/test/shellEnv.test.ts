@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
-import { agentBaseEnv, captureShellEnv, parseEnvOutput } from "../src/shellEnv.ts"
+import { agentBaseEnv, captureShellEnv, parseEnvOutput } from "../src/infra/shellEnv.ts"
 
 const dirs: Array<string> = []
 afterEach(() => {

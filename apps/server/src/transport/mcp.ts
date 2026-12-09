@@ -24,8 +24,8 @@ import {
   type ToolName,
 } from "@c3code/contracts"
 import { own } from "../domain/index.ts"
-import { bearer } from "../security/Security.ts"
-import { type AgentIdentity, TeamStore } from "../TeamStore.ts"
+import { bearer } from "./Security.ts"
+import { type AgentIdentity, TeamStore } from "../app/store/TeamStore.ts"
 
 /** Who is calling. It comes only from the Bearer credential, never from tool arguments. */
 export class CurrentAgent extends Context.Service<

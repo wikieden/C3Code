@@ -11,9 +11,9 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import type { Adapter, AgentSignal, Hello } from "../src/adapterKit.ts"
-import { acp } from "../src/acpAdapter.ts"
-import { claude, codex } from "../src/realAdapters.ts"
+import type { Adapter, AgentSignal, Hello } from "../src/runtime/chat/adapterKit.ts"
+import { acp } from "../src/runtime/chat/acpAdapter.ts"
+import { claude, codex } from "../src/runtime/chat/realAdapters.ts"
 import type { Entry } from "./recorded/make.ts"
 
 const DIR = join(import.meta.dirname, "recorded")

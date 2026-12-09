@@ -7,9 +7,9 @@
  * or checking again. Results that depend on these words do not show that an agent
  * would behave the same way without them.
  */
-import type { Access } from "./adapterKit.ts"
+import type { Access } from "./chat/adapterKit.ts"
 import type { Role } from "@c3code/contracts"
-import { toolsForRole } from "./domain/index.ts"
+import { toolsForRole } from "../domain/index.ts"
 
 const ROLE: Readonly<Record<Role, string>> = {
   lead: "the lead. You plan the work for the goal, answer the workers' questions, and start the review",

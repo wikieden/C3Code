@@ -3,9 +3,9 @@
  */
 import * as Effect from "effect/Effect"
 import type { ApprovalRequest } from "@c3code/contracts"
-import { own } from "../domain/index.ts"
+import { own } from "../../domain/index.ts"
 import { hide } from "../store/raw.ts"
-import type { Runtime } from "../supervisor/runtime.ts"
+import type { Runtime } from "../../runtime/runtime.ts"
 
 /** The approval steps, built on the shared runtime. */
 export const makeAnswer = (rt: Runtime) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { type AgentSignal, makeAdapter } from "../src/adapters.ts"
+import { type AgentSignal, makeAdapter } from "../src/runtime/chat/adapters.ts"
 
 const json = (value: unknown) => JSON.stringify(value)
 const types = (signals: ReadonlyArray<AgentSignal>) =>

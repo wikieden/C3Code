@@ -19,7 +19,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import { existsSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { LAUNCH_PATH, LAUNCH_SCRIPT_PATH, Security } from "../security/Security.ts"
+import { LAUNCH_PATH, LAUNCH_SCRIPT_PATH, Security } from "./Security.ts"
 
 /** Where the built interface is. Null when it has not been built: / then says so. */
 export class WebFiles extends Context.Service<WebFiles, { readonly dir: string | null }>()("c3code/WebFiles") {}

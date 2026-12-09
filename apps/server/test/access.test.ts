@@ -24,10 +24,10 @@ import {
   RouteTable,
   routes,
   WebFiles,
-} from "../src/http.ts"
-import { Security } from "../src/security/Security.ts"
-import * as TeamStore from "../src/TeamStore.ts"
-import { capabilitiesOf } from "../src/adapters.ts"
+} from "../src/transport/http.ts"
+import { Security } from "../src/transport/Security.ts"
+import * as TeamStore from "../src/app/store/TeamStore.ts"
+import { capabilitiesOf } from "../src/runtime/chat/adapters.ts"
 import { mcpClient, plan, task } from "./harness.ts"
 
 const freePort = () =>

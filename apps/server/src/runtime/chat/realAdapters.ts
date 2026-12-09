@@ -48,7 +48,7 @@ import {
   unknown,
 } from "./adapterKit.ts"
 import type { Capabilities, Role, TurnOutcome } from "@c3code/contracts"
-import { instructionsFor, turnText } from "./prompts.ts"
+import { instructionsFor, turnText } from "../prompts.ts"
 
 const unexpectedTurn = fault("unexpected-turn")
 const forbidden = fault("forbidden-action")

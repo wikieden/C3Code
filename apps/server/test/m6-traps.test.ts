@@ -10,7 +10,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { ALLOWED } from "../src/git/runner.ts"
+import { ALLOWED } from "../src/infra/git/runner.ts"
 import { makeTrapRepo, snapshotUserRepo, type TrapRepo } from "./gitFixture.ts"
 import type { World } from "./harness.ts"
 import { autoApprove, filesAt, gitTask, startGitWorld, untilTeam, writes } from "./m6World.ts"

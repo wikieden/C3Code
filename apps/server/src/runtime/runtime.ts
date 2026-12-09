@@ -6,13 +6,13 @@
 import * as Effect from "effect/Effect"
 import * as Queue from "effect/Queue"
 import type { ChildProcess } from "node:child_process"
-import type { Access, Adapter } from "../adapters.ts"
+import type { Access, Adapter } from "./chat/adapters.ts"
 import { type Capabilities, type Command, PROCESS_DETAIL, type Provider } from "@c3code/contracts"
 import type { Agent } from "../domain/index.ts"
-import { McpConnections } from "../http.ts"
-import type { Check, Launch } from "../processes.ts"
-import type { Env } from "../shellEnv.ts"
-import { TeamStore } from "../TeamStore.ts"
+import { McpConnections } from "../transport/http.ts"
+import type { Check, Launch } from "../infra/processes.ts"
+import type { Env } from "../infra/shellEnv.ts"
+import { TeamStore } from "../app/store/TeamStore.ts"
 
 export interface SupervisorOptions {
   readonly mcpUrl: string

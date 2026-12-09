@@ -14,7 +14,7 @@ import {
   WORKER_THREAD_POLICY,
   workerConfigToml,
 } from "../agents/codexConfig.ts"
-import { claude, codex } from "../src/realAdapters.ts"
+import { claude, codex } from "../src/runtime/chat/realAdapters.ts"
 
 const rpc = (message: unknown) => JSON.stringify({ kind: "rpc", message })
 const sdk = (message: unknown) => JSON.stringify({ kind: "sdk", message })

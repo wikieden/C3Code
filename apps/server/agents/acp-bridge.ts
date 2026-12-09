@@ -7,7 +7,7 @@
  *
  * It starts the agent in its own working directory (the worktree), in this process's
  * group, and speaks ACP v1 over the agent's stdin and stdout. Towards C3Code it sends the
- * lines src/acpAdapter.ts reads. The rules (v0.1-plan 5.2, M4-TEST-PLAN.md section 2):
+ * lines src/runtime/chat/acpAdapter.ts reads. The rules (v0.1-plan 5.2, M4-TEST-PLAN.md section 2):
  *
  * - It works only from what `initialize` declares, never from the agent's name. C3Code's
  *   MCP server goes in `session/new` as HTTP when `mcpCapabilities.http` is declared, and

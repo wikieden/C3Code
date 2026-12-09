@@ -136,10 +136,20 @@ describe("M7 3.1: the launch credential is replaced", () => {
     const w = await start({ ttlMs: 2_000 })
     const first = w.launchCredential
     const deadline = Date.now() + 10_000
-    let next = readFileSync(w.tokenPath, "utf8")
+    // writeSecretFile removes the old file before writing the new one, so a read can land
+    // in between and find no file: treat that as "not replaced yet" and keep waiting.
+    const read = () => {
+      try {
+        return readFileSync(w.tokenPath, "utf8")
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return first
+        throw error
+      }
+    }
+    let next = read()
     while (next === first && Date.now() < deadline) {
       await pause(50)
-      next = readFileSync(w.tokenPath, "utf8")
+      next = read()
     }
     expect(next).not.toBe(first)
     expect((await browserSession(w, first)).status).toBe(401)

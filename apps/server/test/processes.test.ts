@@ -8,7 +8,7 @@ import {
   type Proc,
   startTimeOf,
   stopLaunch,
-} from "../src/processes.ts"
+} from "../src/infra/processes.ts"
 import { isAlive, pause, plan, task, World } from "./harness.ts"
 
 const proc = (pid: number, more: Partial<Proc> = {}): Proc => ({

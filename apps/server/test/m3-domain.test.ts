@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest"
 import type { ApprovalRequest, Command, Event } from "@c3code/contracts"
 import { decide, emptyTeam, evolve, type Team } from "../src/domain/index.ts"
-import { capabilitiesOf } from "../src/adapters.ts"
+import { capabilitiesOf } from "../src/runtime/chat/adapters.ts"
 const context = { capabilities: capabilitiesOf() }
 
 const request: ApprovalRequest = { kind: "command", tool: null, command: "ls", cwd: "/w", reason: null, files: null }

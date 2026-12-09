@@ -158,6 +158,14 @@ A1–A6 只搬代码、换导入，不改行为；R1–R3 是改行为的加固�
 | **R3 恢复规则** | 重启后，丢失进程的意图退役（2.1 第 3 条）；测试：在各个崩溃点重启 |
 | **A6 `apps/cli`** | 用户命令搬出 server |
 
+**A1 已完成（2026-12-09）**：
+- 文件搬进 `src/app/`、`src/infra/`、`src/runtime/`（`chat/`、`providers/`）、`src/transport/`；`domain/` 等 A4、`replay/` 等 A4。
+- `apps/server/test/layers.test.ts` 检查第 5 节的规则，现有 23 条违规列为例外，分别标着 A2、A3、A4、A5；违规新增或消失时测试都会失败。
+- 模块约定写进 [apps/server/AGENTS.md](apps/server/AGENTS.md)。
+- 「L5 路由表写明调用者」留给 A2。
+- 两个按旧路径扫描文件的测试改成新路径。`m7-launch.test.ts` 有一处原来就有的竞态：凭据文件被替换的瞬间读不到文件。测试改成把这种情况当作「还没替换」。
+- Node 26.13.1 和 24.22.3 上 `pnpm check`（server 383 通过、4 跳过；web 66；contracts 14）和 `pnpm e2e`（235 通过、3 跳过；另外 4 + 4）都通过。
+
 A1–A5 在 O1 之前做（决定 B）；R1–R3 建议也放在 O1 之前，最晚 R1 要在 O4 之前；A6 可以和 O5 一起做。之后 Orca 路线的 O1–O7 直接接在这些端口上：O1 ptyd 是新进程（2.1 第 5 条），O3–O4 是「终端运行」（第 4、6 条，O4 依赖 R1），O5 是 mailbox + agent 命令端点，O6 走 approvals。
 
 ## 7. 和 T3 Code、Orca 的对比

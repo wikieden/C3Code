@@ -5,7 +5,7 @@
  * in the team's state, and cut to a size (M5's wire budget).
  */
 import type { ChangesView, Team } from "@c3code/contracts"
-import { mergeable } from "../domain/git.ts"
+import { mergeable } from "../../domain/git.ts"
 import type { Git } from "./runner.ts"
 
 /** The diff is cut beyond this many characters. */

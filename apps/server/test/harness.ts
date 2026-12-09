@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import type { Capabilities, Event, Plan, Provider, UserCommand } from "@c3code/contracts"
 import type { Team } from "../src/domain/index.ts"
-import { listProcesses } from "../src/processes.ts"
+import { listProcesses } from "../src/infra/processes.ts"
 import { makeMcpClient } from "../sim/mcp.ts"
 import type { LogEntry, Script } from "../sim/script.ts"
 
