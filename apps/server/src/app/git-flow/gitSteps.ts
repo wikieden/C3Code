@@ -9,7 +9,7 @@ import { join, relative, resolve } from "node:path"
 import { Rejected, type Team, type Unapproved } from "@c3code/contracts"
 import { hasEnded, own } from "@c3code/core"
 import { mergeable, outsideScope, taskGit, teamRef, wantedMerge, workerOf } from "@c3code/core/git"
-import { launchOf, type Executor } from "../executor/executor.ts"
+import { CHECKPOINT_BUDGET_MS, launchOf, type Executor } from "../executor/executor.ts"
 import type { AgentRuntime, GitPort, ProcessPort } from "../ports.ts"
 
 const promise = <A>(f: () => Promise<A>) => Effect.promise(f)
@@ -45,6 +45,15 @@ export const makeGitSteps = (
   const { git, processes } = steps
   const repo = options.repo
   const scratch = (teamId: string) => join(options.workRoot, teamId, ".c3code-index")
+  const budget = options.checkpointBudgetMs ?? CHECKPOINT_BUDGET_MS
+  /** A task's ignored files were not fingerprinted; the flow goes on (checkpoint budget). */
+  const skipped = (
+    teamId: string,
+    taskId: string,
+    attempt: number,
+    stage: "record" | "recheck",
+    reason: "too-many" | "over-budget",
+  ) => system(teamId, { _tag: "RecordCheckpointSkipped", taskId, attempt, stage, reason })
   const load = (teamId: string) => Effect.orDie(store.load(teamId))
   const refValue = (ref: string) =>
     promise(async () => (await git.out(repo!, ["rev-parse", "--verify", "--quiet", ref]))?.trim() ?? null)
@@ -85,7 +94,9 @@ export const makeGitSteps = (
       const reviewer = withReviewer && own(team.agents, "reviewer") !== undefined ? ["reviewer"] : []
       const gone = yield* processesGone(processes, team, [...workers, ...reviewer])
       if (gone !== null) return gone
-      return yield* promise(async () => {
+      // Tasks whose ignored files could not be compared within the budget this time.
+      const overBudget: Array<{ readonly taskId: string; readonly attempt: number }> = []
+      const reason = yield* promise(async () => {
         for (const taskId of taskIds) {
           const worker = workerOf(team, taskId)
           const record = taskGit(g, taskId).record
@@ -96,9 +107,10 @@ export const makeGitSteps = (
           if (now === null) return `could not read task ${taskId}'s worktree`
           if (now !== recorded) return `files in task ${taskId}'s worktree changed after it was recorded`
           if (record.ignoredComplete) {
-            const ignored = await git.ignoredFingerprint(worktree.path)
+            const ignored = await git.ignoredFingerprint(worktree.path, budget)
             if (ignored === null) return `could not read task ${taskId}'s ignored files`
-            if (ignored.hash !== record.ignoredHash) return `ignored files in task ${taskId}'s worktree changed`
+            if (ignored.skipped === "over-budget") overBudget.push({ taskId, attempt: record.attempt })
+            else if (ignored.hash !== record.ignoredHash) return `ignored files in task ${taskId}'s worktree changed`
           }
         }
         const common = await git.commonDir(repo!)
@@ -106,6 +118,8 @@ export const makeGitSteps = (
           return "the repository's config or hooks changed"
         return null
       })
+      for (const task of overBudget) yield* skipped(teamId, task.taskId, task.attempt, "recheck", "over-budget")
+      return reason
     })
 
   /** Plan 2.4 steps 2 to 4: records a delivered task's worktree. The `CheckScope` intent. */
@@ -147,8 +161,13 @@ export const makeGitSteps = (
         scratch: scratch(teamId),
       }),
     )
-    if (made === null) {
-      yield* blocked(teamId, "record", `could not record task ${taskId}'s worktree`, [taskId])
+    if (made === null || made === "timeout") {
+      // A timeout is not retried by itself: the user decides, and is told why (checkpoint budget).
+      const why =
+        made === "timeout"
+          ? `recording task ${taskId}'s worktree took longer than git's time limit`
+          : `could not record task ${taskId}'s worktree`
+      yield* blocked(teamId, "record", why, [taskId])
       return true
     }
     if (!(yield* promise(() => git.moveRef(repo, ref, made.commit, previous)))) {
@@ -156,7 +175,7 @@ export const makeGitSteps = (
       return true
     }
     const changed = (yield* promise(() => git.changedBetween(repo, base, made.commit))) ?? []
-    const ignored = yield* promise(() => git.ignoredFingerprint(worktree.path))
+    const ignored = yield* promise(() => git.ignoredFingerprint(worktree.path, budget))
     // Plan 2.4 step 4: only for agents whose CLI may change files without asking.
     let unapproved: Unapproved | null = null
     if (options.capabilities(worker.provider).gateStrength === "cooperative") {
@@ -189,6 +208,7 @@ export const makeGitSteps = (
       ignoredComplete: ignored?.complete ?? false,
       markers,
     })
+    if (ignored?.skipped != null) yield* skipped(teamId, taskId, task.attempt, "record", ignored.skipped)
     return true
   })
 
@@ -321,6 +341,11 @@ export const makeGitSteps = (
       }),
     )
     if (made === null) return false
+    if (made === "timeout") {
+      const why = "recording your resolution took longer than git's time limit"
+      yield* blocked(teamId, "merge", why, [conflict.taskId])
+      return true
+    }
     yield* system(teamId, { _tag: "RecordResolution", request, commit: made.commit, markers: [] })
     return true
   })

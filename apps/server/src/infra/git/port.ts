@@ -27,7 +27,7 @@ export const gitPort = (options: GitOptions) =>
       identity: (repo) => identity(git, repo),
       recordWorktree: (worktree, record) => recordWorktree(git, worktree, record),
       worktreeTree: (worktree, exclude, scratch) => worktreeTree(git, worktree, exclude, scratch),
-      ignoredFingerprint: (worktree) => ignoredFingerprint(git, worktree),
+      ignoredFingerprint: (worktree, budgetMs) => ignoredFingerprint(git, worktree, budgetMs),
       changedBetween: (cwd, from, to) => changedBetween(git, cwd, from, to),
       conflictMarkers,
       mergeAll: (repo, base, tasks, author) => mergeAll(git, repo, base, tasks, author),

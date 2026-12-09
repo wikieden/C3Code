@@ -45,6 +45,9 @@ export interface ServerOptions {
   /** R2: make the first n attempts of a step fail (`intent:<step>:<n>`), and the first retry pause. */
   readonly failAt?: string
   readonly retryDelayMs?: number
+  /** Checkpoint budget: lower it to make a fixture take longer than its budget. */
+  readonly checkpointBudgetMs?: number
+  readonly gitTimeoutMs?: number
   readonly env?: Readonly<Record<string, string>>
   readonly readyTimeoutMs?: number
   /** Start agents through a separate launcher program. */
@@ -116,6 +119,8 @@ export class World {
       crashAt: options.crashAt,
       failAt: options.failAt,
       retryDelayMs: options.retryDelayMs,
+      checkpointBudgetMs: options.checkpointBudgetMs,
+      gitTimeoutMs: options.gitTimeoutMs,
       workRoot: this.workRoot,
       readyTimeoutMs: options.readyTimeoutMs,
       access: options.access,

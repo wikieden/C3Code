@@ -366,6 +366,9 @@ export const evolve = (team: Team, event: Event): Team => {
       const { effectId: id, intent, state, detail, attempts } = event
       return { ...team, effects: [...team.effects, { id, intent, state, detail, attempts }] }
     }
+    case "CheckpointSkipped":
+      // A fact for the record and the user; the task's record already says what it covers.
+      return team
     case "EffectSettled":
       return { ...team, effects: team.effects.filter((e) => e.id !== event.effectId) }
   }

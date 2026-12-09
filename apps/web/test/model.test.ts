@@ -159,6 +159,15 @@ describe("the conversation", () => {
     expect(last?.kind === "decision" && last.detail).toBe("pnpm test -- test/auth/login.test.ts")
     expect(last?.kind === "decision" && last.note).toBe("先别跑")
   })
+
+  it("shows a checkpoint whose ignored files were skipped, as a line in the record", () => {
+    const world = buildScene("ready")
+    const taskId = Object.keys(world.snapshot(TEAM).team.git!.tasks)[0]!
+    world.system(TEAM, { _tag: "RecordCheckpointSkipped", taskId, attempt: 0, stage: "record", reason: "over-budget" })
+    const items = streamItems(world.snapshot(TEAM).team, world.entries(TEAM)).filter((i) => i.kind === "checkpoint")
+    expect(items).toMatchObject([{ kind: "checkpoint", taskId, stage: "record", reason: "over-budget" }])
+    expect(T.stream.checkpointSkipped("x", "record", "over-budget")).toContain("时间预算")
+  })
 })
 
 describe("messages the user changed (M7 3.3)", () => {

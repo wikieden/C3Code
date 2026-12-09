@@ -347,6 +347,14 @@ export type SystemCommand =
       readonly reason: string
       readonly uncertain: boolean
     }
+  /** Checkpoint budget: part of a task's checkpoint was skipped (see the CheckpointSkipped event). */
+  | {
+      readonly _tag: "RecordCheckpointSkipped"
+      readonly taskId: string
+      readonly attempt: number
+      readonly stage: "record" | "recheck"
+      readonly reason: "too-many" | "over-budget"
+    }
   /** R2, R3: an outbox intent needs the user; `effectId` is its outbox id. */
   | {
       readonly _tag: "RecordEffect"
@@ -624,6 +632,18 @@ export const Event = Schema.Union([
     state: Schema.Literals(["failed", "uncertain"]),
     detail: Schema.NullOr(Schema.String),
     attempts: Schema.Int,
+  }),
+  /**
+   * Checkpoint budget (COMBINED-DESIGN 1.4): a task's ignored files were not fingerprinted,
+   * when it was recorded ("record") or checked again before a merge, review or save
+   * ("recheck"), because there were too many or reading them took longer than the budget.
+   * Those files are not compared. A fact only: the flow goes on, and nothing is retried.
+   */
+  Schema.TaggedStruct("CheckpointSkipped", {
+    taskId: TaskId,
+    attempt: Schema.Int,
+    stage: Schema.Literals(["record", "recheck"]),
+    reason: Schema.Literals(["too-many", "over-budget"]),
   }),
   /** R3: the user's decision. "redo" carries out the same step again, after checking the state again. */
   Schema.TaggedStruct("EffectSettled", { effectId: Schema.Int, choice: EffectChoice }),

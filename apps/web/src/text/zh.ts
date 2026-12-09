@@ -315,6 +315,10 @@ export const T = {
     rework: (by: "lead" | "user", task: string) =>
       by === "user" ? `让任务「${task}」返工` : `主 agent 让任务「${task}」返工`,
     conflictFound: (task: string) => `合并任务「${task}」时有冲突`,
+    checkpointSkipped: (task: string, stage: "record" | "recheck", reason: "too-many" | "over-budget") =>
+      `${stage === "record" ? "记录" : "再次检查"}任务「${task}」时，${
+        reason === "too-many" ? "被忽略的文件太多" : "读取被忽略的文件超出了时间预算"
+      }，这些文件没有记录，之后也不比较。流程照常继续。`,
     resolveChosen: (by: "agent" | "user") => (by === "agent" ? "让执行 agent 按方案解决冲突" : "选择自己解决冲突"),
     resolved: "标记冲突已解决",
     retried: (rerecord: boolean) => (rerecord ? "重新记录改动后再检查" : "再检查一次"),

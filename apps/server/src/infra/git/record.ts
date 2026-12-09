@@ -5,10 +5,10 @@
 import { createHash, randomUUID } from "node:crypto"
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
-import type { Recorded, RecordOptions } from "../../app/ports.ts"
+import type { IgnoredFingerprint, Recorded, RecordOptions } from "../../app/ports.ts"
 import type { Git } from "./runner.ts"
 
-export type { Recorded }
+export type { IgnoredFingerprint, Recorded }
 
 /** Ignored files beyond this many are not compared later; the user is told. */
 export const MAX_IGNORED = 200_000
@@ -32,32 +32,48 @@ export const commitDate = async (git: Git, cwd: string, commit: string): Promise
   return match?.[1] ?? null
 }
 
+/** Thrown inside a record when a git call took longer than its limit. */
+class TimedOut extends Error {}
+
+/** Stdout of a call, or null if git failed; throws TimedOut if it took too long. */
+const step = async (git: Git, cwd: string, args: ReadonlyArray<string>, env: Readonly<Record<string, string>>) => {
+  const result = await git.run({ cwd, args, env })
+  if (result.timedOut === true) throw new TimedOut()
+  return result.code === 0 ? result.stdout : null
+}
+
 /**
  * Writes every file in the worktree that git does not ignore (tracked or not) as a commit
- * with these parents. `exclude`: files the agent's CLI created when it started.
+ * with these parents. `exclude`: files the agent's CLI created when it started. "timeout":
+ * a git call took longer than the runner's limit (a very large worktree); the caller stops
+ * and tells the user, and nothing is retried by itself (COMBINED-DESIGN 1.4).
  */
-export const recordWorktree = async (git: Git, worktree: string, options: RecordOptions): Promise<Recorded | null> => {
+export const recordWorktree = async (
+  git: Git,
+  worktree: string,
+  options: RecordOptions,
+): Promise<Recorded | "timeout" | null> => {
   mkdirSync(options.scratch, { recursive: true, mode: 0o700 })
   const index = join(options.scratch, `index-${randomUUID()}`)
   const env = { GIT_INDEX_FILE: index }
   try {
     // From the worktree's own HEAD, so tracked files that match an ignore rule stay in.
-    if ((await git.out(worktree, ["read-tree", "HEAD"], { env })) === null) return null
+    if ((await step(git, worktree, ["read-tree", "HEAD"], env)) === null) return null
     const pathspec = ["--", ".", ...options.exclude.map((f) => `:(exclude,literal)${f}`)]
-    if ((await git.out(worktree, ["add", "-A", ...pathspec], { env })) === null) return null
-    const tree = (await git.out(worktree, ["write-tree"], { env }))?.trim()
+    if ((await step(git, worktree, ["add", "-A", ...pathspec], env)) === null) return null
+    const tree = (await step(git, worktree, ["write-tree"], env))?.trim()
     if (tree === undefined) return null
     const dates = options.date === undefined ? {} : { GIT_AUTHOR_DATE: options.date, GIT_COMMITTER_DATE: options.date }
-    const commit = (
-      await git.out(
-        worktree,
-        ["commit-tree", tree, ...options.parents.flatMap((p) => ["-p", p]), "-m", options.message],
-        {
-          env: { ...options.author, ...dates },
-        },
-      )
-    )?.trim()
+    const parents = options.parents.flatMap((p) => ["-p", p])
+    const made = await step(git, worktree, ["commit-tree", tree, ...parents, "-m", options.message], {
+      ...options.author,
+      ...dates,
+    })
+    const commit = made?.trim()
     return commit === undefined ? null : { commit, tree }
+  } catch (error) {
+    if (error instanceof TimedOut) return "timeout"
+    throw error
   } finally {
     if (existsSync(index)) rmSync(index, { force: true })
   }
@@ -83,16 +99,30 @@ export const worktreeTree = async (
   }
 }
 
-/** Size and modification time of every ignored file, hashed. `complete` false past MAX_IGNORED. */
+/**
+ * Size and modification time of every ignored file, hashed: the optional part of a
+ * checkpoint. It has a time budget (COMBINED-DESIGN 1.4): past it, the fingerprint is
+ * skipped ("over-budget") rather than tried again, and the ignored files are not compared
+ * later. Past MAX_IGNORED files, only the first ones are hashed ("too-many").
+ */
 export const ignoredFingerprint = async (
   git: Git,
   worktree: string,
-): Promise<{ readonly hash: string; readonly complete: boolean } | null> => {
-  const listed = await git.out(worktree, ["ls-files", "-o", "-i", "--exclude-standard", "-z"])
-  if (listed === null) return null
-  const files = zsplit(listed).toSorted()
+  budgetMs: number,
+): Promise<IgnoredFingerprint | null> => {
+  const deadline = Date.now() + budgetMs
+  const over: IgnoredFingerprint = { hash: "", complete: false, skipped: "over-budget" }
+  const listed = await git.run({
+    cwd: worktree,
+    args: ["ls-files", "-o", "-i", "--exclude-standard", "-z"],
+    timeout: Math.max(1, budgetMs),
+  })
+  if (listed.timedOut === true) return over
+  if (listed.code !== 0) return null
+  const files = zsplit(listed.stdout).toSorted()
   const hash = createHash("sha256")
-  for (const file of files.slice(0, MAX_IGNORED)) {
+  for (const [i, file] of files.slice(0, MAX_IGNORED).entries()) {
+    if (i % 1000 === 0 && Date.now() > deadline) return over
     try {
       const stat = lstatSync(join(worktree, file))
       hash.update(`${file}\0${stat.size}\0${stat.mtimeMs}\0`)
@@ -100,7 +130,9 @@ export const ignoredFingerprint = async (
       hash.update(`${file}\0missing\0`)
     }
   }
-  return { hash: hash.digest("hex"), complete: files.length <= MAX_IGNORED }
+  if (Date.now() > deadline) return over
+  const complete = files.length <= MAX_IGNORED
+  return { hash: hash.digest("hex"), complete, skipped: complete ? null : "too-many" }
 }
 
 /** Files changed between two commits, sorted. */

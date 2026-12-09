@@ -215,13 +215,15 @@ const exec = (options: GitOptions, call: GitCall, settings: ReadonlyArray<string
       {
         cwd: call.cwd,
         env: environment(options, call),
-        timeout: options.timeout ?? 60_000,
+        timeout: call.timeout ?? options.timeout ?? 60_000,
         maxBuffer: 64 * 1024 * 1024,
         encoding: "utf8",
       },
       (error, stdout, stderr) => {
         const code = error === null ? 0 : typeof error.code === "number" ? error.code : -1
-        done({ code, stdout, stderr })
+        // Killed by its time limit; too much output also kills it, but says so in `code`.
+        const timedOut = error !== null && error.killed === true && error.code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER"
+        done({ code, stdout, stderr, timedOut })
       },
     )
     if (call.input !== undefined) child.stdin?.end(call.input)
@@ -273,12 +275,13 @@ export const makeGit = (options: GitOptions): Git => {
     checkCall(options, call)
     const listed = await exec(
       options,
-      { cwd: call.cwd, args: ["config", "--get-regexp", "^(filter|merge|diff)\\."] },
+      { cwd: call.cwd, args: ["config", "--get-regexp", "^(filter|merge|diff)\\."], timeout: call.timeout },
       fixed(),
     )
     // Exit 1 means none are set. Anything else: refuse rather than run without the overrides.
     if (listed.code !== 0 && listed.code !== 1) {
-      return { code: listed.code, stdout: "", stderr: `could not read git config: ${listed.stderr}` }
+      const stderr = `could not read git config: ${listed.stderr}`
+      return { code: listed.code, stdout: "", stderr, timedOut: listed.timedOut }
     }
     return exec(options, call, [...fixed(), ...overrides(configuredDrivers(listed.stdout))])
   }

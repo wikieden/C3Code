@@ -22,6 +22,8 @@ export interface ExecutorOptions {
   readonly crashAt?: string | undefined
   /** R2: how long before a failed step is tried again the first time; it doubles after. Default 1 second. */
   readonly retryDelayMs?: number | undefined
+  /** How long the optional part of a checkpoint may take (CHECKPOINT_BUDGET_MS by default). */
+  readonly checkpointBudgetMs?: number | undefined
   /** Test only: `intent:<step>:<n>` makes the first n attempts of that step fail while this server runs. */
   readonly failAt?: string | undefined
 }
@@ -51,6 +53,13 @@ export const REDOABLE: ReadonlySet<Intent["_tag"]> = new Set([
  */
 export const LAUNCH_BOUND: ReadonlySet<Intent["_tag"]> = new Set(["SendTurn", "AnswerApproval", "FinishLaunch"])
 export const LAUNCH_BOUND_ONCE_BEGUN: ReadonlySet<Intent["_tag"]> = new Set(["StartLaunch", "StopLaunch"])
+
+/**
+ * COMBINED-DESIGN 1.4: the time a checkpoint's optional part (the ignored files'
+ * fingerprint) may take. Past it, that part is skipped and recorded as skipped, and the
+ * flow goes on: a large worktree never makes a checkpoint fail or retry forever.
+ */
+export const CHECKPOINT_BUDGET_MS = 30_000
 
 /** R2: how many times a step is tried in all before it waits for the user. */
 export const MAX_ATTEMPTS = 3

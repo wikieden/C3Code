@@ -29,6 +29,7 @@ A file may import its own layer and the layers below it, never one above.
 - Outbox statuses: `pending`, `started`, `done`, `skipped`, `failed`, `uncertain`, `retired`. Each start counts an attempt. Only `REDOABLE` steps (Git steps that read before they write) are retried, up to `MAX_ATTEMPTS`; any other step that fails or is cut short becomes `uncertain`. `failed` and `uncertain` steps are shown to the user as effects (`TeamView.effects`) until `SettleEffect`.
 - After a restart, steps bound to a launch (`LAUNCH_BOUND`, and `LAUNCH_BOUND_ONCE_BEGUN` once begun) are retired, never replayed.
 - A new step kind must go in exactly one of: `REDOABLE`, `LAUNCH_BOUND`, `LAUNCH_BOUND_ONCE_BEGUN`, or none (then a cut-short one waits for the user).
+- Checkpoint budget: a task's record has a required part (the commit) and an optional part (the ignored files' fingerprint, `CHECKPOINT_BUDGET_MS`). Past the budget the optional part is skipped and a `CheckpointSkipped` fact is recorded; the flow goes on. A git timeout in the required part blocks with that reason and is never retried by itself. Any new costly check of a worktree gets a budget the same way.
 - Every change to the database layout is a new migration in `app/store/migrations.ts`, with a test that migrates an older database. The database is copied next to itself before it is migrated.
 
 ## Module conventions (for new code)
