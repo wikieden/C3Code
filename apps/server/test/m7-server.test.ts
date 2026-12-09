@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect"
 import * as Stream from "effect/Stream"
 import { DatabaseSync } from "node:sqlite"
 import { afterEach, describe, expect, it } from "vitest"
+import { LATEST_VERSION } from "../src/app/store/migrations.ts"
 import { isAlive, plan, task, World } from "./harness.ts"
 import { rpcClient } from "./rpcClient.ts"
 
@@ -61,6 +62,12 @@ describe("M7 3.2: event times", () => {
     await w.untilTeam("the stop", (t) => t.status === "stopped")
     await w.killServer()
     const db = new DatabaseSync(w.dbPath)
+    // Undo version 3 (R1, R2), then version 2.
+    db.exec(`DROP TABLE late_writes;
+      ALTER TABLE outbox DROP COLUMN attempt_count;
+      ALTER TABLE outbox DROP COLUMN last_error;
+      ALTER TABLE outbox DROP COLUMN available_at;
+      UPDATE projections SET team = json_remove(team, '$.effects');`)
     db.exec("ALTER TABLE events DROP COLUMN at")
     db.exec("PRAGMA user_version = 1")
     db.close()
@@ -69,7 +76,7 @@ describe("M7 3.2: event times", () => {
     expect(upgraded.length).toBeGreaterThan(events.length)
     expect(upgraded.every((e) => e.at === null)).toBe(true)
     const check = new DatabaseSync(w.dbPath, { readOnly: true })
-    expect((check.prepare("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(2)
+    expect((check.prepare("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(LATEST_VERSION)
     check.close()
   }, 60_000)
 })

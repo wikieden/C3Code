@@ -1,7 +1,9 @@
 /**
  * M5 pass criterion 7: the server is killed right after each kind of outbox intent is marked
- * started. After the restart the intent is "uncertain", it is not carried out again, and the
- * team waits for the user. Simulated agents (sim/), the real server, SQLite and git.
+ * started. After the restart the intent is not carried out again, and the team waits for
+ * the user. R3: an intent that acted on a launch is "retired" (the restart ended the launch;
+ * the state it left is what the user acts on). Simulated agents (sim/), the real server,
+ * SQLite and git.
  */
 import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
@@ -103,12 +105,16 @@ const crashAt = async (
     // M6 decision 9: a Git step is carried out again, never left uncertain.
     expect(after.filter((e) => e.status === "uncertain")).toEqual([])
   } else {
-    // The one that had begun is uncertain; it is never begun again.
-    expect(after.filter((e) => e.status === "uncertain").map((e) => e.intent)).toEqual(started.map((e) => e.intent))
+    // R3: the one that had begun acted on a launch the restart ended. It is retired, never
+    // begun again, and the state it left is what the user acts on (no card of its own).
+    expect(after.filter((e) => e.status === "retired").map((e) => e.intent)).toEqual(started.map((e) => e.intent))
+    expect(after.filter((e) => e.status === "uncertain")).toEqual([])
   }
   // A redone step may be running again already.
   if (options.redone !== true) expect(after.filter((e) => e.status === "started")).toEqual([])
-  return { team: await world.team() }
+  const team = await world.team()
+  expect(team.effects).toEqual([])
+  return { team }
 }
 
 const pendingApproval = () =>

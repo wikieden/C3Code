@@ -89,6 +89,7 @@ describe("rule 5: an unknown stored event stops processing", () => {
       worktrees: {},
       scopes: {},
       git: null,
+      effects: [],
     })
     expect(decodes(TeamView, { ...team, status: "paused" })).toBe(false)
   })

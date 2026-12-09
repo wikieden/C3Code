@@ -1,9 +1,9 @@
 /**
  * M6 pass criterion 11 (decision 9): the server is killed right after each new kind of Git
  * intent is marked started. After the restart, a step that changes only C3Code's own
- * worktrees and refs is carried out again, once; FinishLaunch follows M5's rule (uncertain);
- * a save is never redone by itself, and a branch it may have written is recognized, not
- * written twice or overwritten. Nothing is merged twice, and no half-written ref is left.
+ * worktrees and refs is carried out again, once; FinishLaunch follows M5's rule (retired,
+ * R3); a save is never redone by itself: it waits for the user's decision (R3), and a branch
+ * it may have written is recognized, not written twice or overwritten. Nothing is merged twice, and no half-written ref is left.
  * (CheckScope, which records a delivery, is in crash.test.ts.)
  */
 import { existsSync, rmSync, writeFileSync } from "node:fs"
@@ -101,14 +101,15 @@ describe("M6 criterion 11: a crash after a Git intent has begun", () => {
     expect(entries().map((e) => e.status)).toEqual(["done"])
   })
 
-  it("FinishLaunch: uncertain, as M5's agent steps are; nothing is recorded by itself", async () => {
+  it("FinishLaunch: retired, as M5's agent steps are (R3); nothing is recorded by itself", async () => {
     const { w, entries } = await crashAt("FinishLaunch", "worker", oneTask, async (live) => {
       await live.begin()
       await until("the crash", () => false)(live)
     })
-    expect(entries().map((e) => e.status)).toContain("uncertain")
+    expect(entries().map((e) => e.status)).toContain("retired")
     const team = await w.team()
     expect(team.git!.tasks.api?.record ?? null).toBeNull()
+    expect(team.effects).toEqual([])
   })
 
   it("MergeTasks: merged once, and C3Code's ref is the merged result", async () => {
@@ -191,7 +192,7 @@ describe("M6 criterion 11: a crash after a Git intent has begun", () => {
     expect(await count(w, "ReviewChecked")).toBe(1)
   })
 
-  it("SaveBranch: not redone by itself; saving again writes the branch once, or recognizes it", async () => {
+  it("SaveBranch: not redone by itself; the user's redo writes the branch once, or recognizes it (R3)", async () => {
     let newFiles: ReadonlyArray<string> = []
     const { w, repo, entries } = await crashAt("SaveBranch", "lead", oneTask, async (live) => {
       await live.begin()
@@ -203,12 +204,18 @@ describe("M6 criterion 11: a crash after a Git intent has begun", () => {
     expect(entries().map((e) => e.status)).toEqual(["uncertain"])
     const team = await untilTeam(w, "the uncertain save", (t) => (t.git?.save?.status === "uncertain" ? t : null))
     expect(() => gitIn(repo, "rev-parse", "--verify", "--quiet", "refs/heads/saved")).toThrow()
+    // It waits for the user's decision, and meanwhile the result cannot be saved.
+    expect(team.effects.map((e) => [e.intent._tag, e.state])).toEqual([["SaveBranch", "uncertain"]])
+    expect((await w.user({ _tag: "SaveResult", branch: "saved", newFiles })).status).toBe(409)
 
-    // As if the crash had come just after the branch was written: saving again recognizes it.
+    // As if the crash had come just after the branch was written: redoing it recognizes it.
     gitIn(repo, "update-ref", "refs/heads/saved", team.git!.merge.commit!, "")
-    expect((await w.user({ _tag: "SaveResult", branch: "saved", newFiles })).status).toBe(200)
+    const effectId = team.effects[0]!.id
+    expect((await w.user({ _tag: "SettleEffect", effectId, choice: "redo" })).status).toBe(200)
     const saved = await untilTeam(w, "the save", (t) => (t.git?.save?.status === "saved" ? t.git.save : null))
     expect(saved.commit).toBe(team.git!.merge.commit)
     expect(gitIn(repo, "rev-parse", "refs/heads/saved")).toBe(team.git!.merge.commit)
+    expect((await w.team()).effects).toEqual([])
+    expect(entries().map((e) => e.status)).toEqual(["uncertain", "done"])
   })
 })

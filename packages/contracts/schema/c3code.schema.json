@@ -507,6 +507,36 @@
                   "_tag": {
                     "type": "string",
                     "enum": [
+                      "SettleEffect"
+                    ]
+                  },
+                  "effectId": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "choice": {
+                    "type": "string",
+                    "enum": [
+                      "redo",
+                      "done",
+                      "abandon"
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "effectId",
+                  "choice"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
                       "RecheckAgent"
                     ]
                   },
@@ -2594,6 +2624,376 @@
               "uncertain"
             ],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "EffectHeld"
+                ]
+              },
+              "effectId": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "intent": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "_tag": {
+                        "type": "string",
+                        "enum": [
+                          "StartLaunch"
+                        ]
+                      },
+                      "agentId": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "_tag",
+                      "agentId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "_tag": {
+                        "type": "string",
+                        "enum": [
+                          "SendTurn"
+                        ]
+                      },
+                      "agentId": {
+                        "type": "string"
+                      },
+                      "launchId": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "_tag",
+                      "agentId",
+                      "launchId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "_tag": {
+                        "type": "string",
+                        "enum": [
+                          "AnswerApproval"
+                        ]
+                      },
+                      "approvalId": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "_tag",
+                      "approvalId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "_tag": {
+                        "type": "string",
+                        "enum": [
+                          "StopLaunch"
+                        ]
+                      },
+                      "agentId": {
+                        "type": "string"
+                      },
+                      "launchId": {
+                        "type": "string"
+                      },
+                      "pid": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "_tag",
+                      "agentId",
+                      "launchId",
+                      "pid"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "_tag": {
+                        "type": "string",
+                        "enum": [
+                          "CheckScope"
+                        ]
+                      },
+                      "taskId": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "_tag",
+                      "taskId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "_tag": {
+                        "type": "string",
+                        "enum": [
+                          "InspectRepo"
+                        ]
+                      },
+                      "version": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "_tag",
+                      "version"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "_tag": {
+                        "type": "string",
+                        "enum": [
+                          "FinishLaunch"
+                        ]
+                      },
+                      "agentId": {
+                        "type": "string"
+                      },
+                      "launchId": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "_tag",
+                      "agentId",
+                      "launchId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "_tag": {
+                        "type": "string",
+                        "enum": [
+                          "MergeTasks"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "_tag"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "_tag": {
+                        "type": "string",
+                        "enum": [
+                          "PrepareRework"
+                        ]
+                      },
+                      "taskId": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "_tag",
+                      "taskId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "_tag": {
+                        "type": "string",
+                        "enum": [
+                          "PrepareConflict"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "_tag"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "_tag": {
+                        "type": "string",
+                        "enum": [
+                          "RecordResolution"
+                        ]
+                      },
+                      "request": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "_tag",
+                      "request"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "_tag": {
+                        "type": "string",
+                        "enum": [
+                          "PrepareReview"
+                        ]
+                      },
+                      "commit": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "_tag",
+                      "commit"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "_tag": {
+                        "type": "string",
+                        "enum": [
+                          "CheckReview"
+                        ]
+                      },
+                      "commit": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "_tag",
+                      "commit"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "_tag": {
+                        "type": "string",
+                        "enum": [
+                          "SaveBranch"
+                        ]
+                      },
+                      "request": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "_tag",
+                      "request"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "failed",
+                  "uncertain"
+                ]
+              },
+              "detail": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "attempts": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "_tag",
+              "effectId",
+              "intent",
+              "state",
+              "detail",
+              "attempts"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "EffectSettled"
+                ]
+              },
+              "effectId": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "choice": {
+                "type": "string",
+                "enum": [
+                  "redo",
+                  "done",
+                  "abandon"
+                ]
+              }
+            },
+            "required": [
+              "_tag",
+              "effectId",
+              "choice"
+            ],
+            "additionalProperties": false
           }
         ]
       },
@@ -4669,6 +5069,376 @@
                   "uncertain"
                 ],
                 "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "EffectHeld"
+                    ]
+                  },
+                  "effectId": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "intent": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "_tag": {
+                            "type": "string",
+                            "enum": [
+                              "StartLaunch"
+                            ]
+                          },
+                          "agentId": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "_tag",
+                          "agentId"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "_tag": {
+                            "type": "string",
+                            "enum": [
+                              "SendTurn"
+                            ]
+                          },
+                          "agentId": {
+                            "type": "string"
+                          },
+                          "launchId": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "_tag",
+                          "agentId",
+                          "launchId"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "_tag": {
+                            "type": "string",
+                            "enum": [
+                              "AnswerApproval"
+                            ]
+                          },
+                          "approvalId": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "_tag",
+                          "approvalId"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "_tag": {
+                            "type": "string",
+                            "enum": [
+                              "StopLaunch"
+                            ]
+                          },
+                          "agentId": {
+                            "type": "string"
+                          },
+                          "launchId": {
+                            "type": "string"
+                          },
+                          "pid": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "_tag",
+                          "agentId",
+                          "launchId",
+                          "pid"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "_tag": {
+                            "type": "string",
+                            "enum": [
+                              "CheckScope"
+                            ]
+                          },
+                          "taskId": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "_tag",
+                          "taskId"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "_tag": {
+                            "type": "string",
+                            "enum": [
+                              "InspectRepo"
+                            ]
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "_tag",
+                          "version"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "_tag": {
+                            "type": "string",
+                            "enum": [
+                              "FinishLaunch"
+                            ]
+                          },
+                          "agentId": {
+                            "type": "string"
+                          },
+                          "launchId": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "_tag",
+                          "agentId",
+                          "launchId"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "_tag": {
+                            "type": "string",
+                            "enum": [
+                              "MergeTasks"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "_tag"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "_tag": {
+                            "type": "string",
+                            "enum": [
+                              "PrepareRework"
+                            ]
+                          },
+                          "taskId": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "_tag",
+                          "taskId"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "_tag": {
+                            "type": "string",
+                            "enum": [
+                              "PrepareConflict"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "_tag"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "_tag": {
+                            "type": "string",
+                            "enum": [
+                              "RecordResolution"
+                            ]
+                          },
+                          "request": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "_tag",
+                          "request"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "_tag": {
+                            "type": "string",
+                            "enum": [
+                              "PrepareReview"
+                            ]
+                          },
+                          "commit": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "_tag",
+                          "commit"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "_tag": {
+                            "type": "string",
+                            "enum": [
+                              "CheckReview"
+                            ]
+                          },
+                          "commit": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "_tag",
+                          "commit"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "_tag": {
+                            "type": "string",
+                            "enum": [
+                              "SaveBranch"
+                            ]
+                          },
+                          "request": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "_tag",
+                          "request"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "failed",
+                      "uncertain"
+                    ]
+                  },
+                  "detail": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "attempts": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "effectId",
+                  "intent",
+                  "state",
+                  "detail",
+                  "attempts"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "EffectSettled"
+                    ]
+                  },
+                  "effectId": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "choice": {
+                    "type": "string",
+                    "enum": [
+                      "redo",
+                      "done",
+                      "abandon"
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "effectId",
+                  "choice"
+                ],
+                "additionalProperties": false
               }
             ]
           },
@@ -6184,6 +6954,342 @@
                     "type": "null"
                   }
                 ]
+              },
+              "effects": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "intent": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "StartLaunch"
+                              ]
+                            },
+                            "agentId": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "agentId"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "SendTurn"
+                              ]
+                            },
+                            "agentId": {
+                              "type": "string"
+                            },
+                            "launchId": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "agentId",
+                            "launchId"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "AnswerApproval"
+                              ]
+                            },
+                            "approvalId": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "approvalId"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "StopLaunch"
+                              ]
+                            },
+                            "agentId": {
+                              "type": "string"
+                            },
+                            "launchId": {
+                              "type": "string"
+                            },
+                            "pid": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "agentId",
+                            "launchId",
+                            "pid"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "CheckScope"
+                              ]
+                            },
+                            "taskId": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "taskId"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "InspectRepo"
+                              ]
+                            },
+                            "version": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "version"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "FinishLaunch"
+                              ]
+                            },
+                            "agentId": {
+                              "type": "string"
+                            },
+                            "launchId": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "agentId",
+                            "launchId"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "MergeTasks"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "_tag"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "PrepareRework"
+                              ]
+                            },
+                            "taskId": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "taskId"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "PrepareConflict"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "_tag"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "RecordResolution"
+                              ]
+                            },
+                            "request": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "request"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "PrepareReview"
+                              ]
+                            },
+                            "commit": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "commit"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "CheckReview"
+                              ]
+                            },
+                            "commit": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "commit"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "SaveBranch"
+                              ]
+                            },
+                            "request": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "request"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "failed",
+                        "uncertain"
+                      ]
+                    },
+                    "detail": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "attempts": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "intent",
+                    "state",
+                    "detail",
+                    "attempts"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
             "required": [
@@ -6203,7 +7309,8 @@
               "unapproved",
               "worktrees",
               "scopes",
-              "git"
+              "git",
+              "effects"
             ],
             "additionalProperties": false
           }

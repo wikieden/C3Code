@@ -42,6 +42,9 @@ const freePort = () =>
 
 export interface ServerOptions {
   readonly crashAt?: string
+  /** R2: make the first n attempts of a step fail (`intent:<step>:<n>`), and the first retry pause. */
+  readonly failAt?: string
+  readonly retryDelayMs?: number
   readonly env?: Readonly<Record<string, string>>
   readonly readyTimeoutMs?: number
   /** Start agents through a separate launcher program. */
@@ -111,6 +114,8 @@ export class World {
       dataDir: this.dataDir,
       providers: { "sim-a": agent("sim-a"), "sim-b": agent("sim-b"), ...options.extraProviders },
       crashAt: options.crashAt,
+      failAt: options.failAt,
+      retryDelayMs: options.retryDelayMs,
       workRoot: this.workRoot,
       readyTimeoutMs: options.readyTimeoutMs,
       access: options.access,

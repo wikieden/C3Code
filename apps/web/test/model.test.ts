@@ -72,6 +72,14 @@ describe("pending items (one at a time, ui-design 2 and 5)", () => {
     expect(kinds("outside")).toEqual(["outside"])
     expect(kinds("unconfirmed")).toEqual(["unconfirmed"])
     expect(kinds("blocked")).toEqual(["blocked"])
+    // R2, R3: a held step, with what C3Code knows about it.
+    expect(kinds("effect")).toEqual(["effect"])
+    const held = pendingItems(at("effect").team, at("effect").entries)[0]
+    expect(held?.kind === "effect" && [held.id, held.effect.state, held.effect.attempts]).toEqual([
+      "effect:41",
+      "failed",
+      3,
+    ])
     expect(kinds("agent-stopped")).toEqual(["agent-stopped"])
     // M8: a process that ended on its own gets the same card, worded for it.
     const e = at("agent-exited")

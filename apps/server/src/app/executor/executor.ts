@@ -6,7 +6,7 @@
 import * as Effect from "effect/Effect"
 import * as Queue from "effect/Queue"
 import type * as Scope from "effect/Scope"
-import { type Capabilities, type Command, PROCESS_DETAIL, type Provider } from "@c3code/contracts"
+import { type Capabilities, type Command, type Intent, PROCESS_DETAIL, type Provider } from "@c3code/contracts"
 import type { Agent } from "@c3code/core"
 import type { Check, Launch } from "../ports.ts"
 import { TeamStore } from "../store/TeamStore.ts"
@@ -20,7 +20,40 @@ export interface ExecutorOptions {
   readonly capabilities: (provider: Provider) => Capabilities
   /** Test only: forces the server to crash here, for this role. */
   readonly crashAt?: string | undefined
+  /** R2: how long before a failed step is tried again the first time; it doubles after. Default 1 second. */
+  readonly retryDelayMs?: number | undefined
+  /** Test only: `intent:<step>:<n>` makes the first n attempts of that step fail while this server runs. */
+  readonly failAt?: string | undefined
 }
+
+/**
+ * M6 decision 9: Git steps that read the repository again before they write, and write only
+ * what is missing. Doing one again is safe, so one cut short by a crash is done again, and
+ * one that failed is tried again (R2), up to MAX_ATTEMPTS times in all.
+ */
+export const REDOABLE: ReadonlySet<Intent["_tag"]> = new Set([
+  "InspectRepo",
+  "CheckScope",
+  "MergeTasks",
+  "PrepareRework",
+  "PrepareConflict",
+  "RecordResolution",
+  "PrepareReview",
+  "CheckReview",
+])
+
+/**
+ * R3 (ARCHITECTURE-PLAN 2.1 rule 3): steps that act on one launch through its runtime. A
+ * restart ends every launch, so these are retired, never replayed, whether they were begun
+ * or not; the state the restart leaves (an agent "unknown" or "interrupted", a turn not
+ * sent) is what the user acts on. Starting and stopping are retired only once begun: one not
+ * begun checks the state again, as every step does.
+ */
+export const LAUNCH_BOUND: ReadonlySet<Intent["_tag"]> = new Set(["SendTurn", "AnswerApproval", "FinishLaunch"])
+export const LAUNCH_BOUND_ONCE_BEGUN: ReadonlySet<Intent["_tag"]> = new Set(["StartLaunch", "StopLaunch"])
+
+/** R2: how many times a step is tried in all before it waits for the user. */
+export const MAX_ATTEMPTS = 3
 
 export type Work =
   | { readonly type: "changed"; readonly teamId: string }

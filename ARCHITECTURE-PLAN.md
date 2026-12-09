@@ -181,6 +181,23 @@ A1–A6 只搬代码、换导入，不改行为；R1–R3 是改行为的加固�
 - `ci/pnpm-lock.node24.yaml` 跟着加了 `@c3code/core`，和主锁文件只差 Node。
 - 检查只在最后跑了一次：Node 26.13.1 和 24.22.3 上，`pnpm check`（server 387 通过、4 跳过；web 66；contracts 14）和 `pnpm e2e`（235 通过、3 跳过；另外 4 + 4）都通过。
 
+**R1–R3 已完成（2026-12-09，一起做，最后一起跑检查）**：
+- **R1 条件写入**：core 的 `lateReason` 是写入的前提：agent 的调用要是当前的 launch；系统命令里的 launch 要是这个 agent 当前的 launch（一次 launch 就是一个进程）；`TurnStarted`、`TurnEnded` 的 turn 要是当前的 turn。`TeamStore.execute` 在同一个事务里先查它：不成立就拒绝，在新表 `late_writes` 记一条（时间、谁、哪个命令、agent、launch、原因；不记命令内容），日志里记「late, ignored」，状态不变。`decide` 也查同一个前提，拒绝时标 `late`。
+- **R2 次数和错误**：数据库第 3 版：`outbox` 加 `attempt_count`、`last_error`、`available_at`；加 `late_writes` 表；投影加 `effects`。迁移前用 SQLite 的 `VACUUM INTO` 把旧库复制到旁边（`c3code.db.v2.backup`，只有本用户能读；已有同名副本时名字里加时间），以后每次改表结构都这样（第 11 节第 3 条）。
+  - 每次开始一步都记一次次数。出错时记下错误（去掉密钥，最多 500 字）。读仓库后再写的 Git 步骤（`REDOABLE`）隔一段时间重试，间隔每次加倍（默认 1 秒起），一共最多 3 次；这期间这个团队后面的步骤也等着，顺序不变。到上限后变成「失败」，出卡片等你决定。
+  - 别的步骤（启动、发消息、保存等）可能已经做了一半，不自动重试：出错一次就变成「结果未知」，出卡片。
+  - **执行前落盘**：把一步标为「开始」写不进数据库，这一步就不做；执行器把这一项记一条错误日志，接着处理下一项（以前这种错误会让执行器停掉）。测试用 SQLite 触发器让写入失败：agent 不启动、合并不执行、日志里有错误；数据库恢复后下一次变化照常启动。
+- **R3 恢复规则**：重启后：
+  - 绑定在某个 launch 上的步骤（`SendTurn`、`AnswerApproval`、`FinishLaunch`，不管开始没开始；`StartLaunch`、`StopLaunch` 已经开始的）标为「退役」（`retired`），不重放；重启已经结束了所有 launch，你按它们留下的状态处理（agent「未知」或「中断」、消息没发出去），不另出卡片。
+  - 已经开始的 Git 步骤照 M6 决定 9 重新读仓库再做一次（不会做两次）。
+  - 其他已经开始的步骤（现在只有保存分支）标为「结果未知」，出卡片：**重做**（同一步重新进 outbox，执行前照常先查状态；保存会认出已经写好的分支）、**当作已完成**、**放弃**。
+  - 「失败」和「结果未知」的卡片在 `TeamView.effects` 里（事件 `EffectHeld`、`EffectSettled`，用户命令 `SettleEffect`）。有卡片没处理时，不能开始审阅，也不能保存结果：「结果未知」不算通过的证据。
+- **和第 12 节的差别**：第 12 节说合并崩溃后出卡片。这里照 2.1 第 3 条「started 的按记录的状态判断」和 M6 决定 9：合并步骤重新读仓库，只写缺的部分，所以不会合并两次，也不需要卡片；只有判断不了的（保存分支）出卡片。C3Code 现在没有推送步骤。
+- 界面：托盘里多一种卡片（「这一步等你决定」，三个按钮），场景 `effect`。
+- 测试：`apps/server/test/r1-r3.test.ts`（11 条）；`crash.test.ts`、`m6-crash.test.ts` 改成新规则（退役；保存要先处理卡片）。只测试用的开关：`failAt`（让某一步前 n 次失败）、`retryDelayMs`。
+- `m7-server.test.ts` 里模拟 M7 之前的数据库时，也要先撤掉第 3 版。
+- 检查只在最后跑了一次：Node 26.13.1 和 24.22.3 上，`pnpm check`（server 398 通过、4 跳过；web 67；contracts 14）和 `pnpm e2e`（239 通过、3 跳过；另外 4 + 4；新场景 `effect` 多了 4 条）都通过。
+
 A1–A5 在 O1 之前做（决定 B）；R1–R3 建议也放在 O1 之前，最晚 R1 要在 O4 之前；A6 可以和 O5 一起做。之后 Orca 路线的 O1–O7 直接接在这些端口上：O1 ptyd 是新进程（2.1 第 5 条），O3–O4 是「终端运行」（第 4、6 条，O4 依赖 R1），O5 是 mailbox + agent 命令端点，O6 走 approvals。
 
 ## 7. 和 T3 Code、Orca 的对比

@@ -361,6 +361,13 @@ export const evolve = (team: Team, event: Event): Team => {
       return patchSave(team, event.request, { status: "saved", commit: event.commit, moved: event.moved })
     case "SaveFailed":
       return patchSave(team, event.request, { status: event.uncertain ? "uncertain" : "failed", detail: event.reason })
+    case "EffectHeld": {
+      if (team.effects.some((e) => e.id === event.effectId)) return team
+      const { effectId: id, intent, state, detail, attempts } = event
+      return { ...team, effects: [...team.effects, { id, intent, state, detail, attempts }] }
+    }
+    case "EffectSettled":
+      return { ...team, effects: team.effects.filter((e) => e.id !== event.effectId) }
   }
 }
 

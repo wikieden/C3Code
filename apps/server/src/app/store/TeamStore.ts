@@ -19,7 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient"
 import type { SqlError } from "effect/sql/SqlError"
 import { createHash } from "node:crypto"
 import { chmodSync, existsSync } from "node:fs"
-import { type DecideContext, decide, emptyTeam, evolve, isCurrentAgent, own, type Team } from "@c3code/core"
+import { type DecideContext, decide, emptyTeam, evolve, isCurrentAgent, lateReason, own, type Team } from "@c3code/core"
 import { migrate } from "./migrations.ts"
 import { type RawEntry, redactRaw } from "./raw.ts"
 
@@ -31,14 +31,36 @@ export interface AgentIdentity {
 
 export type StoreError = Rejected | SqlError | Schema.SchemaError
 
-/** An outbox row. `started` means the executor began it; it is never begun twice. */
+/**
+ * An outbox row. `started` means the executor began it; a start is never repeated by itself.
+ * `attempts` counts the starts; `availableAt` is when a failed one may be tried again (R2).
+ */
 export interface OutboxEntry {
   readonly id: number
   readonly teamId: string
   readonly intent: Intent
+  readonly attempts: number
+  readonly lastError: string | null
+  readonly availableAt: string | null
 }
 
-export type OutboxStatus = "pending" | "started" | "done" | "skipped" | "uncertain"
+/**
+ * pending: not begun, or waiting to be tried again. started: begun. done, skipped: finished.
+ * failed: it failed every time it was tried (R2). uncertain: it was cut short and may or may
+ * not have happened (R3). retired: bound to a launch that a restart ended, so never carried
+ * out (R3). Failed and uncertain ones wait for the user's decision in the team view.
+ */
+export type OutboxStatus = "pending" | "started" | "done" | "skipped" | "failed" | "uncertain" | "retired"
+
+/** R1: a write refused because it named a launch or turn that was no longer current. */
+export interface LateWrite {
+  readonly at: string
+  readonly actor: string
+  readonly command: string
+  readonly agentId: string | null
+  readonly launchId: string | null
+  readonly reason: string
+}
 
 export class TeamStore extends Context.Service<
   TeamStore,
@@ -81,8 +103,20 @@ export class TeamStore extends Context.Service<
     readonly pendingIntents: (
       teamId: string,
     ) => Effect.Effect<ReadonlyArray<OutboxEntry>, SqlError | Schema.SchemaError>
-    /** Moves an intent on. Only a pending one can start, so it never runs twice. */
+    /** Moves an intent on. Only a pending one can start, so it never runs twice. Each start is counted. */
     readonly markIntent: (id: number, from: OutboxStatus, to: OutboxStatus) => Effect.Effect<boolean, SqlError>
+    /**
+     * R2: a started intent failed. It goes back to pending (to be tried again at
+     * `availableAt`), or to failed or uncertain, with the error.
+     */
+    readonly holdIntent: (
+      id: number,
+      to: "pending" | "failed" | "uncertain",
+      error: string,
+      availableAt: string | null,
+    ) => Effect.Effect<boolean, SqlError>
+    /** R1: the team's late writes, oldest first. */
+    readonly lateWrites: (teamId: string) => Effect.Effect<ReadonlyArray<LateWrite>, SqlError>
     readonly outbox: (
       teamId: string,
     ) => Effect.Effect<ReadonlyArray<OutboxEntry & { readonly status: OutboxStatus }>, SqlError | Schema.SchemaError>
@@ -205,9 +239,17 @@ export const layer = (context: DecideContext) =>
         const outcome = yield* sql.withTransaction(
           Effect.gen(function* () {
             const { seq: last, team } = yield* snapshot(teamId)
-            // A saved result is still private: an ended or replaced launch must not read it.
-            if (actor._tag === "Agent" && !isCurrentAgent(team, actor.agentId, actor.launchId)) {
-              return yield* new Rejected({ reason: "this agent session is no longer active" })
+            // R1: checked first, in this transaction. A write from an earlier launch or an
+            // ended turn is refused and recorded, and never changes newer state. This also
+            // keeps saved results private: an ended or replaced launch must not read them.
+            const late = lateReason(team, actor, command)
+            if (late !== null) {
+              const agentId = actor._tag === "Agent" ? actor.agentId : "agentId" in command ? command.agentId : null
+              const launchId = actor._tag === "Agent" ? actor.launchId : "launchId" in command ? command.launchId : null
+              yield* sql`INSERT INTO late_writes (team_id, at, actor, command, agent_id, launch_id, reason)
+                VALUES (${teamId}, ${new Date().toISOString()}, ${actor._tag.toLowerCase()}, ${command._tag},
+                ${agentId}, ${launchId}, ${late})`
+              return { late, result: undefined, saved: [] }
             }
             if (requestId !== null) {
               const rows = yield* sql<{ readonly command_hash: string; readonly result: string }>`
@@ -218,7 +260,7 @@ export const layer = (context: DecideContext) =>
                 if (receipt.command_hash !== hash) {
                   return yield* new Rejected({ reason: "this request id was already used for something else" })
                 }
-                return { result: JSON.parse(receipt.result) as unknown, saved: [] }
+                return { late: null, result: JSON.parse(receipt.result) as unknown, saved: [] }
               }
             }
             const decision = decide(team, actor, command, context)
@@ -254,9 +296,13 @@ export const layer = (context: DecideContext) =>
               yield* sql`INSERT INTO receipts (team_id, actor, request_id, command_hash, result)
                 VALUES (${teamId}, ${actorKey(team, actor)}, ${requestId}, ${hash}, ${JSON.stringify(decision.result)})`
             }
-            return { result: decision.result, saved }
+            return { late: null, result: decision.result, saved }
           }),
         )
+        if (outcome.late !== null) {
+          yield* Effect.logInfo(`late, ignored: ${command._tag} for team ${teamId}: ${outcome.late}`)
+          return yield* new Rejected({ reason: outcome.late })
+        }
         if (outcome.saved.length > 0) {
           for (const entry of outcome.saved) PubSub.publishUnsafe(committed, { teamId, ...entry })
           Queue.offerUnsafe(changes, teamId)
@@ -278,15 +324,31 @@ export const layer = (context: DecideContext) =>
           return current ? { teamId: row.team_id, agentId: row.agent_id, launchId: row.launch_id } : null
         })
 
+      interface OutboxRow {
+        readonly id: number
+        readonly payload: string
+        readonly status: OutboxStatus
+        readonly attempt_count: number
+        readonly last_error: string | null
+        readonly available_at: string | null
+      }
       const outboxRows = Effect.fn("TeamStore.outbox")(function* (teamId: string, status: OutboxStatus | null) {
         const rows =
           status === null
-            ? yield* sql<{ readonly id: number; readonly payload: string; readonly status: OutboxStatus }>`
-                SELECT id, payload, status FROM outbox WHERE team_id = ${teamId} ORDER BY id`
-            : yield* sql<{ readonly id: number; readonly payload: string; readonly status: OutboxStatus }>`
-                SELECT id, payload, status FROM outbox WHERE team_id = ${teamId} AND status = ${status} ORDER BY id`
+            ? yield* sql<OutboxRow>`SELECT id, payload, status, attempt_count, last_error, available_at
+                FROM outbox WHERE team_id = ${teamId} ORDER BY id`
+            : yield* sql<OutboxRow>`SELECT id, payload, status, attempt_count, last_error, available_at
+                FROM outbox WHERE team_id = ${teamId} AND status = ${status} ORDER BY id`
         return yield* Effect.forEach(rows, (row) =>
-          Effect.map(decodeIntent(row.payload), (intent) => ({ id: row.id, teamId, intent, status: row.status })),
+          Effect.map(decodeIntent(row.payload), (intent) => ({
+            id: row.id,
+            teamId,
+            intent,
+            status: row.status,
+            attempts: row.attempt_count,
+            lastError: row.last_error,
+            availableAt: row.available_at,
+          })),
         )
       })
 
@@ -308,10 +370,38 @@ export const layer = (context: DecideContext) =>
         outbox: (teamId) => outboxRows(teamId, null),
         markIntent: (id, from, to) =>
           Effect.map(
-            sql<{
-              readonly id: number
-            }>`UPDATE outbox SET status = ${to} WHERE id = ${id} AND status = ${from} RETURNING id`,
+            sql<{ readonly id: number }>`UPDATE outbox
+              SET status = ${to}, attempt_count = attempt_count + ${to === "started" ? 1 : 0}
+              WHERE id = ${id} AND status = ${from} RETURNING id`,
             (rows) => rows.length === 1,
+          ),
+        holdIntent: (id, to, error, availableAt) =>
+          Effect.map(
+            sql<{ readonly id: number }>`UPDATE outbox
+              SET status = ${to}, last_error = ${error}, available_at = ${availableAt}
+              WHERE id = ${id} AND status = 'started' RETURNING id`,
+            (rows) => rows.length === 1,
+          ),
+        lateWrites: (teamId) =>
+          Effect.map(
+            sql<{
+              readonly at: string
+              readonly actor: string
+              readonly command: string
+              readonly agent_id: string | null
+              readonly launch_id: string | null
+              readonly reason: string
+            }>`SELECT at, actor, command, agent_id, launch_id, reason FROM late_writes
+              WHERE team_id = ${teamId} ORDER BY id`,
+            (rows) =>
+              rows.map((row) => ({
+                at: row.at,
+                actor: row.actor,
+                command: row.command,
+                agentId: row.agent_id,
+                launchId: row.launch_id,
+                reason: row.reason,
+              })),
           ),
         saveRaw: (entries, secrets) =>
           sql.withTransaction(

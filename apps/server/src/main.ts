@@ -30,6 +30,9 @@ interface Config {
   readonly workRoot: string
   readonly readyTimeoutMs?: number
   readonly crashAt?: string
+  /** Tests only (R2): make the first n attempts of a step fail (`intent:<step>:<n>`), and the first retry pause. */
+  readonly failAt?: string
+  readonly retryDelayMs?: number
   readonly access?: ChatRuntimeOptions["access"]
   readonly repo?: string
   /** Tests only (M6): the HOME C3Code's git sees, with its own global config. */
@@ -88,6 +91,8 @@ const supervisor = Supervisor.layer({
   repo: config.repo,
   capabilities,
   crashAt: config.crashAt,
+  failAt: config.failAt,
+  retryDelayMs: config.retryDelayMs,
 })
 
 /** Step A5: the agent runtimes the executor can use. Today the chat runtime only. */
