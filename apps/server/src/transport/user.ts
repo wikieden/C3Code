@@ -14,45 +14,11 @@ import * as PubSub from "effect/PubSub"
 import * as RpcSerialization from "effect/rpc/RpcSerialization"
 import * as RpcServer from "effect/rpc/RpcServer"
 import * as Stream from "effect/Stream"
-import {
-  C3Rpcs,
-  type Capabilities,
-  type ChangesView,
-  type NoticeId,
-  type Provider,
-  Rejected,
-  StrictParse,
-  type UnavailableReason,
-  type UserRequest,
-  UserRequest as UserRequestSchema,
-} from "@c3code/contracts"
+import { C3Rpcs, StrictParse, type UserRequest, UserRequest as UserRequestSchema } from "@c3code/contracts"
+import { Changes, Providers, Recheck } from "../app/services.ts"
 import { TeamStore } from "../app/store/TeamStore.ts"
 
-/** Re-checks an agent's processes. The server supplies the result, never the caller. */
-export class Recheck extends Context.Service<
-  Recheck,
-  { readonly agent: (teamId: string, agentId: string) => Effect.Effect<unknown, Rejected> }
->()("c3code/Recheck") {}
-
-/** M6: the merged result's changes and the current conflict, read from git when asked. */
-export class Changes extends Context.Service<
-  Changes,
-  { readonly get: (teamId: string) => Effect.Effect<ChangesView, Rejected> }
->()("c3code/Changes") {}
-
-/** The providers this server knows, with what each declares, for ListProviders. */
-export class Providers extends Context.Service<
-  Providers,
-  {
-    readonly all: ReadonlyArray<Provider>
-    readonly configured: ReadonlyArray<string>
-    readonly capabilities: (provider: Provider) => Capabilities
-    /** M7: what to tell the user before it starts, as fixed codes. */
-    readonly notices: (provider: Provider) => ReadonlyArray<NoticeId>
-    /** M7: why it cannot be used, or null. */
-    readonly unavailable: (provider: Provider) => UnavailableReason | null
-  }
->()("c3code/Providers") {}
+export { Changes, Providers, Recheck }
 
 const runCommand = Effect.fnUntraced(function* (body: typeof UserRequest.Type) {
   const store = yield* TeamStore

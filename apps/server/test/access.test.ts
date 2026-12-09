@@ -14,7 +14,7 @@ import { createServer as createProbe } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type Plan, Rejected, type UserCommand } from "@c3code/contracts"
-import { toolsForRole } from "../src/domain/index.ts"
+import { toolsForRole } from "@c3code/core"
 import {
   Changes,
   McpConnections,
@@ -27,7 +27,7 @@ import {
 } from "../src/transport/http.ts"
 import { Security } from "../src/transport/Security.ts"
 import * as TeamStore from "../src/app/store/TeamStore.ts"
-import { capabilitiesOf } from "../src/runtime/chat/adapters.ts"
+import { capabilitiesOf } from "../src/runtime/providers/index.ts"
 import { mcpClient, plan, task } from "./harness.ts"
 
 const freePort = () =>

@@ -7,8 +7,8 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import type { Actor, Capabilities, Command, Provider } from "@c3code/contracts"
-import { capabilitiesOf } from "../src/runtime/chat/adapters.ts"
-import { decide, emptyTeam, evolve, type Team, toolsForRole } from "../src/domain/index.ts"
+import { capabilitiesOf } from "../src/runtime/providers/index.ts"
+import { decide, emptyTeam, evolve, type Team, toolsForRole } from "@c3code/core"
 import { plan, task, World } from "./harness.ts"
 
 const user: Actor = { _tag: "User" }
@@ -151,12 +151,16 @@ describe("criterion 5: the server follows declarations", () => {
 
 describe("criterion 5: no provider names in the rules", () => {
   const src = resolve(import.meta.dirname, "../src")
-  // The rules and what carries them out. Supervisor.ts starts the agents, so it may name them.
-  const folders = ["domain", "app/git-flow", "app/approvals", "app/store", "infra/git"]
-  const files = [
-    "app/executor/runOutbox.ts",
-    ...folders.flatMap((d) => readdirSync(join(src, d)).map((f) => `${d}/${f}`)),
+  // The rules (packages/core) and what carries them out.
+  const folders = [
+    "../../../packages/core/src",
+    "app/executor",
+    "app/git-flow",
+    "app/approvals",
+    "app/store",
+    "infra/git",
   ]
+  const files = folders.flatMap((d) => readdirSync(join(src, d)).map((f) => `${d}/${f}`))
   it("scans every folder of rules", () => {
     for (const folder of folders) expect(files.filter((f) => f.startsWith(`${folder}/`)).length).toBeGreaterThan(0)
     expect(files).toContain("app/store/TeamStore.ts")

@@ -6,6 +6,6 @@ export default defineConfig({
   target: "node24",
   format: "esm",
   outDir: "dist",
-  // Bundle the workspace contracts; keep npm packages as runtime dependencies.
-  deps: { alwaysBundle: ["@c3code/contracts"] },
+  // Bundle the workspace packages; keep npm packages as runtime dependencies.
+  deps: { alwaysBundle: ["@c3code/contracts", "@c3code/core"] },
 })

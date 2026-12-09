@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { REVIEWER_READS_ONLY } from "../src/domain/decide.ts"
+import { REVIEWER_READS_ONLY } from "@c3code/core/decide"
 import { pause, type World } from "./harness.ts"
 import {
   autoApprove,

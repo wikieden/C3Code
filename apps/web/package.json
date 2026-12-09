@@ -19,6 +19,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "catalog:",
+    "@c3code/core": "workspace:*",
     "@playwright/test": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",

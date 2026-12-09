@@ -14,6 +14,7 @@
  * A test can set `log` to get one JSON line per call, and checks every subcommand in it.
  */
 import { execFile } from "node:child_process"
+import type { GitCall, GitResult } from "../../app/ports.ts"
 import { appendFileSync, mkdirSync, mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { isAbsolute, join, relative, resolve } from "node:path"
@@ -46,6 +47,8 @@ export const ALLOWED: ReadonlySet<string> = new Set([
   "write-tree",
 ])
 
+export type { GitCall, GitResult }
+
 export interface GitOptions {
   /** C3Code's own worktrees live under here. `checkout`, `clean`, `read-tree -u` run only inside it. */
   readonly workRoot: string
@@ -55,22 +58,6 @@ export interface GitOptions {
   readonly log?: string | undefined
   /** Milliseconds before a call is killed. */
   readonly timeout?: number | undefined
-}
-
-export interface GitCall {
-  readonly cwd: string
-  readonly args: ReadonlyArray<string>
-  /** Extra variables: only `GIT_INDEX_FILE` and the author and committer ones. */
-  readonly env?: Readonly<Record<string, string>> | undefined
-  /** Reads of the user's checkout pass true, so `status` does not refresh their index. */
-  readonly readOnly?: boolean | undefined
-  readonly input?: string | Uint8Array | undefined
-}
-
-export interface GitResult {
-  readonly code: number
-  readonly stdout: string
-  readonly stderr: string
 }
 
 export class GitRefused extends Error {

@@ -1,40 +1,23 @@
 /**
  * M6: the outbox intents of the Git layer (plan 2.4 to 2.8). Each step reads the state
- * again, does its git work through the runner, and reports what it found as a system
+ * again, does its git work through the GitPort, and reports what it found as a system
  * command. `decide` makes every decision; this file only looks and writes commits and refs.
  */
 import * as Effect from "effect/Effect"
 import { existsSync, mkdirSync } from "node:fs"
 import { join, relative, resolve } from "node:path"
 import { Rejected, type Team, type Unapproved } from "@c3code/contracts"
-import { capabilitiesOf } from "../../runtime/chat/adapters.ts"
-import { hasEnded, own } from "../../domain/index.ts"
-import { mergeable, taskGit, wantedMerge, workerOf } from "../../domain/git.ts"
-import { outsideScope } from "../../infra/git.ts"
-import { changesView } from "../../infra/git/changes.ts"
-import { mergeAll, mergeCommit, mergeTree, moveRef, teamRef } from "../../infra/git/merge.ts"
-import {
-  changedBetween,
-  conflictMarkers,
-  identity,
-  ignoredFingerprint,
-  recordWorktree,
-  worktreeTree,
-} from "../../infra/git/record.ts"
-import { commonDir, configHash, inspectRepo } from "../../infra/git/repo.ts"
-import { makeGit } from "../../infra/git/runner.ts"
-import { checkLaunch } from "../../infra/processes.ts"
-import type { makeLaunches } from "../../runtime/launches.ts"
-import { launchOf, type Runtime } from "../../runtime/runtime.ts"
-
-type Launches = ReturnType<typeof makeLaunches>
+import { hasEnded, own } from "@c3code/core"
+import { mergeable, outsideScope, taskGit, teamRef, wantedMerge, workerOf } from "@c3code/core/git"
+import { launchOf, type Executor } from "../executor/executor.ts"
+import type { AgentRuntime, GitPort, ProcessPort } from "../ports.ts"
 
 const promise = <A>(f: () => Promise<A>) => Effect.promise(f)
 
 const short = (commit: string) => commit.slice(0, 12)
 
 /** Plan 2.7 step 1: no process left from the launches whose worktrees are used. */
-const processesGone = (team: Team, agentIds: ReadonlyArray<string>) =>
+const processesGone = (processes: ProcessPort["Service"], team: Team, agentIds: ReadonlyArray<string>) =>
   promise(async () => {
     for (const id of agentIds) {
       const agent = own(team.agents, id)
@@ -43,17 +26,24 @@ const processesGone = (team: Team, agentIds: ReadonlyArray<string>) =>
       if (agent.process !== "requested" && !hasEnded(agent.process)) return `${id} is still running`
       const launch = launchOf(agent)
       if (launch === null) continue
-      const check = await checkLaunch(launch)
+      const check = await processes.check(launch)
       if (check === "alive") return `processes from ${id}'s launch are still running`
       if (check === "unknown") return `could not check ${id}'s processes`
     }
     return null
   })
 
-export const makeGitSteps = (rt: Runtime, steps: { readonly stop: Launches["stop"] }) => {
-  const { options, store, system } = rt
+export const makeGitSteps = (
+  ex: Executor,
+  steps: {
+    readonly git: GitPort["Service"]
+    readonly processes: ProcessPort["Service"]
+    readonly stop: AgentRuntime["stop"]
+  },
+) => {
+  const { options, store, system } = ex
+  const { git, processes } = steps
   const repo = options.repo
-  const git = makeGit({ workRoot: options.workRoot, home: options.gitHome, log: options.gitLog })
   const scratch = (teamId: string) => join(options.workRoot, teamId, ".c3code-index")
   const load = (teamId: string) => Effect.orDie(store.load(teamId))
   const refValue = (ref: string) =>
@@ -70,7 +60,7 @@ export const makeGitSteps = (rt: Runtime, steps: { readonly stop: Launches["stop
   const inspect = Effect.fnUntraced(function* (teamId: string, version: number) {
     const team = yield* load(teamId)
     if (repo === undefined || team.pending?.version !== version) return false
-    const found = yield* promise(() => inspectRepo(git, repo, team.pending!.plan.tasks))
+    const found = yield* promise(() => git.inspectRepo(repo, team.pending!.plan.tasks))
     yield* system(teamId, { _tag: "RecordInspection", version, ...found })
     return true
   })
@@ -93,7 +83,7 @@ export const makeGitSteps = (rt: Runtime, steps: { readonly stop: Launches["stop
       const workers = taskIds.map((id) => workerOf(team, id)?.id).filter((id): id is string => id !== undefined)
       // The reviewer's worktree never goes into a merge; before saving, its launches are checked too.
       const reviewer = withReviewer && own(team.agents, "reviewer") !== undefined ? ["reviewer"] : []
-      const gone = yield* processesGone(team, [...workers, ...reviewer])
+      const gone = yield* processesGone(processes, team, [...workers, ...reviewer])
       if (gone !== null) return gone
       return yield* promise(async () => {
         for (const taskId of taskIds) {
@@ -102,17 +92,18 @@ export const makeGitSteps = (rt: Runtime, steps: { readonly stop: Launches["stop
           const worktree = worker === undefined ? undefined : own(team.worktrees, worker.id)
           if (record === null || worktree === undefined) return `task ${taskId} has no record`
           const recorded = (await git.out(repo!, ["rev-parse", `${record.commit}^{tree}`]))?.trim()
-          const now = await worktreeTree(git, worktree.path, taskGit(g, taskId).startupFiles, scratch(teamId))
+          const now = await git.worktreeTree(worktree.path, taskGit(g, taskId).startupFiles, scratch(teamId))
           if (now === null) return `could not read task ${taskId}'s worktree`
           if (now !== recorded) return `files in task ${taskId}'s worktree changed after it was recorded`
           if (record.ignoredComplete) {
-            const ignored = await ignoredFingerprint(git, worktree.path)
+            const ignored = await git.ignoredFingerprint(worktree.path)
             if (ignored === null) return `could not read task ${taskId}'s ignored files`
             if (ignored.hash !== record.ignoredHash) return `ignored files in task ${taskId}'s worktree changed`
           }
         }
-        const common = await commonDir(git, repo!)
-        if (common === null || configHash(common) !== g.configHash) return "the repository's config or hooks changed"
+        const common = await git.commonDir(repo!)
+        if (common === null || git.configHash(common) !== g.configHash)
+          return "the repository's config or hooks changed"
         return null
       })
     })
@@ -137,7 +128,7 @@ export const makeGitSteps = (rt: Runtime, steps: { readonly stop: Launches["stop
     if (!hasEnded(worker.process) || own(team.results, taskId) === undefined || task.record !== null) return false
     if (task.prepare !== null || g.blocked !== null) return false
     // Decision 2: checked again here, not only when the launch ended.
-    const gone = yield* processesGone(team, [worker.id])
+    const gone = yield* processesGone(processes, team, [worker.id])
     if (gone !== null) {
       yield* blocked(teamId, "record", gone, [taskId])
       return true
@@ -146,9 +137,9 @@ export const makeGitSteps = (rt: Runtime, steps: { readonly stop: Launches["stop
     const previous = yield* refValue(ref)
     const base = g.base
     const parents = [...new Set([...(task.conflictBase === null ? [] : [task.conflictBase]), previous ?? base])]
-    const author = yield* promise(() => identity(git, repo))
+    const author = yield* promise(() => git.identity(repo))
     const made = yield* promise(() =>
-      recordWorktree(git, worktree.path, {
+      git.recordWorktree(worktree.path, {
         parents,
         message: `C3Code: task ${taskId}, attempt ${task.attempt}\n\nC3Code-Task: ${taskId}`,
         exclude: task.startupFiles,
@@ -160,15 +151,15 @@ export const makeGitSteps = (rt: Runtime, steps: { readonly stop: Launches["stop
       yield* blocked(teamId, "record", `could not record task ${taskId}'s worktree`, [taskId])
       return true
     }
-    if (!(yield* promise(() => moveRef(git, repo, ref, made.commit, previous)))) {
+    if (!(yield* promise(() => git.moveRef(repo, ref, made.commit, previous)))) {
       yield* blocked(teamId, "record", `could not move ${ref}`, [taskId])
       return true
     }
-    const changed = (yield* promise(() => changedBetween(git, repo, base, made.commit))) ?? []
-    const ignored = yield* promise(() => ignoredFingerprint(git, worktree.path))
+    const changed = (yield* promise(() => git.changedBetween(repo, base, made.commit))) ?? []
+    const ignored = yield* promise(() => git.ignoredFingerprint(worktree.path))
     // Plan 2.4 step 4: only for agents whose CLI may change files without asking.
     let unapproved: Unapproved | null = null
-    if ((options.capabilities ?? capabilitiesOf())(worker.provider).gateStrength === "cooperative") {
+    if (options.capabilities(worker.provider).gateStrength === "cooperative") {
       const mine = team.approvals.filter((a) => a.agentId === worker.id)
       const approved = new Set(
         mine
@@ -185,7 +176,7 @@ export const makeGitSteps = (rt: Runtime, steps: { readonly stop: Launches["stop
           .map((a) => a.request.command ?? a.request.tool ?? "a command"),
       }
     }
-    const markers = task.conflictBase === null ? [] : conflictMarkers(worktree.path, changed)
+    const markers = task.conflictBase === null ? [] : git.conflictMarkers(worktree.path, changed)
     yield* system(teamId, {
       _tag: "RecordTask",
       taskId,
@@ -223,8 +214,8 @@ export const makeGitSteps = (rt: Runtime, steps: { readonly stop: Launches["stop
       )
       return true
     }
-    const author = yield* promise(() => identity(git, repo))
-    const outcome = yield* promise(() => mergeAll(git, repo, g.base!, wanted, author))
+    const author = yield* promise(() => git.identity(repo))
+    const outcome = yield* promise(() => git.mergeAll(repo, g.base!, wanted, author))
     const ref = teamRef(teamId, "merge")
     switch (outcome._tag) {
       case "Failed":
@@ -237,13 +228,13 @@ export const makeGitSteps = (rt: Runtime, steps: { readonly stop: Launches["stop
         return true
       case "Conflict": {
         // The merge ref stays at the last result without a conflict.
-        yield* promise(() => moveRef(git, repo, ref, outcome.at, null))
+        yield* promise(() => git.moveRef(repo, ref, outcome.at, null))
         const { entries, at, taskId, files } = outcome
         yield* system(teamId, { _tag: "RecordConflict", entries, at, taskId, files })
         return true
       }
       case "Merged": {
-        yield* promise(() => moveRef(git, repo, ref, outcome.commit, null))
+        yield* promise(() => git.moveRef(repo, ref, outcome.commit, null))
         const { entries, commit, newFiles, newFilesComplete } = outcome
         yield* system(teamId, { _tag: "RecordMerge", entries, commit, newFiles, newFilesComplete })
         return true
@@ -254,18 +245,17 @@ export const makeGitSteps = (rt: Runtime, steps: { readonly stop: Launches["stop
   /** The conflicting merge again, as a commit whose files hold the conflict markers. */
   const conflictCommit = (teamId: string, at: string, theirs: string, taskId: string) =>
     promise(async () => {
-      const merged = await mergeTree(git, repo!, at, theirs)
+      const merged = await git.mergeTree(repo!, at, theirs)
       if (merged === null) return null
-      const author = await identity(git, repo!)
-      const commit = await mergeCommit(
-        git,
+      const author = await git.identity(repo!)
+      const commit = await git.mergeCommit(
         repo!,
         merged.tree,
         [at, theirs],
         `C3Code: conflict in task ${taskId}, not resolved`,
         author,
       )
-      if (commit !== null) await moveRef(git, repo!, teamRef(teamId, "conflict"), commit, null)
+      if (commit !== null) await git.moveRef(repo!, teamRef(teamId, "conflict"), commit, null)
       return commit === null ? null : { commit, tree: merged.tree }
     })
 
@@ -315,14 +305,14 @@ export const makeGitSteps = (rt: Runtime, steps: { readonly stop: Launches["stop
     if (repo === undefined || conflict?.request !== request || conflict.path === null) return false
     const theirs = mergeable(team.git!, conflict.taskId)
     if (theirs === null) return false
-    const markers = conflictMarkers(conflict.path, conflict.files)
+    const markers = git.conflictMarkers(conflict.path, conflict.files)
     if (markers.length > 0) {
       yield* system(teamId, { _tag: "RecordResolution", request, commit: null, markers })
       return true
     }
-    const author = yield* promise(() => identity(git, repo))
+    const author = yield* promise(() => git.identity(repo))
     const made = yield* promise(() =>
-      recordWorktree(git, conflict.path!, {
+      git.recordWorktree(conflict.path!, {
         parents: [conflict.at, theirs],
         message: `C3Code: conflict in task ${conflict.taskId}, resolved by the user\n\nC3Code-Task: ${conflict.taskId}`,
         exclude: [],
@@ -353,7 +343,7 @@ export const makeGitSteps = (rt: Runtime, steps: { readonly stop: Launches["stop
       return (await git.out(path, ["clean", "-fdxq"])) !== null
     })
     if (!ready) return false
-    yield* promise(() => moveRef(git, repo, teamRef(teamId, "review"), commit, null))
+    yield* promise(() => git.moveRef(repo, teamRef(teamId, "review"), commit, null))
     yield* system(teamId, { _tag: "RecordReviewWorktree", commit, path })
     return true
   })
@@ -366,15 +356,15 @@ export const makeGitSteps = (rt: Runtime, steps: { readonly stop: Launches["stop
     if (repo === undefined || review?.commit !== commit || review.status !== "ready" || reviewer === undefined) {
       return false
     }
-    const gone = yield* processesGone(team, ["reviewer"])
+    const gone = yield* processesGone(processes, team, ["reviewer"])
     if (gone !== null) {
       yield* blocked(teamId, "review", gone, [])
       return true
     }
     const changed = yield* promise(async () => {
-      const now = await worktreeTree(git, review.path, [], scratch(teamId))
+      const now = await git.worktreeTree(review.path, [], scratch(teamId))
       if (now === null) return null
-      return changedBetween(git, repo, commit, now)
+      return git.changedBetween(repo, commit, now)
     })
     if (changed === null) {
       yield* blocked(teamId, "review", "could not read the review worktree", [])
@@ -456,13 +446,12 @@ export const makeGitSteps = (rt: Runtime, steps: { readonly stop: Launches["stop
     Effect.gen(function* () {
       const team = yield* store.load(teamId).pipe(Effect.orElseSucceed(() => null))
       if (team === null || repo === undefined) return yield* new Rejected({ reason: "no such team with a repository" })
-      const view = yield* promise(() => changesView(git, repo, team))
+      const view = yield* promise(() => git.changesView(repo, team))
       if (typeof view === "string") return yield* new Rejected({ reason: view })
       return view
     })
 
   return {
-    git,
     changes,
     inspect,
     finish,

@@ -1,20 +1,21 @@
 /**
- * What the supervisor's parts share: the options, the store, the work queue, the running
- * launches, and the few steps every part uses (saving and sending a line, running a system
- * command, recording a launch's end).
+ * The chat runtime (step A5): each launch is a bridge process that C3Code talks to one JSON
+ * message per line, through the provider's adapter (runtime/chat/adapters.ts). It keeps the
+ * running launches; the executor reaches it only through the AgentRuntime port.
  */
 import * as Effect from "effect/Effect"
-import * as Queue from "effect/Queue"
+import * as Layer from "effect/Layer"
 import type { ChildProcess } from "node:child_process"
-import type { Access, Adapter } from "./chat/adapters.ts"
-import { type Capabilities, type Command, PROCESS_DETAIL, type Provider } from "@c3code/contracts"
-import type { Agent } from "../domain/index.ts"
-import { McpConnections } from "../transport/http.ts"
-import type { Check, Launch } from "../infra/processes.ts"
-import type { Env } from "../infra/shellEnv.ts"
-import { TeamStore } from "../app/store/TeamStore.ts"
+import type { Provider } from "@c3code/contracts"
+import type { Agent } from "@c3code/core"
+import type { RuntimeHost } from "../../app/executor/executor.ts"
+import { type AgentRuntime, AgentRuntimes } from "../../app/ports.ts"
+import { TeamStore } from "../../app/store/TeamStore.ts"
+import type { Env } from "../../infra/shellEnv.ts"
+import type { Access, Adapter } from "./adapters.ts"
+import { makeLaunches } from "./launches.ts"
 
-export interface SupervisorOptions {
+export interface ChatRuntimeOptions {
   readonly mcpUrl: string
   /** A provider without a program here cannot start: its agent ends at once. */
   readonly providers: Readonly<
@@ -43,8 +44,6 @@ export interface SupervisorOptions {
    * Defaults to this process's environment.
    */
   readonly baseEnv?: Env | undefined
-  /** Test only: forces the server to crash here, for this role. */
-  readonly crashAt?: string | undefined
   /**
    * M3: "worker-tools" lets workers read, edit and run commands in their own worktree,
    * with each request sent to the user. Defaults to "none", which is M1: no tools.
@@ -61,8 +60,6 @@ export interface SupervisorOptions {
   readonly gitHome?: string | undefined
   /** Tests only (M6): one JSON line per git call C3Code makes. */
   readonly gitLog?: string | undefined
-  /** The capabilities `decide` uses (tests may override a provider's). Defaults to the adapters'. */
-  readonly capabilities?: ((provider: Provider) => Capabilities) | undefined
   /**
    * Per-provider changes to the environment, as T3 Code allows per provider instance
    * (decision 1): a string sets a variable, null removes it. Only names are ever reported.
@@ -78,44 +75,10 @@ export interface SupervisorOptions {
   readonly closeGraceMs?: Readonly<Partial<Record<Provider, number>>> | undefined
 }
 
-export type Work =
-  | { readonly type: "changed"; readonly teamId: string }
-  | {
-      readonly type: "line"
-      readonly teamId: string
-      readonly agentId: string
-      readonly launchId: string
-      readonly text: string
-      readonly at: string
-    }
-  | { readonly type: "late"; readonly teamId: string; readonly agentId: string; readonly launchId: string }
-  | { readonly type: "ended"; readonly teamId: string; readonly agentId: string; readonly launch: Launch }
-
-export const launchOf = (agent: Agent): Launch | null =>
-  agent.launchId === null ? null : { launchId: agent.launchId, pid: agent.pid, startTime: agent.startTime }
-
-const DETAIL: Readonly<Record<Check, string>> = {
-  exited: PROCESS_DETAIL.noneFound,
-  alive: PROCESS_DETAIL.stillRunning,
-  unknown: PROCESS_DETAIL.notChecked,
-}
-
-/** Test only: kills this server at the named point, such as `after-spawn:worker` or `intent:SendTurn:lead`. */
-const crashPoint = (crashAt: string | undefined) => (point: string, agent: Agent | undefined) =>
-  Effect.sync(() => {
-    if (agent === undefined || crashAt !== `${point}:${agent.role}`) return
-    process.kill(process.pid, "SIGKILL")
-    // Never continue past the crash point while the signal arrives.
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0)
-  })
-
-/** Builds the state the supervisor's parts share. Runs inside the supervisor's layer. */
-export const makeRuntime = (options: SupervisorOptions) =>
+/** Builds the chat runtime for one executor. Runs inside the supervisor's layer. */
+export const makeChatRuntime = (host: RuntimeHost, options: ChatRuntimeOptions) =>
   Effect.gen(function* () {
     const store = yield* TeamStore
-    const work = yield* Queue.unbounded<Work>()
-    const scope = yield* Effect.scope
-    const connections = yield* McpConnections
     const running = new Map<
       string,
       {
@@ -129,10 +92,6 @@ export const makeRuntime = (options: SupervisorOptions) =>
     >()
     /** Launches being stopped now. */
     const stopping = new Set<string>()
-    /** Approvals whose answer was written to the agent. A restart ends every launch, so memory is enough. */
-    const answered = new Set<string>()
-
-    const crash = crashPoint(options.crashAt)
 
     /** Saves what C3Code sends an agent, then sends it. Nothing is sent that was not saved. */
     const writeTo = (launchId: string, text: string) =>
@@ -165,25 +124,48 @@ export const makeRuntime = (options: SupervisorOptions) =>
         )
       })
 
-    /** Returns undefined if the state has changed and the rules no longer allow it. */
-    const system = (teamId: string, command: Command) =>
-      store.execute(teamId, { _tag: "System" }, null, command).pipe(
-        Effect.catchTag("Rejected", (error) =>
-          Effect.as(Effect.logDebug(`${command._tag} skipped: ${error.reason}`), undefined),
-        ),
-        Effect.orDie,
-      )
+    const { start, send, stop } = makeLaunches({ host, options, store, running, stopping, writeTo })
 
-    const recordEnd = (teamId: string, agentId: string, launch: Launch, check: Check) =>
-      system(teamId, {
-        _tag: "RecordEnd",
-        agentId,
-        launchId: launch.launchId,
-        confirmed: check === "exited",
-        detail: DETAIL[check],
-      })
-
-    return { options, store, work, scope, connections, running, stopping, answered, crash, writeTo, system, recordEnd }
+    const runtime: AgentRuntime = {
+      start,
+      send,
+      stop,
+      secretsOf: (launchId) => running.get(launchId)?.secrets ?? null,
+      stopping: (launchId) => stopping.has(launchId),
+      decoderOf: (launchId) => {
+        const target = running.get(launchId)
+        return target === undefined ? null : (line) => target.adapter.decode(line)
+      },
+      write: writeTo,
+      answer: (launchId, key, approve, note) =>
+        Effect.suspend(() => {
+          const target = running.get(launchId)
+          return target === undefined ? Effect.void : writeTo(launchId, target.adapter.answer(key, approve, note))
+        }),
+    }
+    return runtime
   })
 
-export type Runtime = Effect.Success<ReturnType<typeof makeRuntime>>
+/** What the launch steps share (runtime/chat/launches.ts). */
+export interface ChatState {
+  readonly host: RuntimeHost
+  readonly options: ChatRuntimeOptions
+  readonly store: TeamStore["Service"]
+  readonly running: Map<
+    string,
+    {
+      readonly child: ChildProcess
+      readonly adapter: Adapter
+      readonly token: string
+      readonly secrets: ReadonlyArray<string>
+      readonly teamId: string
+      readonly agentId: string
+    }
+  >
+  readonly stopping: Set<string>
+  readonly writeTo: (launchId: string, text: string) => Effect.Effect<void>
+}
+
+/** The AgentRuntimes this server offers: the chat runtime only, for now. */
+export const chatRuntimes = (options: ChatRuntimeOptions) =>
+  Layer.succeed(AgentRuntimes, { make: (host) => makeChatRuntime(host, options) })

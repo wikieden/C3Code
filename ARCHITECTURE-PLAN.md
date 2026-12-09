@@ -166,6 +166,21 @@ A1–A6 只搬代码、换导入，不改行为；R1–R3 是改行为的加固�
 - 两个按旧路径扫描文件的测试改成新路径。`m7-launch.test.ts` 有一处原来就有的竞态：凭据文件被替换的瞬间读不到文件。测试改成把这种情况当作「还没替换」。
 - Node 26.13.1 和 24.22.3 上 `pnpm check`（server 383 通过、4 跳过；web 66；contracts 14）和 `pnpm e2e`（235 通过、3 跳过；另外 4 + 4）都通过。
 
+**A2–A5 已完成（2026-12-08，一起做，最后一起跑检查）**：
+- **A2**：`app/services.ts` 放 `AgentChannel`（现在只有 `versionOf`：一次启动就绪时用的 MCP 版本），由 `transport/mcp.ts` 的 `agentChannel` 实现；传输层用的 `Recheck`、`Changes`、`Providers` 也搬到这里，`user.ts` 转出。路由的调用者写在 `transport/Security.ts` 的 `ROUTE_CALLERS`：user、agent、launch-credential，加上 anyone（启动页和它的脚本，不带数据，只查 Host 和 Origin）。没写调用者的路由让服务器起不来；只有 user 路由可以带参数；`guard` 按这张表放行。`security.test.ts` 加了一条检查。
+- **A3**：`app/ports.ts` 定义 `GitPort`、`ProcessPort` 和它们用的类型（`Launch`、`Check`、`GitCall`、`MergeOutcome`、`Inspection`、`Recorded`）。infra 实现：`infra/git/port.ts`、`infra/processes.ts` 的 `processPort`。纯函数 `teamRef`、`outsideScope` 搬进 core 的 `git.ts`。执行器共享的状态（store、队列、崩溃点、`system`、`recordEnd`）在 `app/executor/executor.ts`；git-flow、approvals、outbox 都只拿这份状态和端口。
+- **A4**：`packages/core`（`@c3code/core`，导出 `.`、`./git`、`./decide`），server 打包时一起打进去，web 的 fixtures 也用它。规则的测试留在 server，因为它们用各 provider 的能力声明。replay 的播放器和文件格式搬进 `test/replays/`。
+- **A5**：`AgentRuntime` 是运行方式的接口；`AgentRuntimes.make(host)` 为执行器造一个。执行器给它一个 `RuntimeHost`：`system`、`recordEnd`、崩溃点、已回答的审批，还有把行、退出、超时放进执行器唯一队列的入口，所以顺序和以前一样。聊天运行在 `runtime/chat/runtime.ts` 和 `launches.ts`。`runtime/providers/` 放 provider 表（`index.ts`：adapter、能力、关闭等待、启动前检查、提示）和每个 provider 的声明（`claude.ts`、`codex.ts`、`dsh.ts`）。
+- **能力声明按 2.1 第 4 条核对过，一条没改**：
+  - Claude `full`：权限回调等 C3Code 回答。
+  - Codex `full`：只在聊天运行里成立，因为 app server 等 C3Code 回答；终端运行不能这样声明，这一点写进了 `codex.ts`。
+  - dsh `cooperative`：带 4 条提示。
+  - sim-a 和 sim-b 只用于测试。
+  - 检查都是被动的：dsh 的启动前检查只读文件、算哈希；CLI 只跑 `--version`。
+- `layers.test.ts` 的 `KNOWN` 清空了；规则也查 `packages/core`。行为没有改。
+- `ci/pnpm-lock.node24.yaml` 跟着加了 `@c3code/core`，和主锁文件只差 Node。
+- 检查只在最后跑了一次：Node 26.13.1 和 24.22.3 上，`pnpm check`（server 387 通过、4 跳过；web 66；contracts 14）和 `pnpm e2e`（235 通过、3 跳过；另外 4 + 4）都通过。
+
 A1–A5 在 O1 之前做（决定 B）；R1–R3 建议也放在 O1 之前，最晚 R1 要在 O4 之前；A6 可以和 O5 一起做。之后 Orca 路线的 O1–O7 直接接在这些端口上：O1 ptyd 是新进程（2.1 第 5 条），O3–O4 是「终端运行」（第 4、6 条，O4 依赖 R1），O5 是 mailbox + agent 命令端点，O6 走 approvals。
 
 ## 7. 和 T3 Code、Orca 的对比

@@ -5,6 +5,8 @@
 import { join } from "node:path"
 import { makeGit } from "./git/runner.ts"
 
+export { outsideScope } from "@c3code/core/git"
+
 const lines = (text: string) => text.split("\n").filter((line) => line !== "")
 
 /**
@@ -24,13 +26,4 @@ export const changedFiles = async (worktree: string, base: string): Promise<Read
   const untracked = await git.out(worktree, ["ls-files", "--others", "--exclude-standard"])
   if (tracked === null || untracked === null) return null
   return [...new Set([...lines(tracked), ...lines(untracked)])].toSorted()
-}
-
-/**
- * Files that no scope entry covers. An entry is a path inside the repository: it covers
- * that file, or everything under that folder. Patterns are not supported in M3.
- */
-export const outsideScope = (changed: ReadonlyArray<string>, scope: ReadonlyArray<string>): ReadonlyArray<string> => {
-  const entries = scope.map((s) => s.trim().replace(/^\.\//, "").replace(/\/+$/, "")).filter((s) => s !== "")
-  return changed.filter((file) => !entries.some((s) => s === "." || file === s || file.startsWith(`${s}/`)))
 }

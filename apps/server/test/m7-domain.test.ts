@@ -4,8 +4,8 @@
  */
 import { describe, expect, it } from "vitest"
 import type { Actor, Capabilities, Command, Plan } from "@c3code/contracts"
-import { decide, emptyTeam, evolve, intentsFor, type Team, toolsForRole } from "../src/domain/index.ts"
-import { capabilitiesOf } from "../src/runtime/chat/adapters.ts"
+import { decide, emptyTeam, evolve, intentsFor, type Team, toolsForRole } from "@c3code/core"
+import { capabilitiesOf } from "../src/runtime/providers/index.ts"
 import { plan, task } from "./harness.ts"
 
 const leadOnly: Capabilities = { ...capabilitiesOf()("sim-a"), roles: ["lead"] }

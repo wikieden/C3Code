@@ -9,17 +9,19 @@ A file may import its own layer and the layers below it, never one above.
 | Layer | Folder | Holds |
 | --- | --- | --- |
 | L0 | `packages/contracts` | Schemas, RPC, events, capabilities, protocols. No logic, no I/O |
-| L1 | `src/domain/` | Collaboration rules (`decide`, `evolve`). Imports only `@c3code/contracts`, `effect` and itself. No I/O, clock or randomness, and no agent names |
-| L2 | `src/app/` | Team store, executor, approvals, git flow. Defines the ports (`AgentRuntime`, `GitPort`, `ProcessPort`, `AgentChannel`) |
-| L3 | `src/infra/` | Git runner, processes, shell environment, secrets, security files. Knows nothing about teams or tasks |
-| L4 | `src/runtime/` | Running agents: `chat/` (adapters and bridges), `providers/` (one definition per agent), launches |
-| L5 | `src/transport/` | RPC, HTTP, MCP, security checks. Decodes, authenticates and hands over to L2; makes no business decisions |
+| L1 | `packages/core` (`@c3code/core`) | Collaboration rules (`decide`, `evolve`). Imports only `@c3code/contracts`, `effect` and itself. No I/O, clock or randomness, and no agent names |
+| L2 | `src/app/` | Team store, executor, approvals, git flow. Defines the ports in `ports.ts` (`AgentRuntimes`, `GitPort`, `ProcessPort`) and `services.ts` (`AgentChannel`, and `Recheck`, `Changes`, `Providers` for the transports) |
+| L3 | `src/infra/` | Git runner, processes, shell environment, secrets, security files. Knows nothing about teams or tasks. Serves `GitPort` (`git/port.ts`) and `ProcessPort` (`processes.ts`) |
+| L4 | `src/runtime/` | Running agents. `chat/` is the chat runtime (adapters, launches; serves `AgentRuntimes`). `providers/` holds each agent's definition: adapter, capabilities, checks |
+| L5 | `src/transport/` | RPC, HTTP, MCP, security checks. Decodes, authenticates and hands over to L2; makes no business decisions. MCP serves `AgentChannel` |
 
 - `src/main.ts` is the assembly root. It, `src/cli.ts` and `src/init.ts` may import anything; nothing imports them.
-- `src/replay/` is test tooling; step A4 moves it into `test/`.
+- The executor (`app/executor/Supervisor.ts`) gets every port from its environment; `main.ts` provides them.
+- Replays (the player and the file format) are test tooling, in `test/replays/`.
 - Agent names (`"claude"`, `"codex"`, `"dsh"`, `"antigravity"`) appear only in `src/runtime/providers/` and the root files. Rules go by declared capabilities, not by name.
 - `src` never imports `test/` or `sim/`.
-- Existing violations are listed in `KNOWN` in `test/layers.test.ts`. Don't add to it: fix the import. When a step removes a violation, delete its line.
+- A capability is declared only if the provider really has it in that runtime (ARCHITECTURE-PLAN.md 2.1 rule 4). Checks of a provider's state or version are passive: they never start an MCP server, run a hook or sign in.
+- `KNOWN` in `test/layers.test.ts` is empty since step A5. Don't add to it: fix the import.
 
 ## Module conventions (for new code)
 
@@ -27,7 +29,7 @@ A file may import its own layer and the layers below it, never one above.
 - A service module goes in this order: errors and schemas, then the `Context.Service` tag (the interface lives in it), then `make`, then `layer`. Take dependencies from the environment with `yield*`, not as parameters. Import service modules as `import * as Foo`.
 - Reusable functions use `Effect.fn("Service.op")`. `runPromise` and `runPromiseExit` appear only at the edges: `main.ts`, the CLI and the bridges.
 - Errors are `Schema.TaggedError` with structured fields. Don't splice `cause` into the message, and never put raw payloads, command arguments or credentials in the fields.
-- Each endpoint in the transport routes says who calls it: the user (session cookie), the agent command (launch credential) or a hook (hook token). An endpoint accepts exactly one kind of caller. This is step A2.
+- Each route says who calls it in `ROUTE_CALLERS` (`src/transport/Security.ts`): the user (session), an agent (its launch credential), the launch credential exchange, or anyone (a fixed page with no data). The Orca route adds the hook (hook token). A route accepts exactly one kind of caller, and the server does not start if a route has none. Only user routes may have parameters.
 
 ## Checks
 

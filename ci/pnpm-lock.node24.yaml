@@ -299,6 +299,9 @@ importers:
       '@c3code/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@c3code/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.2.1)
@@ -352,6 +355,9 @@ importers:
       '@axe-core/playwright':
         specifier: 'catalog:'
         version: 4.14.1(playwright-core@1.65.2)
+      '@c3code/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.2
@@ -395,6 +401,19 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.1(@types/node@24.12.4)(vite@8.3.6(@types/node@24.12.4))
+
+  packages/core:
+    dependencies:
+      '@c3code/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.12.4
 
 packages:
 

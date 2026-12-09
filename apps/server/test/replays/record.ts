@@ -1,5 +1,5 @@
 /**
- * Makes replay files (src/replay/replay.ts) from one simulated run (M5 decision 2, option A:
+ * Makes replay files (test/replays/replay.ts) from one simulated run (M5 decision 2, option A:
  * "rebuilt, not recorded"). No model ran: the lines are those of the real bridges with fake
  * CLIs behind them.
  *
@@ -13,7 +13,7 @@
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
-import { type Header, type Json, MCP_URL, type Step, UUID } from "../../src/replay/replay.ts"
+import { type Header, type Json, MCP_URL, type Step, UUID } from "./replay.ts"
 
 export const LABEL = "rebuilt, not recorded"
 

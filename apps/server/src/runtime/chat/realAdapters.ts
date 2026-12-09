@@ -47,8 +47,9 @@ import {
   ready,
   unknown,
 } from "./adapterKit.ts"
-import type { Capabilities, Role, TurnOutcome } from "@c3code/contracts"
+import type { Role, TurnOutcome } from "@c3code/contracts"
 import { instructionsFor, turnText } from "../prompts.ts"
+import { CODEX_LISTINGS, CODEX_OWN_SERVER } from "../providers/codex.ts"
 
 const unexpectedTurn = fault("unexpected-turn")
 const forbidden = fault("forbidden-action")
@@ -123,20 +124,6 @@ const usesOtherTools = (message: Json, own: ReadonlyArray<string>) =>
   )
 
 const deny = (id: string) => line({ kind: "permission", id, behavior: "deny" })
-
-/**
- * Claude asks C3Code before each tool its settings send to the permission callback, and the
- * reply can carry the user's note. C3Code starts a new session after a stop or restart
- * (M1 report 10.3, item 1), so it does not resume.
- */
-export const CLAUDE_CAPABILITIES: Capabilities = {
-  resumesSession: false,
-  midTurnMessages: "unused",
-  approvalKinds: ["command", "file-change"],
-  denyNoteInReply: true,
-  gateStrength: "full",
-  roles: ["lead", "worker", "reviewer"],
-}
 
 export const claude = ({ access }: AdapterOptions = { access: "none" }): Adapter => {
   const own = access === "worker-tools" ? WORKER_TOOLS : []
@@ -418,9 +405,6 @@ const refuse = (id: unknown, method: string): ReadonlyArray<AgentSignal> => {
 /** Items a worker may also produce in M3: the command or file change it asked for. */
 const CODEX_WORKER_ITEMS: ReadonlySet<string> = new Set(["commandExecution", "fileChange"])
 
-/** Codex's own MCP tools that only list the connected servers' resources. */
-const CODEX_LISTINGS: ReadonlySet<string> = new Set(["list_mcp_resources", "list_mcp_resource_templates"])
-
 /** Codex's automatic approval reviewer at work. Approvals must come from the user only. */
 const isAutoReview = (method: string) => method.includes("autoApprovalReview")
 
@@ -430,16 +414,6 @@ const EARLY_LIMIT = 500
 /** A Codex request id as C3Code's key, and back. Codex uses numbers or strings. */
 const keyOf = (id: unknown) => (typeof id === "number" ? `n:${id}` : `s:${String(id)}`)
 const idOf = (key: string): string | number => (key.startsWith("n:") ? Number(key.slice(2)) : key.slice(2))
-
-/** Codex asks by item; its `decline` has no field for a note, so the note is the next message. */
-export const CODEX_CAPABILITIES: Capabilities = {
-  resumesSession: false,
-  midTurnMessages: "unused",
-  approvalKinds: ["command", "file-change"],
-  denyNoteInReply: false,
-  gateStrength: "full",
-  roles: ["lead", "worker", "reviewer"],
-}
 
 export const codex = ({ access }: AdapterOptions = { access: "none" }): Adapter => {
   const tools = access === "worker-tools"
@@ -482,7 +456,7 @@ export const codex = ({ access }: AdapterOptions = { access: "none" }): Adapter 
     if (
       it.type === "mcpToolCall" &&
       it.server !== "c3code" &&
-      !(it.server === "codex" && CODEX_LISTINGS.has(String(it.tool)))
+      !(it.server === CODEX_OWN_SERVER && CODEX_LISTINGS.has(String(it.tool)))
     )
       return forbidden
     return []

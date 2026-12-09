@@ -2,26 +2,27 @@
  * Starting a launch, sending it a turn, and stopping it.
  */
 import * as Effect from "effect/Effect"
-import * as Queue from "effect/Queue"
 import { spawn } from "node:child_process"
 import { randomBytes, randomUUID } from "node:crypto"
 import { createInterface } from "node:readline"
 import { existsSync, mkdirSync } from "node:fs"
 import { join } from "node:path"
 import { PROCESS_DETAIL } from "@c3code/contracts"
-import { type Access, ADAPTERS, makeAdapter } from "./chat/adapters.ts"
-import { type Agent, own, type Team } from "../domain/index.ts"
-import { moveRef, teamRef } from "../infra/git/merge.ts"
-import { makeGit } from "../infra/git/runner.ts"
-import { checkLaunch, type Launch, MARKER, startTimeOf, stopLaunch } from "../infra/processes.ts"
-import { proxyEnv } from "../infra/proxy.ts"
-import { agentBaseEnv } from "../infra/shellEnv.ts"
-import { hashToken } from "../app/store/TeamStore.ts"
-import type { Runtime } from "./runtime.ts"
+import type { Access } from "./adapters.ts"
+import { ADAPTERS, makeAdapter } from "../providers/index.ts"
+import { type Agent, own, type Team } from "@c3code/core"
+import { moveRef, teamRef } from "../../infra/git/merge.ts"
+import { makeGit } from "../../infra/git/runner.ts"
+import { checkLaunch, type Launch, MARKER, startTimeOf, stopLaunch } from "../../infra/processes.ts"
+import { proxyEnv } from "../../infra/proxy.ts"
+import { agentBaseEnv } from "../../infra/shellEnv.ts"
+import { hashToken } from "../../app/store/TeamStore.ts"
+import type { ChatState } from "./runtime.ts"
 
-/** The launch steps, built on the shared runtime. */
-export const makeLaunches = (rt: Runtime) => {
-  const { options, store, work, scope, running, stopping, answered, crash, writeTo, system, recordEnd } = rt
+/** The launch steps of the chat runtime. */
+export const makeLaunches = (chat: ChatState) => {
+  const { host, options, store, running, stopping, writeTo } = chat
+  const { scope, answered, crash, system, recordEnd } = host
 
   const git = makeGit({ workRoot: options.workRoot, home: options.gitHome, log: options.gitLog })
 
@@ -135,7 +136,7 @@ export const makeLaunches = (rt: Runtime) => {
     })
     // Each line is saved raw, then decoded, in the order it came (decoding rule 2).
     createInterface({ input: child.stdout }).on("line", (text) => {
-      Queue.offerUnsafe(work, {
+      host.line({
         type: "line",
         teamId,
         agentId: agent.id,
@@ -146,7 +147,7 @@ export const makeLaunches = (rt: Runtime) => {
     })
     void exited.then(() => {
       running.delete(launchId)
-      Queue.offerUnsafe(work, { type: "ended", teamId, agentId: agent.id, launch })
+      host.ended({ type: "ended", teamId, agentId: agent.id, launch })
     })
     // Saved before the agent gets its token, so its first call is already allowed.
     yield* system(teamId, { _tag: "RecordProcess", agentId: agent.id, launchId, pid, startTime })
@@ -155,7 +156,7 @@ export const makeLaunches = (rt: Runtime) => {
       adapter.hello({ mcpUrl: options.mcpUrl, token, role: agent.role, resume: saved.sessionId, secret, access }),
     )
     yield* Effect.sleep(options.readyTimeoutMs ?? 30_000).pipe(
-      Effect.andThen(Queue.offer(work, { type: "late", teamId, agentId: agent.id, launchId })),
+      Effect.andThen(host.late({ type: "late", teamId, agentId: agent.id, launchId })),
       Effect.forkIn(scope),
     )
   })

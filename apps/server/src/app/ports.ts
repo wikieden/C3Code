@@ -1,0 +1,210 @@
+/**
+ * The ports the application (L2) uses to act on the world (ARCHITECTURE-PLAN.md section 2):
+ * processes, git, and running agents. The application defines them; infra (L3) and the
+ * agent runtime (L4) implement them, and main.ts connects the two. The application never
+ * imports an implementation.
+ */
+import * as Context from "effect/Context"
+import type * as Effect from "effect/Effect"
+import type {
+  ApprovalRequest,
+  ChangesView,
+  FaultReason,
+  GitWarning,
+  MergeEntry,
+  Team,
+  TurnOutcome,
+} from "@c3code/contracts"
+import type { Agent } from "@c3code/core"
+import type { RuntimeHost } from "./executor/executor.ts"
+import type { TeamStore } from "./store/TeamStore.ts"
+
+// ---------------------------------------------------------------- processes
+
+/** One launch's process group, as recorded. */
+export interface Launch {
+  readonly launchId: string
+  /** Null when the server ended before it could record the process. */
+  readonly pid: number | null
+  readonly startTime: string | null
+}
+
+/** Whether any process of a launch is left. "unknown" when it could not be told. */
+export type Check = "exited" | "alive" | "unknown"
+
+export class ProcessPort extends Context.Service<
+  ProcessPort,
+  {
+    readonly check: (launch: Launch) => Promise<Check>
+    /** Records the launch's current processes, so they can still be found if they leave the group. */
+    readonly observe: (launch: Launch) => Promise<void>
+    /** Signals the launch's processes and waits for them to end. */
+    readonly stop: (launch: Launch) => Promise<Check>
+  }
+>()("c3code/ProcessPort") {}
+
+// ---------------------------------------------------------------- git
+
+export interface GitCall {
+  readonly cwd: string
+  readonly args: ReadonlyArray<string>
+  /** Extra variables: only `GIT_INDEX_FILE` and the author and committer ones. */
+  readonly env?: Readonly<Record<string, string>> | undefined
+  /** Reads of the user's checkout pass true, so `status` does not refresh their index. */
+  readonly readOnly?: boolean | undefined
+  readonly input?: string | Uint8Array | undefined
+}
+
+export interface GitResult {
+  readonly code: number
+  readonly stdout: string
+  readonly stderr: string
+}
+
+export interface Recorded {
+  readonly commit: string
+  readonly tree: string
+}
+
+export interface RecordOptions {
+  readonly parents: ReadonlyArray<string>
+  readonly message: string
+  readonly exclude: ReadonlyArray<string>
+  readonly author: Readonly<Record<string, string>>
+  readonly date?: string | undefined
+  readonly scratch: string
+}
+
+export interface Inspection {
+  readonly head: string | null
+  readonly refused: string | null
+  readonly warnings: ReadonlyArray<GitWarning>
+  readonly configHash: string | null
+}
+
+export type MergeOutcome =
+  | {
+      readonly _tag: "Merged"
+      readonly entries: ReadonlyArray<MergeEntry>
+      readonly commit: string
+      readonly newFiles: ReadonlyArray<string>
+      readonly newFilesComplete: boolean
+    }
+  | {
+      readonly _tag: "Conflict"
+      /** Tasks merged before the conflict. */
+      readonly entries: ReadonlyArray<MergeEntry>
+      /** The merge result the conflicting task was merged into. */
+      readonly at: string
+      readonly taskId: string
+      readonly files: ReadonlyArray<string>
+      /** The tree git wrote, with conflict markers in the conflicting files. */
+      readonly tree: string
+    }
+  | { readonly _tag: "Failed"; readonly reason: string }
+
+/**
+ * Every git operation the Git flow uses. Each one goes through C3Code's git runner (M6 plan
+ * 2.3); the implementation is infra/git/port.ts.
+ */
+export class GitPort extends Context.Service<
+  GitPort,
+  {
+    readonly run: (call: GitCall) => Promise<GitResult>
+    /** Runs one call and returns its stdout, or null if git failed. */
+    readonly out: (
+      cwd: string,
+      args: ReadonlyArray<string>,
+      extra?: Omit<GitCall, "cwd" | "args">,
+    ) => Promise<string | null>
+    readonly identity: (repo: string) => Promise<Record<string, string>>
+    readonly recordWorktree: (worktree: string, options: RecordOptions) => Promise<Recorded | null>
+    readonly worktreeTree: (worktree: string, exclude: ReadonlyArray<string>, scratch: string) => Promise<string | null>
+    readonly ignoredFingerprint: (
+      worktree: string,
+    ) => Promise<{ readonly hash: string; readonly complete: boolean } | null>
+    readonly changedBetween: (cwd: string, from: string, to: string) => Promise<ReadonlyArray<string> | null>
+    /** Files that still hold a conflict marker line in this worktree. */
+    readonly conflictMarkers: (worktree: string, files: ReadonlyArray<string>) => ReadonlyArray<string>
+    readonly mergeAll: (
+      repo: string,
+      base: string,
+      tasks: ReadonlyArray<{ readonly taskId: string; readonly commit: string }>,
+      author: Readonly<Record<string, string>>,
+    ) => Promise<MergeOutcome>
+    readonly mergeTree: (
+      cwd: string,
+      ours: string,
+      theirs: string,
+    ) => Promise<{ readonly tree: string; readonly conflict: boolean; readonly files: ReadonlyArray<string> } | null>
+    readonly mergeCommit: (
+      cwd: string,
+      tree: string,
+      parents: readonly [string, string],
+      message: string,
+      author: Readonly<Record<string, string>>,
+    ) => Promise<string | null>
+    readonly moveRef: (repo: string, ref: string, to: string, from: string | null) => Promise<boolean>
+    /** The repository's shared `.git` folder. */
+    readonly commonDir: (repo: string) => Promise<string | null>
+    readonly configHash: (common: string) => string
+    readonly inspectRepo: (
+      repo: string,
+      tasks: ReadonlyArray<{ readonly taskId: string; readonly scope: ReadonlyArray<string> }>,
+    ) => Promise<Inspection>
+    readonly changesView: (repo: string, team: Team) => Promise<ChangesView | string>
+    /** M3: files changed in a worktree since `base`, for teams without the Git layer. */
+    readonly changedFiles: (worktree: string, base: string) => Promise<ReadonlyArray<string> | null>
+  }
+>()("c3code/GitPort") {}
+
+// ---------------------------------------------------------------- running agents
+
+/** What an agent's runtime tells the executor, decoded from what the agent sent. */
+export type AgentSignal =
+  | { readonly type: "ready"; readonly sessionId: string; readonly tools: ReadonlyArray<string> }
+  | { readonly type: "started"; readonly turnId: string; readonly providerTurnId: string }
+  | {
+      readonly type: "ended"
+      readonly turnId: string
+      readonly providerTurnId: string | null
+      readonly outcome: TurnOutcome
+    }
+  /** The agent wants approval for something. C3Code sends `reply`, which always denies it. */
+  | { readonly type: "approval"; readonly reply: string }
+  | { readonly type: "fault"; readonly reason: FaultReason }
+  /** The agent asks to do something (M3). It waits until C3Code sends `answer` or `cancel`. */
+  | { readonly type: "ask"; readonly key: string; readonly request: ApprovalRequest }
+  /** An approved action finished. */
+  | { readonly type: "done"; readonly key: string }
+  /** The agent read something without asking, which its CLI allows. Recorded, not stopped. */
+  | { readonly type: "unapproved"; readonly tool: string; readonly detail: string | null }
+
+/** One way of running agents (step A5), built for the executor that uses it. */
+export interface AgentRuntime {
+  /** Starts the agent's launch. Its lines, its exit and a ready timeout come back through the host. */
+  readonly start: (teamId: string, agent: Agent) => Effect.Effect<void>
+  /** Sends the agent its next turn. False if it is not running here or the rules refused. */
+  readonly send: (teamId: string, agent: Agent, launchId: string) => Effect.Effect<boolean>
+  /** Ends the launch: withdraws what nobody answered, closes it, records how it ended. */
+  readonly stop: (teamId: string, agent: Agent, launch: Launch) => Effect.Effect<boolean>
+  /** The secrets of a running launch, to keep out of what is saved. Null if it is not running here. */
+  readonly secretsOf: (launchId: string) => ReadonlyArray<string> | null
+  /** Whether the launch is being stopped now, so its exit is recorded by `stop`. */
+  readonly stopping: (launchId: string) => boolean
+  /** The decoder of a running launch's lines. Null if it is not running here any more. */
+  readonly decoderOf: (launchId: string) => ((line: string) => ReadonlyArray<AgentSignal>) | null
+  /** Saves, then writes, a line to a running launch. Does nothing if it is not running. */
+  readonly write: (launchId: string, text: string) => Effect.Effect<void>
+  /** Saves, then writes, the answer to an `ask`. Does nothing if the launch is not running. */
+  readonly answer: (launchId: string, key: string, approve: boolean, note: string | null) => Effect.Effect<void>
+}
+
+/**
+ * The ways this server runs agents. Today one: the chat runtime, a bridge process per
+ * launch (runtime/chat/runtime.ts). The Orca route adds the terminal runtime here.
+ */
+export class AgentRuntimes extends Context.Service<
+  AgentRuntimes,
+  { readonly make: (host: RuntimeHost) => Effect.Effect<AgentRuntime, never, TeamStore> }
+>()("c3code/AgentRuntimes") {}

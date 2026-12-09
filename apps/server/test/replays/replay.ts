@@ -9,7 +9,7 @@
  * it is seen), `{{cwd}}` and `{{realcwd}}` (the agent's folder), `{{mcpUrl}}`, and
  * `[REDACTED]` (a secret removed when it was saved, which matches any text).
  *
- * This file is shared by the recorder (test/replays/record.ts) and the player (player.ts).
+ * This file is shared by the recorder (record.ts) and the player (player.ts).
  */
 
 export type Json = null | boolean | number | string | ReadonlyArray<Json> | { readonly [key: string]: Json }

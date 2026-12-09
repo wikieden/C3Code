@@ -1,7 +1,7 @@
 /**
- * Layer rules for apps/server/src (ARCHITECTURE-PLAN.md sections 2 and 5).
+ * Layer rules for packages/core and apps/server/src (ARCHITECTURE-PLAN.md sections 2 and 5).
  *
- *   L1 domain/     collaboration rules: imports only @c3code/contracts, effect and itself
+ *   L1 packages/core   collaboration rules: imports only @c3code/contracts, effect and itself
  *   L2 app/        team store, executor, approvals, git flow
  *   L3 infra/      git runner, processes, shell environment, secrets, security files
  *   L4 runtime/    running agents: chat adapters and bridges, providers
@@ -9,11 +9,11 @@
  *
  * A file may import its own layer and the layers below it, never above. main.ts (the
  * assembly root), cli.ts and init.ts may import anything; nothing may import them.
- * replay/ is test tooling that A4 moves into test/.
+ * Every layer may import @c3code/core (L1).
  *
- * KNOWN lists the violations that existed when the rules were added (step A1). Each
- * later step removes some. The test fails when a new violation appears, and also when
- * a listed one is gone, so the list only ever gets shorter.
+ * KNOWN listed the violations that existed when the rules were added (step A1); steps
+ * A2 to A5 removed them all. The test fails when a new violation appears, and also when a
+ * listed one is gone, so the list only ever gets shorter.
  */
 import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
@@ -21,42 +21,14 @@ import { describe, expect, it } from "vitest"
 
 const SERVER = resolve(import.meta.dirname, "..")
 const SRC = join(SERVER, "src")
+const CORE = resolve(SERVER, "../../packages/core/src")
 
-const LAYERS: Record<string, number> = { domain: 1, app: 2, infra: 3, runtime: 4, transport: 5 }
+const LAYERS: Record<string, number> = { app: 2, infra: 3, runtime: 4, transport: 5 }
 const ROOT_FILES = new Set(["main.ts", "cli.ts", "init.ts"])
 const PROVIDER_NAMES = ["claude", "codex", "dsh", "antigravity"]
 
-/** Violations present when the rules were added; see the header. */
-const KNOWN: ReadonlyArray<string> = [
-  // A2: app must not reach the MCP transport.
-  "imports: app/executor/Supervisor.ts -> transport/http.ts",
-  "imports: runtime/runtime.ts -> transport/http.ts",
-  // A3 and A5: app reaches agent running directly instead of through ports.
-  "imports: app/approvals/answer.ts -> runtime/runtime.ts",
-  "imports: app/executor/Supervisor.ts -> runtime/chat/adapters.ts",
-  "imports: app/executor/Supervisor.ts -> runtime/launches.ts",
-  "imports: app/executor/Supervisor.ts -> runtime/runtime.ts",
-  "imports: app/executor/runOutbox.ts -> runtime/launches.ts",
-  "imports: app/executor/runOutbox.ts -> runtime/runtime.ts",
-  "imports: app/git-flow/checkScope.ts -> runtime/runtime.ts",
-  "imports: app/git-flow/gitSteps.ts -> runtime/chat/adapters.ts",
-  "imports: app/git-flow/gitSteps.ts -> runtime/launches.ts",
-  "imports: app/git-flow/gitSteps.ts -> runtime/runtime.ts",
-  // A3: app uses infra directly instead of GitPort and ProcessPort.
-  "imports: app/executor/Supervisor.ts -> infra/processes.ts",
-  "imports: app/git-flow/checkScope.ts -> infra/git.ts",
-  "imports: app/git-flow/gitSteps.ts -> infra/git.ts",
-  "imports: app/git-flow/gitSteps.ts -> infra/git/changes.ts",
-  "imports: app/git-flow/gitSteps.ts -> infra/git/merge.ts",
-  "imports: app/git-flow/gitSteps.ts -> infra/git/record.ts",
-  "imports: app/git-flow/gitSteps.ts -> infra/git/repo.ts",
-  "imports: app/git-flow/gitSteps.ts -> infra/git/runner.ts",
-  "imports: app/git-flow/gitSteps.ts -> infra/processes.ts",
-  // A5: provider names belong in runtime/providers.
-  'provider name: runtime/chat/realAdapters.ts -> "codex"',
-  // A4: replay moves into test/.
-  "outside src: replay/player.ts -> sim/mcp.ts",
-]
+/** Violations still allowed; see the header. Empty since step A5. */
+const KNOWN: ReadonlyArray<string> = []
 
 const walk = (dir: string): Array<string> =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -66,21 +38,40 @@ const walk = (dir: string): Array<string> =>
 const specifiers = (text: string): Array<string> =>
   [...text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)["']([^"']+)["']/gm)].map((m) => m[1]!)
 
-/** "domain" | "app" | … for a file under src, "root" for the root files, else its first folder. */
+/** "app" | "infra" | … for a file under src, "root" for the root files, else its first folder. */
 const areaOf = (rel: string): string => (ROOT_FILES.has(rel) ? "root" : rel.split("/")[0]!)
+
+/** Rules every layer keeps: no agent names outside runtime/providers, runPromise only at the edge. */
+const common = (found: Array<string>, rel: string, text: string, root: boolean) => {
+  if (!root && !rel.startsWith("runtime/providers/")) {
+    const code = text.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "")
+    for (const name of PROVIDER_NAMES) {
+      if (new RegExp(`["'\`]${name}["'\`]`).test(code)) found.push(`provider name: ${rel} -> "${name}"`)
+    }
+  }
+  if (!root && /\brun(Promise|PromiseExit)\b/.test(text)) found.push(`runPromise: ${rel}`)
+}
 
 function violations(): Array<string> {
   const found: Array<string> = []
+  // L1: only contracts, effect and core itself.
+  for (const file of walk(CORE)) {
+    const rel = `core/${relative(CORE, file)}`
+    const text = readFileSync(file, "utf8")
+    for (const spec of specifiers(text)) {
+      if (spec.startsWith(".")) {
+        const target = relative(CORE, resolve(dirname(file), spec))
+        if (target.startsWith("..")) found.push(`core: ${rel} -> ${target}`)
+      } else if (spec !== "@c3code/contracts" && !/^effect(\/|$)/.test(spec)) found.push(`core: ${rel} -> ${spec}`)
+    }
+    common(found, rel, text, false)
+  }
   for (const file of walk(SRC)) {
     const rel = relative(SRC, file)
     const area = areaOf(rel)
     const text = readFileSync(file, "utf8")
 
     for (const spec of specifiers(text)) {
-      if (area === "domain" && !spec.startsWith(".") && spec !== "@c3code/contracts" && !/^effect(\/|$)/.test(spec)) {
-        found.push(`core: ${rel} -> ${spec}`)
-        continue
-      }
       if (!spec.startsWith(".")) continue
       const target = resolve(dirname(file), spec)
       const targetRel = relative(SRC, target)
@@ -89,13 +80,9 @@ function violations(): Array<string> {
         if (/^(test|sim)\//.test(outside)) found.push(`outside src: ${rel} -> ${outside}`)
         continue
       }
-      if (area === "domain" && areaOf(targetRel) !== "domain") {
-        found.push(`core: ${rel} -> ${targetRel}`)
-        continue
-      }
       if (area === "root") continue
       const targetArea = areaOf(targetRel)
-      if (targetArea === "root" || (targetArea === "replay" && area !== "replay")) {
+      if (targetArea === "root") {
         found.push(`imports: ${rel} -> ${targetRel}`)
         continue
       }
@@ -104,14 +91,7 @@ function violations(): Array<string> {
       if (from !== undefined && to !== undefined && to > from) found.push(`imports: ${rel} -> ${targetRel}`)
     }
 
-    if (area !== "root" && !rel.startsWith("runtime/providers/")) {
-      const code = text.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "")
-      for (const name of PROVIDER_NAMES) {
-        if (new RegExp(`["'\`]${name}["'\`]`).test(code)) found.push(`provider name: ${rel} -> "${name}"`)
-      }
-    }
-
-    if (area !== "root" && /\brun(Promise|PromiseExit)\b/.test(text)) found.push(`runPromise: ${rel}`)
+    common(found, rel, text, area === "root")
   }
   return found.toSorted()
 }
@@ -127,7 +107,7 @@ describe("server layers (ARCHITECTURE-PLAN.md section 5)", () => {
   it("puts every src file in a layer", () => {
     const loose = walk(SRC)
       .map((f) => relative(SRC, f))
-      .filter((rel) => !ROOT_FILES.has(rel) && !(areaOf(rel) in LAYERS) && areaOf(rel) !== "replay")
+      .filter((rel) => !ROOT_FILES.has(rel) && !(areaOf(rel) in LAYERS))
     expect(loose).toEqual([])
   })
 })

@@ -11,7 +11,23 @@
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
-import type { ProgramConfig } from "../chat/adapters.ts"
+import type { Capabilities } from "@c3code/contracts"
+import type { ProgramConfig } from "./index.ts"
+
+/**
+ * ACP agents decide themselves what to ask about (`cooperative`). In v0.1 the only one is
+ * dsh, as a worker (decision 4). C3Code starts each launch fresh rather than using
+ * `session/resume`, so restart-resume is declared unsupported (release-plan 2.5, item 1).
+ * ACP's permission outcome has no field for a note.
+ */
+export const DSH_CAPABILITIES: Capabilities = {
+  resumesSession: false,
+  midTurnMessages: "unsupported",
+  approvalKinds: ["command", "file-change", "tool"],
+  denyNoteInReply: false,
+  gateStrength: "cooperative",
+  roles: ["worker"],
+}
 
 /** The version tested in M4. Another version is not started until it is tested (M4 plan 8.3, item 5). */
 export const DSH_TESTED_VERSION = "0.2.2-rc.5"

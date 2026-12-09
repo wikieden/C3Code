@@ -9,7 +9,7 @@
  */
 import type { Access } from "./chat/adapterKit.ts"
 import type { Role } from "@c3code/contracts"
-import { toolsForRole } from "../domain/index.ts"
+import { toolsForRole } from "@c3code/core"
 
 const ROLE: Readonly<Record<Role, string>> = {
   lead: "the lead. You plan the work for the goal, answer the workers' questions, and start the review",

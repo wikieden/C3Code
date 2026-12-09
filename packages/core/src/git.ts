@@ -1,6 +1,6 @@
 /**
  * M6: the Git layer's state and the questions the rules ask about it. Pure: what happened
- * in the repository comes in as system commands from the outbox executor (src/git/).
+ * in the repository comes in as system commands from the outbox executor (app/git-flow/).
  */
 import type { Git, Team, TaskGit } from "@c3code/contracts"
 import { hasEnded, own } from "./team.ts"
@@ -122,4 +122,16 @@ export const overlappingScopes = (
     }
   }
   return pairs
+}
+
+/** Decision 7: C3Code's refs for a team, outside `refs/heads`. */
+export const teamRef = (teamId: string, name: string) => `refs/c3code/${teamId}/${name}`
+
+/**
+ * M3's scope rule: files that no scope entry covers. An entry is a path inside the
+ * repository: it covers that file, or everything under that folder. No patterns.
+ */
+export const outsideScope = (changed: ReadonlyArray<string>, scope: ReadonlyArray<string>): ReadonlyArray<string> => {
+  const entries = scope.map((s) => s.trim().replace(/^\.\//, "").replace(/\/+$/, "")).filter((s) => s !== "")
+  return changed.filter((file) => !entries.some((s) => s === "." || file === s || file.startsWith(`${s}/`)))
 }

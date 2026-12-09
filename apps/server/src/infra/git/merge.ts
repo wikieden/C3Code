@@ -5,36 +5,17 @@
  */
 import type { MergeEntry } from "@c3code/contracts"
 import { commitDate } from "./record.ts"
+import type { MergeOutcome } from "../../app/ports.ts"
 import type { Git } from "./runner.ts"
 
-/** Decision 7: C3Code's refs for a team, outside `refs/heads`. */
-export const teamRef = (teamId: string, name: string) => `refs/c3code/${teamId}/${name}`
+export type { MergeOutcome }
+
+export { teamRef } from "@c3code/core/git"
 
 /** Beyond this many new files, saving needs the user to look at the full list some other way. */
 export const MAX_NEW_FILES = 1_000
 
 const zsplit = (text: string) => text.split("\0").filter((l) => l !== "")
-
-export type MergeOutcome =
-  | {
-      readonly _tag: "Merged"
-      readonly entries: ReadonlyArray<MergeEntry>
-      readonly commit: string
-      readonly newFiles: ReadonlyArray<string>
-      readonly newFilesComplete: boolean
-    }
-  | {
-      readonly _tag: "Conflict"
-      /** Tasks merged before the conflict. */
-      readonly entries: ReadonlyArray<MergeEntry>
-      /** The merge result the conflicting task was merged into. */
-      readonly at: string
-      readonly taskId: string
-      readonly files: ReadonlyArray<string>
-      /** The tree git wrote, with conflict markers in the conflicting files. */
-      readonly tree: string
-    }
-  | { readonly _tag: "Failed"; readonly reason: string }
 
 const isAncestor = async (git: Git, cwd: string, a: string, b: string) =>
   (await git.run({ cwd, args: ["merge-base", "--is-ancestor", a, b] })).code === 0

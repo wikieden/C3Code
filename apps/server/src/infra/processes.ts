@@ -13,6 +13,10 @@
  * Only macOS is implemented. Elsewhere the check fails, which counts as unknown.
  */
 import { execFile } from "node:child_process"
+import * as Layer from "effect/Layer"
+import { type Check, type Launch, ProcessPort } from "../app/ports.ts"
+
+export type { Check, Launch }
 
 export const MARKER = "C3_LAUNCH_ID"
 
@@ -22,13 +26,6 @@ export interface Proc {
   readonly pgid: number
   readonly start: string
   readonly marker: string | null
-}
-
-export interface Launch {
-  readonly launchId: string
-  /** Null when the server ended before it could record the process. */
-  readonly pid: number | null
-  readonly startTime: string | null
 }
 
 const PS = process.env.M1_PS_PATH ?? "/bin/ps"
@@ -102,8 +99,6 @@ export const findSurvivors = (list: ReadonlyArray<Proc>, launch: Launch, seen: R
   return { own: [...own.values()], unverified }
 }
 
-export type Check = "exited" | "alive" | "unknown"
-
 const seenByLaunch = new Map<string, Set<string>>()
 
 const survivors = async (launch: Launch): Promise<Survivors | null> => {
@@ -162,3 +157,10 @@ export const stopLaunch = async (launch: Launch, graceMs = 500, limitMs = 5_000)
   }
   return checkLaunch(launch)
 }
+
+/** The application's ProcessPort, served by this module. */
+export const processPort = Layer.succeed(ProcessPort, {
+  check: checkLaunch,
+  observe: observeLaunch,
+  stop: (launch) => stopLaunch(launch),
+})

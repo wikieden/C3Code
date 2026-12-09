@@ -1,6 +1,6 @@
 /**
  * M5 pass criterion 1, the replay half: the same one-task scenario for the three pairings,
- * with every agent played from a replay (src/replay/player.ts) instead of a bridge. The
+ * with every agent played from a replay (test/replays/player.ts) instead of a bridge. The
  * replays are "rebuilt, not recorded" (test/replays/record.test.ts): no model ran to make them,
  * and none runs here.
  *
@@ -20,7 +20,7 @@ import { makeT2Repo } from "./realBridges.ts"
 import { LABEL } from "./replays/record.ts"
 import { PAIRINGS, scenario } from "./replays/scenario.ts"
 
-const PLAYER = resolve(import.meta.dirname, "../src/replay/player.ts")
+const PLAYER = resolve(import.meta.dirname, "./replays/player.ts")
 const REPLAYS = resolve(import.meta.dirname, "replays")
 
 let world: World | null = null

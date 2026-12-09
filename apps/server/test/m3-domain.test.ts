@@ -1,8 +1,8 @@
 /** M3 approval rules as pure functions: no server, processes or agents. */
 import { describe, expect, it } from "vitest"
 import type { ApprovalRequest, Command, Event } from "@c3code/contracts"
-import { decide, emptyTeam, evolve, type Team } from "../src/domain/index.ts"
-import { capabilitiesOf } from "../src/runtime/chat/adapters.ts"
+import { decide, emptyTeam, evolve, type Team } from "@c3code/core"
+import { capabilitiesOf } from "../src/runtime/providers/index.ts"
 const context = { capabilities: capabilitiesOf() }
 
 const request: ApprovalRequest = { kind: "command", tool: null, command: "ls", cwd: "/w", reason: null, files: null }
