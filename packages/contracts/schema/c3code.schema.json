@@ -2971,6 +2971,47 @@
               "_tag": {
                 "type": "string",
                 "enum": [
+                  "CheckpointSkipped"
+                ]
+              },
+              "taskId": {
+                "type": "string"
+              },
+              "attempt": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "stage": {
+                "type": "string",
+                "enum": [
+                  "record",
+                  "recheck"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "too-many",
+                  "over-budget"
+                ]
+              }
+            },
+            "required": [
+              "_tag",
+              "taskId",
+              "attempt",
+              "stage",
+              "reason"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
                   "EffectSettled"
                 ]
               },
@@ -5407,6 +5448,47 @@
                   "state",
                   "detail",
                   "attempts"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "CheckpointSkipped"
+                    ]
+                  },
+                  "taskId": {
+                    "type": "string"
+                  },
+                  "attempt": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "stage": {
+                    "type": "string",
+                    "enum": [
+                      "record",
+                      "recheck"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "too-many",
+                      "over-budget"
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "taskId",
+                  "attempt",
+                  "stage",
+                  "reason"
                 ],
                 "additionalProperties": false
               },

@@ -33,6 +33,9 @@ interface Config {
   /** Tests only (R2): make the first n attempts of a step fail (`intent:<step>:<n>`), and the first retry pause. */
   readonly failAt?: string
   readonly retryDelayMs?: number
+  /** Tests only: the checkpoint budget (ms), and git's time limit for one call (ms). */
+  readonly checkpointBudgetMs?: number
+  readonly gitTimeoutMs?: number
   readonly access?: ChatRuntimeOptions["access"]
   readonly repo?: string
   /** Tests only (M6): the HOME C3Code's git sees, with its own global config. */
@@ -93,6 +96,7 @@ const supervisor = Supervisor.layer({
   crashAt: config.crashAt,
   failAt: config.failAt,
   retryDelayMs: config.retryDelayMs,
+  checkpointBudgetMs: config.checkpointBudgetMs,
 })
 
 /** Step A5: the agent runtimes the executor can use. Today the chat runtime only. */
@@ -115,7 +119,9 @@ const gitMode = config.repo !== undefined && config.access === "worker-tools"
 const server = HttpRouter.serve(routes, { disableLogger: true }).pipe(
   Layer.provide(supervisor),
   Layer.provide(runtimes),
-  Layer.provide(gitPort({ workRoot: config.workRoot, home: config.gitHome, log: config.gitLog })),
+  Layer.provide(
+    gitPort({ workRoot: config.workRoot, home: config.gitHome, log: config.gitLog, timeout: config.gitTimeoutMs }),
+  ),
   Layer.provide(processPort),
   Layer.provide(agentChannel),
   Layer.provide(McpConnections.layer),

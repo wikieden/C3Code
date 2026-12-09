@@ -612,6 +612,12 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
     }
     return accept(draft.events)
   }
+  if (command._tag === "RecordCheckpointSkipped") {
+    const known = team.approved?.plan.tasks.some((t) => t.taskId === command.taskId) === true
+    if (team.git === null || !known) return reject("no such task")
+    const { taskId, attempt, stage, reason } = command
+    return accept(draft.add({ _tag: "CheckpointSkipped", taskId, attempt, stage, reason }).events)
+  }
   if (command._tag === "RecordEffect") {
     if (team.effects.some((e) => e.id === command.effectId)) return accept([])
     const { effectId, intent, state, detail, attempts } = command

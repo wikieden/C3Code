@@ -145,6 +145,16 @@ function Item({
           </span>
         </p>
       )
+    case "checkpoint":
+      return (
+        <p className="record" data-record="checkpoint">
+          <span aria-hidden="true">ⓘ</span>
+          <span>
+            {T.stream.checkpointSkipped(taskTitle(team, item.taskId), item.stage, item.reason)}
+            {item.at !== null && <span className="small"> · {T.time(item.at)}</span>}
+          </span>
+        </p>
+      )
     case "team":
       return <TeamLine status={item.status} team={team} latest={item.seq === lastTeamSeq(team, items)} />
   }

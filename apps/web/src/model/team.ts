@@ -304,6 +304,15 @@ export type StreamItem =
       readonly files: ReadonlyArray<string>
     }
   | { readonly kind: "team"; readonly seq: number; readonly status: "stopping" | "stopped" | "interrupted" | "active" }
+  /** Checkpoint budget: a task's ignored files were not fingerprinted, so they are not compared. */
+  | {
+      readonly kind: "checkpoint"
+      readonly seq: number
+      readonly at: string | null
+      readonly taskId: string
+      readonly stage: "record" | "recheck"
+      readonly reason: "too-many" | "over-budget"
+    }
 
 /**
  * The conversation with the lead, built from the event log: the goal, plans, results,
@@ -419,6 +428,9 @@ export const streamItems = (team: Team, entries: ReadonlyArray<Entry>): Readonly
         break
       case "ConflictFound":
         items.push({ kind: "git", seq, at, text: `conflict:${event.taskId}`, files: event.files })
+        break
+      case "CheckpointSkipped":
+        items.push({ kind: "checkpoint", seq, at, taskId: event.taskId, stage: event.stage, reason: event.reason })
         break
       case "ResolutionChosen":
         items.push({ kind: "decision", seq, at, text: `resolve:${event.by}`, note: null, detail: null })

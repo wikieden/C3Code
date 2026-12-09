@@ -53,12 +53,28 @@ export interface GitCall {
   /** Reads of the user's checkout pass true, so `status` does not refresh their index. */
   readonly readOnly?: boolean | undefined
   readonly input?: string | Uint8Array | undefined
+  /** Milliseconds before this call is killed; the runner's limit when absent. */
+  readonly timeout?: number | undefined
 }
 
 export interface GitResult {
   readonly code: number
   readonly stdout: string
   readonly stderr: string
+  /** True when git was killed for taking longer than its time limit. */
+  readonly timedOut?: boolean | undefined
+}
+
+/**
+ * The ignored files' fingerprint, part of a checkpoint (a task's record). `skipped`: why it
+ * covers only some of them, or none: there were more than C3Code compares ("too-many"), or
+ * reading them took longer than the checkpoint's time budget ("over-budget"). Ignored files
+ * not covered are not compared later.
+ */
+export interface IgnoredFingerprint {
+  readonly hash: string
+  readonly complete: boolean
+  readonly skipped: "too-many" | "over-budget" | null
 }
 
 export interface Recorded {
@@ -118,11 +134,11 @@ export class GitPort extends Context.Service<
       extra?: Omit<GitCall, "cwd" | "args">,
     ) => Promise<string | null>
     readonly identity: (repo: string) => Promise<Record<string, string>>
-    readonly recordWorktree: (worktree: string, options: RecordOptions) => Promise<Recorded | null>
+    /** "timeout": a git call took longer than the runner's limit; nothing is retried by itself. */
+    readonly recordWorktree: (worktree: string, options: RecordOptions) => Promise<Recorded | "timeout" | null>
     readonly worktreeTree: (worktree: string, exclude: ReadonlyArray<string>, scratch: string) => Promise<string | null>
-    readonly ignoredFingerprint: (
-      worktree: string,
-    ) => Promise<{ readonly hash: string; readonly complete: boolean } | null>
+    /** Reads the ignored files within `budgetMs`, or reports that it skipped them. */
+    readonly ignoredFingerprint: (worktree: string, budgetMs: number) => Promise<IgnoredFingerprint | null>
     readonly changedBetween: (cwd: string, from: string, to: string) => Promise<ReadonlyArray<string> | null>
     /** Files that still hold a conflict marker line in this worktree. */
     readonly conflictMarkers: (worktree: string, files: ReadonlyArray<string>) => ReadonlyArray<string>
