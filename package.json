@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "versions": "node scripts/versions.ts",
-    "typecheck": "effect-tsgo tsc -p packages/contracts/tsconfig.json && effect-tsgo tsc -p packages/core/tsconfig.json && effect-tsgo tsc -p apps/server/tsconfig.json && effect-tsgo tsc -p apps/web/tsconfig.json && effect-tsgo tsc -p apps/desktop/tsconfig.json",
-    "typecheck:plain": "tsc -p packages/contracts/tsconfig.json && tsc -p packages/core/tsconfig.json && tsc -p apps/server/tsconfig.json && tsc -p apps/web/tsconfig.json && tsc -p apps/desktop/tsconfig.json",
+    "typecheck": "effect-tsgo tsc -p packages/contracts/tsconfig.json && effect-tsgo tsc -p packages/core/tsconfig.json && effect-tsgo tsc -p apps/server/tsconfig.json && effect-tsgo tsc -p apps/web/tsconfig.json && effect-tsgo tsc -p apps/desktop/tsconfig.json && effect-tsgo tsc -p apps/ptyd/tsconfig.json",
+    "typecheck:plain": "tsc -p packages/contracts/tsconfig.json && tsc -p packages/core/tsconfig.json && tsc -p apps/server/tsconfig.json && tsc -p apps/web/tsconfig.json && tsc -p apps/desktop/tsconfig.json && tsc -p apps/ptyd/tsconfig.json",
     "lint": "oxlint --deny-warnings",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",

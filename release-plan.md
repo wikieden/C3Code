@@ -330,7 +330,7 @@ T3 和 Orca 两栏中，npm 包的版本来自 lockfile；Node 和 pnpm 的版�
 | TanStack Router | 1.170.10 | 没有直接使用 | v0.1 以 **1.170.10** 为起点；M0 不需要路由 |
 | Tailwind CSS | 4.3.3 | 4.3.5 | v0.1 以 **4.3.5** 为起点；`@tailwindcss/vite` 要使用同一版本 |
 | ACP 客户端 | 自己的 `effect-acp` | 没有核对 | **已定（2026-12-03）**：v0.1 使用官方的 `@agentclientprotocol/sdk` **2.12.0**（Apache-2.0），安装前要你单独同意。见 [v0.1-plan.md](v0.1-plan.md) 的决定 5 和 5.1 |
-| `node-pty` | 1.2.0-beta.15 | 1.1.0 | **v0.1（O1）** 以稳定版 **1.1.0** 为起点，但要先在 Node 26 上测试；它是原生模块，启用前还要单独审查安装脚本和各平台支持，安装前要你单独同意 |
+| `node-pty` | 1.2.0-beta.15 | 1.1.0 | **v0.1（O1）已用 1.1.0**（2026-12-09，你同意安装）：安装脚本审查过、不运行，用包里的预编译文件（N-API）；在 Node 26 和 24 上测试通过。macOS 的 `spawn-helper` 缺执行权限，ptyd 启动时补上（`apps/ptyd/AGENTS.md`） |
 | Electron | 声明为 44.10.1 | 声明为 45.4.1 | **45.6.1，已安装（2026-12-08，你同意）**，用于 `apps/desktop`；安装脚本仍默认跳过，由 `apps/desktop` 自己的脚本下载 |
 
 Claude Code、Codex、Grok Build、Cursor、OpenCode 和 DeepSeek Harness 的 CLI 都由用户安装，不固定为 npm 依赖。Grok Bot 是云端服务，不需要安装 CLI。每个版本都要公布**测试过的 CLI 版本**，并在启动时检查它们支持的功能。

@@ -19,6 +19,7 @@ for (const pkg of [
   console.log(`${pkg} ${version(pkg, "apps/server")}`)
 }
 console.log(`electron ${version("electron", "apps/desktop")}`)
+console.log(`node-pty ${version("node-pty", "apps/ptyd")}`)
 const expected = process.env.C3_EXPECT_NODE ?? "v26.13.1"
 if (process.version !== expected) {
   console.error(`expected Node ${expected}, got ${process.version}`)

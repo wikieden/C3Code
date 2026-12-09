@@ -18,6 +18,7 @@ import { prepareDataDir, UnsafeDataDir, writeSecretFile } from "./infra/security
 import { newSecret, Security } from "./transport/Security.ts"
 import * as Supervisor from "./app/executor/Supervisor.ts"
 import { gitPort } from "./infra/git/port.ts"
+import { defaultPtydSocket, terminalHost } from "./infra/ptyd/host.ts"
 import { processPort } from "./infra/processes.ts"
 import { type ChatRuntimeOptions, chatRuntimes } from "./runtime/chat/runtime.ts"
 import * as TeamStore from "./app/store/TeamStore.ts"
@@ -36,6 +37,8 @@ interface Config {
   /** Tests only: the checkpoint budget (ms), and git's time limit for one call (ms). */
   readonly checkpointBudgetMs?: number
   readonly gitTimeoutMs?: number
+  /** ptyd's socket (O1); `<dataDir>/ptyd/ptyd.sock` when absent. Unix socket paths must be short. */
+  readonly ptydSocket?: string
   readonly access?: ChatRuntimeOptions["access"]
   readonly repo?: string
   /** Tests only (M6): the HOME C3Code's git sees, with its own global config. */
@@ -123,6 +126,7 @@ const server = HttpRouter.serve(routes, { disableLogger: true }).pipe(
     gitPort({ workRoot: config.workRoot, home: config.gitHome, log: config.gitLog, timeout: config.gitTimeoutMs }),
   ),
   Layer.provide(processPort),
+  Layer.provide(terminalHost({ socket: config.ptydSocket ?? defaultPtydSocket(config.dataDir) })),
   Layer.provide(agentChannel),
   Layer.provide(McpConnections.layer),
   Layer.provide(

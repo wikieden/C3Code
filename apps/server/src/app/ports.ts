@@ -12,7 +12,9 @@ import type {
   FaultReason,
   GitWarning,
   MergeEntry,
+  PtySignal,
   Team,
+  TerminalInfo,
   TurnOutcome,
 } from "@c3code/contracts"
 import type { Agent } from "@c3code/core"
@@ -224,3 +226,51 @@ export class AgentRuntimes extends Context.Service<
   AgentRuntimes,
   { readonly make: (host: RuntimeHost) => Effect.Effect<AgentRuntime, never, TeamStore> }
 >()("c3code/AgentRuntimes") {}
+
+// ---------------------------------------------------------------- terminals (O1)
+
+/**
+ * One connection to ptyd, the process that holds every terminal (apps/ptyd). Terminals
+ * outlive the connection and the server: after a restart the server connects again, lists
+ * them, and attaches from the offset it last saw. Implemented by infra/ptyd/host.ts.
+ */
+export interface TerminalConnection {
+  /** Changes when ptyd itself restarted: its terminals are then gone. */
+  readonly daemonId: string
+  readonly open: (request: {
+    readonly terminalId: string
+    readonly file: string
+    readonly args: ReadonlyArray<string>
+    readonly cwd: string
+    readonly env: Readonly<Record<string, string>>
+    readonly cols: number
+    readonly rows: number
+  }) => Promise<TerminalInfo>
+  readonly attach: (
+    terminalId: string,
+    from?: number | null,
+  ) => Promise<{
+    readonly terminal: TerminalInfo
+    readonly start: number
+    readonly data: string
+    readonly truncated: boolean
+  }>
+  readonly detach: (terminalId: string) => Promise<void>
+  readonly write: (terminalId: string, data: string) => Promise<void>
+  readonly resize: (terminalId: string, cols: number, rows: number) => Promise<void>
+  readonly signal: (terminalId: string, signal: PtySignal) => Promise<void>
+  readonly forget: (terminalId: string) => Promise<void>
+  readonly list: () => Promise<ReadonlyArray<TerminalInfo>>
+  readonly onOutput: (f: (terminalId: string, offset: number, data: string) => void) => () => void
+  readonly onExit: (f: (terminalId: string, exitCode: number | null, signal: number | null) => void) => () => void
+  readonly onClose: (f: () => void) => () => void
+  readonly close: () => void
+}
+
+export class TerminalHost extends Context.Service<
+  TerminalHost,
+  {
+    /** Connects to ptyd, starting it if none runs. Fails if it speaks no protocol version in common. */
+    readonly connect: () => Promise<TerminalConnection>
+  }
+>()("c3code/TerminalHost") {}

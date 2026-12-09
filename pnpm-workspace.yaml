@@ -9,6 +9,10 @@ strictDepBuilds: true
 # still skips it at install; apps/desktop runs it on purpose (scripts/electron.ts).
 allowBuilds:
   electron: true
+  # node-pty (2026-12-09, the user's OK, O1): its install scripts were reviewed and never run.
+  # They only check for a prebuilt binary (else node-gyp); node-pty loads the prebuilt one from
+  # its own prebuilds/ folder, which N-API keeps working across Node versions.
+  node-pty: false
 minimumReleaseAge: 1440
 minimumReleaseAgeStrict: true
 blockExoticSubdeps: true
@@ -49,6 +53,7 @@ catalog:
   "@vitejs/plugin-react": 6.1.2
   effect: 4.1.7
   electron: 45.6.1
+  node-pty: 1.1.0
   playwright-core: 1.65.2
   react: 19.3.0
   react-dom: 19.3.0

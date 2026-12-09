@@ -207,6 +207,17 @@ A1–A6 只搬代码、换导入，不改行为；R1–R3 是改行为的加固�
 - 测试：`apps/server/test/checkpoint-budget.test.ts`：大仓库夹具（5000 个被忽略的文件）在预算内算完、超出预算时跳过；写提交超时说「timeout」而不是失败；真实 server 把预算调到 1 毫秒，任务照常合并，事实记了一条。web 的记录行有一条测试。只测试用的开关：`checkpointBudgetMs`、`gitTimeoutMs`。
 - Node 26.13.1 和 24.22.3 上，`pnpm check`（server 401 通过、4 跳过；web 68；contracts 14）和 `pnpm e2e`（239 通过、3 跳过；另外 4 + 4）都通过。
 
+**O1 ptyd 已完成（2026-12-09）**（Orca 路线 O1，第 2.1 节第 5 条，COMBINED-DESIGN 1.3）：
+- 新进程 `apps/ptyd`：持有所有终端，server 和桌面 app 重启后终端还在。它只知道终端，不知道团队和任务。功能：开、写、改大小、发信号（发给整个进程组）、退出、读回最近的输出、忘掉已退出的终端、列表、停止。
+- 协议在 `packages/contracts/src/ptyd.ts`，带版本号。改协议必须升版本，已发布的版本不能改（`ptyd-protocol.test.ts` 记着每个版本的指纹）。版本对不上就拒绝连接，客户端不停止也不替换那个 ptyd。
+- socket 所有权照 Orca 的规则（`apps/ptyd/src/endpoint.ts`）：只替换刚证明已死的；超时、权限错误不算死；不是 socket 的文件不碰；不写清扫器；停止时不删。
+- 资源预算：每个终端的输出缓冲固定大小（默认 1 MiB 字符）；同时运行的终端有上限（默认 32）；已退出的终端最多留 16 个；不读输出的客户端超过 16 MiB 就断开，重新接上时从断点继续；启动失败的程序只报一次，不自动重开。
+- 内存：ptyd 用 `--max-semi-space-size=1` 启动。没有这个参数时，持续输出下 V8 一直扩大新生代、不还内存：2 分钟里常驻内存涨了 45%，但回收后的堆一直是 23 MB。加上之后稳定在约 111 MB，吞吐一样。
+- node-pty 1.1.0（你同意安装）：安装脚本不运行，用包里自带的预编译文件。它在 macOS 上的 `spawn-helper` 没有执行权限，ptyd 启动时补上。macOS 上程序或目录不存在时它只报「退出码 1」，所以 ptyd 先检查，答复里写明原因。
+- server：新端口 `TerminalHost`（`app/ports.ts`），由 `infra/ptyd/host.ts` 实现（没有 ptyd 就启动一个，有就复用），在 main.ts 里接上；socket 默认在 `<dataDir>/ptyd/ptyd.sock`，路径太长时报错并说明怎么改。O3 才开始用它启动 agent。
+- 测试：缓冲、socket 所有权（含权限错误、非 socket 文件）、真实 ptyd 里的 shell 和假 agent（输入输出、改大小、进程组信号、上限、启动失败、多客户端、版本拒绝）、重启（「server」进程被 SIGKILL 后 ptyd 和 agent 还在，新客户端从断点接上，输出没有缺口）、server 的 TerminalHost；长跑测试 10 个假 agent，平时跑 20 秒，计划里的 1 小时单独跑了一次：预热后 127 MB，结束时 123 MB，最高 133 MB（不超过 10%），10 个终端一直在输出。
+- Node 26.13.1 和 24.22.3 上，`pnpm check`（ptyd 21、server 403 通过 4 跳过、web 68、contracts 17、core 10）和 `pnpm e2e`（239 通过、3 跳过；另外 4 + 4）都通过。Node 24 的锁文件 `ci/pnpm-lock.node24.yaml` 一起更新了。
+
 A1–A5 在 O1 之前做（决定 B）；R1–R3 建议也放在 O1 之前，最晚 R1 要在 O4 之前；A6 可以和 O5 一起做。之后 Orca 路线的 O1–O7 直接接在这些端口上：O1 ptyd 是新进程（2.1 第 5 条），O3–O4 是「终端运行」（第 4、6 条，O4 依赖 R1），O5 是 mailbox + agent 命令端点，O6 走 approvals。
 
 ## 7. 和 T3 Code、Orca 的对比

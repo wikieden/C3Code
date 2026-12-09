@@ -209,6 +209,9 @@ catalogs:
     electron:
       specifier: 45.6.1
       version: 45.6.1
+    node-pty:
+      specifier: 1.1.0
+      version: 1.1.0
     playwright-core:
       specifier: 1.65.2
       version: 1.65.2
@@ -285,6 +288,28 @@ importers:
         specifier: 'catalog:'
         version: 5.1.1(@types/node@24.12.4)(vite@8.3.6(@types/node@24.12.4))
 
+  apps/ptyd:
+    dependencies:
+      '@c3code/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+      node-pty:
+        specifier: 'catalog:'
+        version: 1.1.0
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.12.4
+      vite:
+        specifier: 'catalog:'
+        version: 8.3.6(@types/node@24.12.4)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.1(@types/node@24.12.4)(vite@8.3.6(@types/node@24.12.4))
+
   apps/server:
     dependencies:
       '@agentclientprotocol/sdk':
@@ -302,6 +327,9 @@ importers:
       '@c3code/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@c3code/ptyd':
+        specifier: workspace:*
+        version: link:../ptyd
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.2.1)
@@ -1675,6 +1703,12 @@ packages:
   negotiator@1.1.0:
     resolution: {integrity: sha512-NMPBRMJgiQHjbd8phG3Vebdx4kZ1H121rbl5IkMqeOsahptB9BKo/d7oJ3zTXqTgagn2bWlNSXkh0QUGM31RYg==}
     engines: {node: '>=18'}
+
+  node-addon-api@7.1.1:
+    resolution: {integrity: sha512-5m3bsyrjFWE1xf7nz7YXdN4udnVtXK6/Yfgn5qnahL6bCkf2yKt4k3nuTKAtT4r3IG8JNR2ncsIMdZuAzJjHQQ==}
+
+  node-pty@1.1.0:
+    resolution: {integrity: sha512-20JqtutY6JPXTUnL0ij1uad7Qe1baT46lyolh2sSENDd4sTzKZ4nmAFkeAARDKwmlLjPx6XKRlwRUxwjOy+lUg==}
 
   node@runtime:26.13.1:
     resolution:
@@ -3136,6 +3170,12 @@ snapshots:
   negotiator@1.1.0:
     dependencies:
       content-type: 2.1.0
+
+  node-addon-api@7.1.1: {}
+
+  node-pty@1.1.0:
+    dependencies:
+      node-addon-api: 7.1.1
 
   node@runtime:26.13.1: {}
 
