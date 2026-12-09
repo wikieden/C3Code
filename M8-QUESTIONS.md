@@ -45,6 +45,13 @@
 
 **2026-12-08 照 Orca 的路线改了信**（[ORCA-ROUTE-PLAN.md](ORCA-ROUTE-PLAN.md)，你选了完全照 Orca，v0.1 等它做完）：加了终端里运行 `claude` 和全局 hook 的说明，以及第 4 个问题。**你的决定（2026-12-08）**：API key 的真实运行从 M8 去掉；信由你发出，发出后 M8 算完成（**你已于 2026-12-08 发出**），Anthropic 的回复改为 v0.1 的发布条件。
 
+**2026-12-09 又发了一封**：仓库公开后，你把重写的英文版发到了 sales@anthropic.com（这个地址见 Anthropic 在 AWS Marketplace 上的 Claude for Enterprise 页面；Claude Code 的 [法律页面](https://code.claude.com/docs/en/legal-and-compliance) 把登录方式的问题指向 [销售表单](https://www.anthropic.com/contact-sales)）。草稿见 [work/anthropic-email.md](work/anthropic-email.md)，占位处由你填写，以你实际发出的为准。这一版：
+- 先讲终端方式，它是默认方式；Agent SDK 只作为可选的聊天视图；
+- 写明已经读过法律页面和 Agent SDK 说明；
+- 加了一个问题：需要批准的话，怎么申请。
+
+同一天重读法律页面，发现多了一句：这些限制不妨碍终端用户用自己的订阅登录未修改的 Claude Code，包括由某个平台运行 Claude Code 的情况。这基本覆盖了终端方式。Agent SDK 那条没有变：开发者应使用 API key。
+
 **收到回复前**：C3Code 的文档写「请用 Anthropic API key」，不把订阅登录写成功能（M8 计划第 6 节第 1 项）。
 
 ## 2. OpenAI（Codex）
