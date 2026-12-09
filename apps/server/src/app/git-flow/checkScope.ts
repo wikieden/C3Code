@@ -3,13 +3,14 @@
  * M6 moves this into the Git layer.
  */
 import * as Effect from "effect/Effect"
-import { own } from "../../domain/index.ts"
-import { changedFiles, outsideScope } from "../../infra/git.ts"
-import type { Runtime } from "../../runtime/runtime.ts"
+import { own } from "@c3code/core"
+import { outsideScope } from "@c3code/core/git"
+import type { Executor } from "../executor/executor.ts"
+import type { GitPort } from "../ports.ts"
 
-/** The scope check, built on the shared runtime. */
-export const makeCheckScope = (rt: Runtime) => {
-  const { store, system } = rt
+/** The scope check, built on the executor's shared state. */
+export const makeCheckScope = (ex: Executor, git: GitPort["Service"]) => {
+  const { store, system } = ex
 
   /** Lists a task's changes once its worker has submitted and finished the turn (M3 plan 3.6). */
   const checkScope = Effect.fnUntraced(function* (teamId: string, taskId: string) {
@@ -21,7 +22,7 @@ export const makeCheckScope = (rt: Runtime) => {
     if (own(team.results, taskId) === undefined || own(team.scopes, taskId) !== undefined || agent.turn !== null) {
       return false
     }
-    const changed = yield* Effect.promise(() => changedFiles(worktree.path, worktree.base))
+    const changed = yield* Effect.promise(() => git.changedFiles(worktree.path, worktree.base))
     if (changed === null) return false
     const saved = yield* system(teamId, {
       _tag: "RecordScope",

@@ -7,8 +7,11 @@ import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from "
 import { homedir } from "node:os"
 import { isAbsolute, join, relative, resolve } from "node:path"
 import type { GitWarning } from "@c3code/contracts"
-import { overlappingScopes } from "../../domain/git.ts"
+import { overlappingScopes } from "@c3code/core/git"
+import type { Inspection } from "../../app/ports.ts"
 import { configuredDrivers, type Git } from "./runner.ts"
+
+export type { Inspection }
 
 const lines = (text: string) => text.split("\n").filter((l) => l !== "")
 const zsplit = (text: string) => text.split("\0").filter((l) => l !== "")
@@ -67,13 +70,6 @@ const attributeDrivers = (text: string) => {
     }
   }
   return found
-}
-
-export interface Inspection {
-  readonly head: string | null
-  readonly refused: string | null
-  readonly warnings: ReadonlyArray<GitWarning>
-  readonly configHash: string | null
 }
 
 const refuse = (reason: string): Inspection => ({ head: null, refused: reason, warnings: [], configHash: null })

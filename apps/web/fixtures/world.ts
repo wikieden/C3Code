@@ -1,7 +1,7 @@
 /**
  * A simulated C3Code for the interface: development and tests only, never in the built app.
  *
- * It runs the server's own rules (`decide` and `evolve` from apps/server/src/domain/,
+ * It runs the server's own rules (`decide` and `evolve` from packages/core/,
  * imported read-only), with the Git layer on (M6), so every event and every team state it
  * produces is one the real server could produce, and a command the real server would refuse
  * is refused here too. What the server's outbox, its Git steps and the agents would do is
@@ -25,8 +25,8 @@ import {
   SUPPORTED_MCP,
   toolsForRole,
 } from "@c3code/contracts"
-import { decide, emptyTeam, evolve } from "../../server/src/domain/index.ts"
-import { taskGit, wantedMerge } from "../../server/src/domain/git.ts"
+import { decide, emptyTeam, evolve } from "@c3code/core"
+import { taskGit, wantedMerge } from "@c3code/core/git"
 import type { CommandOutcome, Entry, Request } from "../src/data/backend.ts"
 import { CAPABILITIES } from "./providers.ts"
 

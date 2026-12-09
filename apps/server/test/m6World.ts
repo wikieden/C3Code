@@ -8,7 +8,7 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Capabilities, Plan, Provider, Team } from "@c3code/contracts"
-import { ADAPTERS } from "../src/runtime/chat/adapters.ts"
+import { ADAPTERS } from "../src/runtime/providers/index.ts"
 import type { Behavior, Script } from "../sim/script.ts"
 import { pause, plan, type ServerOptions, World } from "./harness.ts"
 import { rpcClient } from "./rpcClient.ts"

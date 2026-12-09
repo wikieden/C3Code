@@ -33,6 +33,29 @@ export const EXCHANGE_PATH = "/auth/session"
 export const LAUNCH_PATH = "/auth/launch"
 export const LAUNCH_SCRIPT_PATH = "/auth/launch.js"
 
+/**
+ * Who calls each route, and with what (ARCHITECTURE-PLAN.md 2.1 rule 7). A route accepts
+ * one kind of caller. Every route the server registers must be listed here, or the server
+ * does not start (transport/http.ts), and `guard` checks a session only for "user".
+ *   user               the user's session (cookie, or Bearer for non-browser clients)
+ *   agent              a launch's own credential (Bearer), checked by the MCP route
+ *   launch-credential  the one-time launch credential, exchanged for a session
+ *   anyone             a fixed page or script with no data; only Host and Origin are checked
+ * The Orca route adds "hook" (the hook token) for the hook endpoint.
+ */
+export type Caller = "user" | "agent" | "launch-credential" | "anyone"
+export const ROUTE_CALLERS: Readonly<Record<string, Caller>> = {
+  [AGENT_PATH]: "agent",
+  [EXCHANGE_PATH]: "launch-credential",
+  [LAUNCH_PATH]: "anyone",
+  [LAUNCH_SCRIPT_PATH]: "anyone",
+  "/rpc": "user",
+  "/user/command": "user",
+  "/user/teams/:teamId": "user",
+  "/": "user",
+  "/assets/:file": "user",
+}
+
 const digest = (text: string) => createHash("sha256").update(text).digest()
 const same = (a: string, b: Buffer) => timingSafeEqual(digest(a), b)
 
@@ -144,8 +167,9 @@ export const guard = HttpRouter.middleware(
         if (!isLocal(request, security.port)) return status(403)
         const path = pathOf(request.url)
         if (path === null) return status(400)
-        if (path === AGENT_PATH || path === EXCHANGE_PATH) return yield* httpEffect
-        if (path === LAUNCH_PATH || path === LAUNCH_SCRIPT_PATH) return yield* httpEffect
+        // Only exact paths are listed for callers other than the user (transport/http.ts checks).
+        const caller = Object.hasOwn(ROUTE_CALLERS, path) ? ROUTE_CALLERS[path] : "user"
+        if (caller !== "user") return yield* httpEffect
         if (!(yield* isUser(request))) {
           // The app's own address says how to get a session; nothing else is given away.
           return path === "/"

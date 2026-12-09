@@ -18,19 +18,17 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Queue from "effect/Queue"
-import type { AgentSignal } from "../../runtime/chat/adapters.ts"
 import { Rejected } from "@c3code/contracts"
 import { makeAnswer, redact } from "../approvals/answer.ts"
-import { own } from "../../domain/index.ts"
-import { Changes, Recheck } from "../../transport/http.ts"
+import { own } from "@c3code/core"
 import { makeCheckScope } from "../git-flow/checkScope.ts"
 import { makeGitSteps } from "../git-flow/gitSteps.ts"
-import { makeOutbox } from "./runOutbox.ts"
-import { checkLaunch, observeLaunch, stopLaunch } from "../../infra/processes.ts"
+import { type AgentSignal, AgentRuntimes, GitPort, ProcessPort } from "../ports.ts"
+import { AgentChannel, Changes, Recheck } from "../services.ts"
 import { hide } from "../store/raw.ts"
-import { makeLaunches } from "../../runtime/launches.ts"
-import { launchOf, makeRuntime, type SupervisorOptions, type Work } from "../../runtime/runtime.ts"
-export type { SupervisorOptions } from "../../runtime/runtime.ts"
+import { type ExecutorOptions, hostOf, launchOf, makeExecutor, type Work } from "./executor.ts"
+import { makeOutbox } from "./runOutbox.ts"
+export type { ExecutorOptions } from "./executor.ts"
 
 /** M6 decision 9: Git steps carried out again after a crash (CheckScope records a delivery). */
 const REDONE_AFTER_CRASH: ReadonlyArray<string> = [
@@ -46,16 +44,24 @@ const REDONE_AFTER_CRASH: ReadonlyArray<string> = [
 
 export class Supervisor extends Context.Service<Supervisor, { readonly started: true }>()("c3code/Supervisor") {}
 
-export const layer = (options: SupervisorOptions) =>
+/**
+ * The executor. It needs the ports it acts through (app/ports.ts, app/services.ts), which
+ * main.ts provides: git and processes from infra, the agent runtimes, the agent channel.
+ */
+export const layer = (options: ExecutorOptions) =>
   Layer.effectContext(
     Effect.gen(function* () {
-      const rt = yield* makeRuntime(options)
-      const { store, work, connections, running, stopping, crash, writeTo, system, recordEnd } = rt
-      const { start, send, stop } = makeLaunches(rt)
-      const answer = makeAnswer(rt)
-      const checkScope = makeCheckScope(rt)
-      const git = makeGitSteps(rt, { stop })
-      const runOutbox = makeOutbox(rt, { start, send, stop, answer, checkScope, git })
+      const ex = yield* makeExecutor(options)
+      const { store, work, crash, system, recordEnd } = ex
+      const channel = yield* AgentChannel
+      const gitPort = yield* GitPort
+      const processes = yield* ProcessPort
+      const runtime = yield* (yield* AgentRuntimes).make(hostOf(ex))
+      const { start, send, stop } = runtime
+      const answer = makeAnswer(ex, runtime)
+      const checkScope = makeCheckScope(ex, gitPort)
+      const git = makeGitSteps(ex, { git: gitPort, processes, stop })
+      const runOutbox = makeOutbox(ex, { start, send, stop, answer, checkScope, git })
 
       const onSignal = Effect.fnUntraced(function* (
         item: Extract<Work, { readonly type: "line" }>,
@@ -70,7 +76,7 @@ export const layer = (options: SupervisorOptions) =>
               ...launch,
               sessionId: signal.sessionId,
               tools: signal.tools,
-              mcpVersion: connections.seen.get(launchId) ?? null,
+              mcpVersion: channel.versionOf(launchId),
             })
             // M6: what the CLI made in its worktree before any work is not part of the task.
             if (ready !== undefined) yield* git.startupFiles(teamId, agentId)
@@ -86,7 +92,7 @@ export const layer = (options: SupervisorOptions) =>
           case "ended": {
             const agent = own((yield* Effect.orDie(store.load(teamId))).agents, agentId)
             const saved = agent === undefined ? null : launchOf(agent)
-            if (saved?.launchId === launchId) yield* Effect.promise(() => observeLaunch(saved))
+            if (saved?.launchId === launchId) yield* Effect.promise(() => processes.observe(saved))
             return yield* system(teamId, {
               _tag: "TurnEnded",
               ...launch,
@@ -98,15 +104,15 @@ export const layer = (options: SupervisorOptions) =>
           case "approval":
             // Save the denial first. If saving fails, the agent gets no reply, and nothing is approved.
             yield* system(teamId, { _tag: "RecordDenial", ...launch })
-            return yield* writeTo(launchId, signal.reply)
+            return yield* runtime.write(launchId, signal.reply)
           case "ask": {
-            const target = running.get(launchId)
-            if (target === undefined) return
+            const secrets = runtime.secretsOf(launchId)
+            if (secrets === null) return
             // The request is saved and shown to the user, so it must never hold a secret.
-            const request = redact(signal.request, target.secrets)
+            const request = redact(signal.request, secrets)
             const saved = yield* system(teamId, { _tag: "RequestApproval", ...launch, key: signal.key, request })
             // Not allowed now (for example, outside a turn): it is declined at once and nothing runs.
-            if (saved === undefined) return yield* writeTo(launchId, target.adapter.answer(signal.key, false, null))
+            if (saved === undefined) return yield* runtime.answer(launchId, signal.key, false, null)
             const agent = own((yield* Effect.orDie(store.load(teamId))).agents, agentId)
             if (agent !== undefined) yield* crash("after-ask", agent)
             return
@@ -114,7 +120,7 @@ export const layer = (options: SupervisorOptions) =>
           case "done":
             return yield* system(teamId, { _tag: "RecordActionDone", ...launch, key: signal.key })
           case "unapproved": {
-            const secrets = running.get(launchId)?.secrets ?? []
+            const secrets = runtime.secretsOf(launchId) ?? []
             const detail = signal.detail === null ? null : hide(signal.detail, secrets).slice(0, 1000)
             return yield* system(teamId, { _tag: "RecordUnapproved", ...launch, tool: signal.tool, detail })
           }
@@ -126,14 +132,15 @@ export const layer = (options: SupervisorOptions) =>
       const handle = Effect.fnUntraced(function* (item: Work) {
         if (item.type === "changed") return yield* runOutbox(item.teamId)
         if (item.type === "line") {
-          const target = running.get(item.launchId)
           const { teamId, agentId, launchId, text, at } = item
+          const secrets = runtime.secretsOf(launchId)
+          const decode = runtime.decoderOf(launchId)
           yield* Effect.orDie(
-            store.saveRaw([{ teamId, agentId, launchId, direction: "from-agent", at, text }], target?.secrets ?? []),
+            store.saveRaw([{ teamId, agentId, launchId, direction: "from-agent", at, text }], secrets ?? []),
           )
           // A launch that has ended has no adapter any more; its last lines are kept, not acted on.
-          if (target === undefined) return
-          const signals = target.adapter.decode(text)
+          if (decode === null) return
+          const signals = decode(text)
           return yield* Effect.forEach(signals, (signal) => onSignal(item, signal), { discard: true })
         }
         if (item.type === "late") {
@@ -146,8 +153,8 @@ export const layer = (options: SupervisorOptions) =>
           )
         }
         // The main process has exited, but its child processes may still be running.
-        if (stopping.has(item.launch.launchId)) return
-        const check = yield* Effect.promise(() => checkLaunch(item.launch))
+        if (runtime.stopping(item.launch.launchId)) return
+        const check = yield* Effect.promise(() => processes.check(item.launch))
         yield* recordEnd(item.teamId, item.agentId, item.launch, check)
       })
 
@@ -177,7 +184,7 @@ export const layer = (options: SupervisorOptions) =>
           // Without a saved PID, the process may have been starting when the server
           // ended. Leave it unknown until the user asks for a check.
           if (agent.process !== "unknown" || launch === null || launch.pid === null) continue
-          yield* recordEnd(teamId, agent.id, launch, yield* Effect.promise(() => checkLaunch(launch)))
+          yield* recordEnd(teamId, agent.id, launch, yield* Effect.promise(() => processes.check(launch)))
         }
       }
 
@@ -199,7 +206,7 @@ export const layer = (options: SupervisorOptions) =>
         const team = yield* Effect.orDie(store.load(teamId))
         // While the team is stopping, checking again also means trying to stop it again.
         const check = yield* Effect.promise(() =>
-          team.status === "stopping" ? stopLaunch(launch) : checkLaunch(launch),
+          team.status === "stopping" ? processes.stop(launch) : processes.check(launch),
         )
         yield* recordEnd(teamId, agentId, launch, check)
         return { check }

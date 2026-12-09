@@ -2,7 +2,8 @@
  * Shared by every adapter: the start message, the signals C3Code understands,
  * and small helpers for reading one JSON message per line.
  */
-import type { ApprovalRequest, FaultReason, TurnOutcome } from "@c3code/contracts"
+import type { ApprovalRequest, FaultReason } from "@c3code/contracts"
+import type { AgentSignal } from "../../app/ports.ts"
 
 /**
  * What a launch may do besides calling C3Code's tools. "none" is M1: no tools, and every
@@ -58,24 +59,7 @@ export interface Hello {
   readonly access?: Access
 }
 
-export type AgentSignal =
-  | { readonly type: "ready"; readonly sessionId: string; readonly tools: ReadonlyArray<string> }
-  | { readonly type: "started"; readonly turnId: string; readonly providerTurnId: string }
-  | {
-      readonly type: "ended"
-      readonly turnId: string
-      readonly providerTurnId: string | null
-      readonly outcome: TurnOutcome
-    }
-  /** The agent wants approval for something. C3Code sends `reply`, which always denies it. */
-  | { readonly type: "approval"; readonly reply: string }
-  | { readonly type: "fault"; readonly reason: FaultReason }
-  /** The agent asks to do something (M3). It waits until C3Code sends `answer` or `cancel`. */
-  | { readonly type: "ask"; readonly key: string; readonly request: ApprovalRequest }
-  /** An approved action finished. */
-  | { readonly type: "done"; readonly key: string }
-  /** The agent read something without asking, which its CLI allows. Recorded, not stopped. */
-  | { readonly type: "unapproved"; readonly tool: string; readonly detail: string | null }
+export type { AgentSignal }
 
 export interface Adapter {
   readonly hello: (hello: Hello) => string

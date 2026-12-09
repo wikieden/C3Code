@@ -5,7 +5,10 @@
 import { createHash, randomUUID } from "node:crypto"
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
+import type { Recorded, RecordOptions } from "../../app/ports.ts"
 import type { Git } from "./runner.ts"
+
+export type { Recorded }
 
 /** Ignored files beyond this many are not compared later; the user is told. */
 export const MAX_IGNORED = 200_000
@@ -29,27 +32,11 @@ export const commitDate = async (git: Git, cwd: string, commit: string): Promise
   return match?.[1] ?? null
 }
 
-export interface Recorded {
-  readonly commit: string
-  readonly tree: string
-}
-
 /**
  * Writes every file in the worktree that git does not ignore (tracked or not) as a commit
  * with these parents. `exclude`: files the agent's CLI created when it started.
  */
-export const recordWorktree = async (
-  git: Git,
-  worktree: string,
-  options: {
-    readonly parents: ReadonlyArray<string>
-    readonly message: string
-    readonly exclude: ReadonlyArray<string>
-    readonly author: Readonly<Record<string, string>>
-    readonly date?: string | undefined
-    readonly scratch: string
-  },
-): Promise<Recorded | null> => {
+export const recordWorktree = async (git: Git, worktree: string, options: RecordOptions): Promise<Recorded | null> => {
   mkdirSync(options.scratch, { recursive: true, mode: 0o700 })
   const index = join(options.scratch, `index-${randomUUID()}`)
   const env = { GIT_INDEX_FILE: index }

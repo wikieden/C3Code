@@ -16,7 +16,7 @@ import {
 } from "../src/runtime/providers/dsh.ts"
 
 const FAKE_ACP = resolve(import.meta.dirname, "fixtures/fake-acp.ts")
-const PLAYER = resolve(import.meta.dirname, "../src/replay/player.ts")
+const PLAYER = resolve(import.meta.dirname, "./replays/player.ts")
 const TEE = resolve(import.meta.dirname, "replays/tee.ts")
 
 export interface FakeDshOptions {
@@ -31,7 +31,7 @@ export interface FakeDshOptions {
   readonly silentPlugin?: boolean
   /** Record the ACP lines both ways into this folder, for replays (test/replays/record.ts). */
   readonly tee?: string
-  /** Play replays from `dir` instead of running the fake agent (src/replay/player.ts). */
+  /** Play replays from `dir` instead of running the fake agent (test/replays/player.ts). */
   readonly replay?: { readonly dir: string; readonly state: string }
   /** Another program to run the bridge with, for the check that only Node may. */
   readonly command?: string

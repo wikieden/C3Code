@@ -15,7 +15,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach } from "vitest"
 import { Rejected } from "@c3code/contracts"
-import { capabilitiesOf } from "../src/runtime/chat/adapters.ts"
+import { capabilitiesOf } from "../src/runtime/providers/index.ts"
 import { Changes, McpConnections, Providers, Recheck, RouteTable, routes, WebFiles } from "../src/transport/http.ts"
 import { EXCHANGE_PATH, LAUNCH_PATH, LAUNCH_SCRIPT_PATH, Security, SESSION_COOKIE } from "../src/transport/Security.ts"
 import { redactRaw, REDACTED } from "../src/app/store/raw.ts"
@@ -139,6 +139,20 @@ describe("C1, C6: every route", () => {
           "GET /assets/:file",
         ]),
       )
+    }).pipe(Effect.scoped),
+  )
+
+  it.live("says who calls each route (A2: one kind of caller per route)", () =>
+    Effect.gen(function* () {
+      const t = yield* setup()
+      // Every method of one path has the same caller; everything not listed needs the user's session.
+      const notUser = Object.fromEntries(t.table.filter((r) => r.caller !== "user").map((r) => [r.path, r.caller]))
+      expect(notUser).toEqual({
+        "/mcp": "agent",
+        [EXCHANGE_PATH]: "launch-credential",
+        [LAUNCH_PATH]: "anyone",
+        [LAUNCH_SCRIPT_PATH]: "anyone",
+      })
     }).pipe(Effect.scoped),
   )
 

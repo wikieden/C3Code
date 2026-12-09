@@ -10,30 +10,33 @@ import * as Layer from "effect/Layer"
 import { readFileSync } from "node:fs"
 import { createServer } from "node:http"
 import type { Capabilities, Provider } from "@c3code/contracts"
-import { ADAPTERS, capabilitiesOf, unavailableReason } from "./runtime/chat/adapters.ts"
+import { ADAPTERS, capabilitiesOf, unavailableReason } from "./runtime/providers/index.ts"
 import { checkVersion, makeGit } from "./infra/git/runner.ts"
-import { DEFAULT_WEB_DIR, McpConnections, Providers, routes, WebFiles } from "./transport/http.ts"
+import { agentChannel, DEFAULT_WEB_DIR, McpConnections, Providers, routes, WebFiles } from "./transport/http.ts"
 import { providerSecrets } from "./infra/providerSecrets.ts"
 import { prepareDataDir, UnsafeDataDir, writeSecretFile } from "./infra/security/files.ts"
 import { newSecret, Security } from "./transport/Security.ts"
 import * as Supervisor from "./app/executor/Supervisor.ts"
+import { gitPort } from "./infra/git/port.ts"
+import { processPort } from "./infra/processes.ts"
+import { type ChatRuntimeOptions, chatRuntimes } from "./runtime/chat/runtime.ts"
 import * as TeamStore from "./app/store/TeamStore.ts"
 
 interface Config {
   readonly port: number
   /** Holds the database and the launch credential. Must be 0700, or it is created so. */
   readonly dataDir: string
-  readonly providers: Supervisor.SupervisorOptions["providers"]
+  readonly providers: ChatRuntimeOptions["providers"]
   readonly workRoot: string
   readonly readyTimeoutMs?: number
   readonly crashAt?: string
-  readonly access?: Supervisor.SupervisorOptions["access"]
+  readonly access?: ChatRuntimeOptions["access"]
   readonly repo?: string
   /** Tests only (M6): the HOME C3Code's git sees, with its own global config. */
   readonly gitHome?: string
   /** Tests only (M6): one JSON line per git call C3Code makes. */
   readonly gitLog?: string
-  readonly providerEnv?: Supervisor.SupervisorOptions["providerEnv"]
+  readonly providerEnv?: ChatRuntimeOptions["providerEnv"]
   /** Tests only: declare other capabilities for a provider. */
   readonly capabilityOverrides?: Readonly<Partial<Record<Provider, Capabilities>>>
   /** Tests only: how long the launch credential can be exchanged. */
@@ -81,16 +84,22 @@ const { secrets, missing } = providerSecrets(config.providers, config.secretEnv,
 for (const m of missing) console.error(`${m.provider}: ${m.name} is not set, so ${m.provider} has no API key`)
 
 const supervisor = Supervisor.layer({
+  workRoot: config.workRoot,
+  repo: config.repo,
+  capabilities,
+  crashAt: config.crashAt,
+})
+
+/** Step A5: the agent runtimes the executor can use. Today the chat runtime only. */
+const runtimes = chatRuntimes({
   mcpUrl: `http://127.0.0.1:${config.port}/mcp`,
   providers: config.providers,
   workRoot: config.workRoot,
   readyTimeoutMs: config.readyTimeoutMs,
-  crashAt: config.crashAt,
   access: config.access,
   repo: config.repo,
   gitHome: config.gitHome,
   gitLog: config.gitLog,
-  capabilities,
   providerEnv: config.providerEnv,
   secrets,
 })
@@ -100,6 +109,10 @@ const gitMode = config.repo !== undefined && config.access === "worker-tools"
 
 const server = HttpRouter.serve(routes, { disableLogger: true }).pipe(
   Layer.provide(supervisor),
+  Layer.provide(runtimes),
+  Layer.provide(gitPort({ workRoot: config.workRoot, home: config.gitHome, log: config.gitLog })),
+  Layer.provide(processPort),
+  Layer.provide(agentChannel),
   Layer.provide(McpConnections.layer),
   Layer.provide(
     Layer.succeed(Providers, {

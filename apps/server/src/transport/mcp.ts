@@ -23,8 +23,9 @@ import {
   TOOL_COMMANDS,
   type ToolName,
 } from "@c3code/contracts"
-import { own } from "../domain/index.ts"
+import { own } from "@c3code/core"
 import { bearer } from "./Security.ts"
+import { AgentChannel } from "../app/services.ts"
 import { type AgentIdentity, TeamStore } from "../app/store/TeamStore.ts"
 
 /** Who is calling. It comes only from the Bearer credential, never from tool arguments. */
@@ -212,3 +213,11 @@ export const mcpRoutes = McpServer.layerHttp({
   allowSessionTermination: true,
   registrations: McpServer.toolkit(AgentToolkit).pipe(Layer.provide(RoleTools.layer), Layer.provide(Handlers)),
 }).pipe(Layer.provide(AgentAuth))
+
+/** The executor's AgentChannel, served by MCP: the version each launch used to list its tools. */
+export const agentChannel = Layer.effect(AgentChannel)(
+  Effect.gen(function* () {
+    const connections = yield* McpConnections
+    return { versionOf: (launchId: string) => connections.seen.get(launchId) ?? null }
+  }),
+)

@@ -3,25 +3,25 @@
  */
 import * as Effect from "effect/Effect"
 import type { ApprovalRequest } from "@c3code/contracts"
-import { own } from "../../domain/index.ts"
+import { own } from "@c3code/core"
 import { hide } from "../store/raw.ts"
-import type { Runtime } from "../../runtime/runtime.ts"
+import type { Executor } from "../executor/executor.ts"
+import type { AgentRuntime } from "../ports.ts"
 
-/** The approval steps, built on the shared runtime. */
-export const makeAnswer = (rt: Runtime) => {
-  const { store, running, answered, crash, writeTo } = rt
+/** The approval steps, built on the executor's shared state and the agent runtime. */
+export const makeAnswer = (ex: Executor, runtime: AgentRuntime) => {
+  const { store, answered, crash } = ex
 
   /** Writes one saved decision to the agent that asked, once. */
   const answer = Effect.fnUntraced(function* (teamId: string, approvalId: string) {
     const team = yield* Effect.orDie(store.load(teamId))
     const a = team.approvals.find((x) => x.id === approvalId)
     if (a === undefined || (a.state !== "approved" && a.state !== "denied") || answered.has(a.id)) return false
-    const target = running.get(a.launchId)
-    if (target === undefined) return false
+    if (runtime.secretsOf(a.launchId) === null) return false
     answered.add(a.id)
     const agent = own(team.agents, a.agentId)
     yield* crash("before-answer", agent)
-    yield* writeTo(a.launchId, target.adapter.answer(a.key, a.state === "approved", a.note))
+    yield* runtime.answer(a.launchId, a.key, a.state === "approved", a.note)
     yield* crash("after-answer", agent)
     return true
   })

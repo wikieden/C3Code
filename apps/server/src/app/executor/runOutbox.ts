@@ -5,14 +5,12 @@
 import * as Effect from "effect/Effect"
 import type { Intent } from "@c3code/contracts"
 import type { makeAnswer } from "../approvals/answer.ts"
-import { type Agent, hasEnded, own, type Team } from "../../domain/index.ts"
-import type { makeLaunches } from "../../runtime/launches.ts"
-import { launchOf, type Runtime } from "../../runtime/runtime.ts"
+import { type Agent, hasEnded, own, type Team } from "@c3code/core"
+import { launchOf, type Executor } from "./executor.ts"
+import type { AgentRuntime } from "../ports.ts"
 import type { OutboxEntry } from "../store/TeamStore.ts"
 import type { makeCheckScope } from "../git-flow/checkScope.ts"
 import type { makeGitSteps } from "../git-flow/gitSteps.ts"
-
-type Launches = ReturnType<typeof makeLaunches>
 
 /** The agent an intent is about, for crash points. */
 const agentOfIntent = (team: Team, intent: Intent): Agent | undefined => {
@@ -38,19 +36,19 @@ const agentOfIntent = (team: Team, intent: Intent): Agent | undefined => {
   }
 }
 
-/** The outbox executor, built on the shared runtime and the steps each intent needs. */
+/** The outbox executor, built on the shared state and the steps each intent needs. */
 export const makeOutbox = (
-  rt: Runtime,
+  ex: Executor,
   steps: {
-    readonly start: Launches["start"]
-    readonly send: Launches["send"]
-    readonly stop: Launches["stop"]
+    readonly start: AgentRuntime["start"]
+    readonly send: AgentRuntime["send"]
+    readonly stop: AgentRuntime["stop"]
     readonly answer: ReturnType<typeof makeAnswer>
     readonly checkScope: ReturnType<typeof makeCheckScope>
     readonly git: ReturnType<typeof makeGitSteps>
   },
 ) => {
-  const { store, crash } = rt
+  const { store, crash } = ex
   const { start, send, stop, answer, checkScope, git } = steps
 
   /** Carries out one intent. The state is checked again first: its moment may have passed. */
