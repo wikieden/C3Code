@@ -3,10 +3,17 @@
 > 日期：2026-11-30，2026-12-03 更新。状态：**已采用（2026-11-30）**。**M0 已完成（2026-12-01）**：本机和 GitHub CI 的检查都通过，v0.1 不支持 Windows。结果见 [M0 报告](work/m0-spike/results/M0-REPORT.md)。**M1 的协作接口验证已完成（2026-12-03）**：模拟 agent 阶段在 macOS 上通过；真实的 Claude Code 和 Codex 在两种组合下都通过了 R0–R3（连接、对话、完整协作、停止和恢复）。R4（检查稳定性的重复运行）由你决定跳过，所以**结果是否稳定没有验证**。见 [M1 报告](work/m1-collab/results/M1-SIM-REPORT.md) 第 10 节。还没有开始写 v0.1 的产品代码。
 > **里程碑重新编号（2026-12-03，你的决定）**：v0.1 剩下的工作分成 M2–M8，接在 M1 后面，详见 [v0.1-plan.md](v0.1-plan.md)（已采用，2026-12-03）。原来的 M2（v0.2）、M3（v0.3）、M4（v0.4–v0.7）顺延为 **M9、M10、M11**，M4-1–M4-4 改为 M11-1–M11-4。2026-12-03 以前的记录和 `work/backups/` 里的文件仍用旧编号。
 > **v0.1 加入 DeepSeek Harness（`dsh`）和 Antigravity（2026-12-03，你的决定）**：两者都通过 ACP 接入。dsh 从 v0.5 提前；Antigravity 是新增的。它们在 v0.1 需要哪些保护还没有决定，见 [v0.1-plan.md](v0.1-plan.md) 的 M4。
+> **Orca 路线（2026-12-08，你的决定）**：v0.1 改为完全照 Orca 运行 agent，见 [ORCA-ROUTE-PLAN.md](ORCA-ROUTE-PLAN.md)。
+> - 原来 v0.7 的终端 agent（PTY daemon、hook、OSC 7501）**并入 v0.1**，v0.1 等这条路线做完再发布（决定 B）。
+> - 默认聊天视图，终端视图可选；默认完全访问；agent 用你自己的 CLI 登录。
+> - 先拆分层、加固（[ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md) 的 A1–A5、R1–R3），再做 O1–O8。
+> - Antigravity 已在 2026-12-06 退回 v0.5（[v0.1-plan.md](v0.1-plan.md) 决定 4）。
+> - 下面第 1、2、3、5 节已按这些决定更新。
 > 本文包括两部分：**产品版本计划**（第 2、3 节）和**依赖版本计划**（第 4 节）。
 > T3 Code 为快照 `c959fac`，Orca 为快照 `c1bd89d1`。功能对照来自文档和之前的源码抽查，没有运行这两个产品。依赖版本来自两个仓库的 lockfile、配置文件和 npm。
 > **v0.1 的详细范围、界面和交互**见 [ui-design.md](ui-design.md)（已采用，2026-11-30），可点击的原型见 [ui-prototype.html](ui-prototype.html)。
-> **尚未决定**：产品的新名字和标语、v0.1 最低支持的 Node 版本、**v0.1 支持哪些登录方式，以及产品是否免费、开源**（会影响能否使用 Claude 和 ChatGPT 订阅，见 [接入检查](work/m1-collab/results/CLI-FINDINGS.md) 第 2 节），以及 4.2.2 里还没有决定的事项。
+> **尚未决定**：产品的新名字和标语、v0.1 最低支持的 Node 版本，以及 4.2.2 里还没有决定的事项。
+> **已决定（2026-12-08，M8）**：产品免费，Apache-2.0。登录方式：Orca 路线下 agent 用你自己的 CLI 登录；给 Anthropic 的信已经发出，**收到回复是 v0.1 的发布条件**（见 [M8-QUESTIONS.md](M8-QUESTIONS.md)）。
 > 已确认的方向见 [c3code-approach.md](c3code-approach.md)。产品新名字还没有定，本文暂时使用 C3Code。
 
 ---
@@ -20,7 +27,14 @@
 5. **补上两个核心需求**：行内评论放在 v0.2，只读的 GitHub CI 状态放在 v0.4。
 6. **M11 支持四个新增的 agent 或服务**：v0.5 通过 ACP 支持 Grok Build、Cursor 和 OpenCode；v0.6 允许 Grok Bot 通过 MCP 接入。（原来 v0.5 也包括 DeepSeek Harness，2026-12-03 提前到 v0.1，见第 8 条。）
 7. **M0 使用 Node 26.13.1 和 4.2 中的版本**，并完成 4.3 的 Effect 升级测试。
-8. **v0.1 加入 DeepSeek Harness 和 Antigravity**（2026-12-03）：通过通用 ACP 适配器接入，Antigravity 可能需要少量专用处理（T3 Code 给它写了专用的 ACP 适配器）。这改变了「v0.4 的保护就绪前不开放 ACP agent」的安排，v0.1 要补哪些保护见 [v0.1-plan.md](v0.1-plan.md) 的 M4。
+8. **v0.1 加入 DeepSeek Harness 和 Antigravity**（2026-12-03）：通过通用 ACP 适配器接入，Antigravity 可能需要少量专用处理（T3 Code 给它写了专用的 ACP 适配器）。这改变了「v0.4 的保护就绪前不开放 ACP agent」的安排，v0.1 要补哪些保护见 [v0.1-plan.md](v0.1-plan.md) 的 M4。**2026-12-06 更新**：M4 结束后，dsh 只做执行 agent（加 C3Code 的插件，每条命令和写入先请求审批），Antigravity 退回 v0.5。
+9. **v0.1 走 Orca 路线**（2026-12-08，[ORCA-ROUTE-PLAN.md](ORCA-ROUTE-PLAN.md)）：
+   - 原来的 v0.7 终端 agent 并入 v0.1；v0.1 等这条路线做完再发布；
+   - 默认聊天视图（现有的 bridge），终端视图可选，每个 agent 单独切换；
+   - 默认完全访问，守护命令仍要批准（能不能挡住按 agent 照实显示）；
+   - 协作改用 `c3code` 命令 + skill + 信箱，取代 MCP 协作工具；
+   - 桌面 app（Electron）进入 v0.1；
+   - 第一版终端 agent 只做 Claude 和 Codex，dsh 的终端模式排在后面。
 
 ---
 
@@ -31,13 +45,13 @@
 | 版本 | 里程碑 | 主要内容 | 发布条件 |
 | --- | --- | --- | --- |
 | **v0.0**（不发布，**已完成**） | M0 | 验证 Effect RPC、SQLite、实时更新、基础 MCP 工具和工具链 | 通过方案 3.4 中 M0 的全部检查 |
-| **v0.1 核心多 agent 协作** | M1–M8 | Web；Claude 和 Codex 担任主 agent、执行 agent 或审阅 agent；**DeepSeek Harness 和 Antigravity 通过 ACP 接入**（担任哪些角色见 [v0.1-plan.md](v0.1-plan.md) 的 M4）；计划确认、并行工作、提问、审批、返工和停止；基础任务合同和团队消息；排队或立即发送；独立 worktree、查看改动、检查范围、合并、处理冲突和新会话审阅；保存到本地新分支；Provider 实例和凭据隔离；重启恢复；**本机安全** | **先通过协作接口验证**，再通过 [ui-design.md](ui-design.md) 6.2 的全部条件。完整流程在 Claude 主导 Codex 和 Codex 主导 Claude 两种组合中都能通过；不显示「已验证」 |
+| **v0.1 核心多 agent 协作** | M1–M8（已完成），A1–A5、R1–R3、O1–O8 | Web 和桌面 app；Claude 和 Codex 担任主 agent、执行 agent 或审阅 agent；**DeepSeek Harness 通过 ACP 做执行 agent**；计划确认、并行工作、提问、审批、返工和停止；基础任务合同和团队消息；排队或立即发送；独立 worktree、查看改动、检查范围、合并、处理冲突和新会话审阅；保存到本地新分支；Provider 实例和凭据隔离；重启恢复；**本机安全**。**Orca 路线**：PTY daemon、终端视图、hook 和 OSC 7501 状态、`c3code` 协作命令和信箱、询问模式的审批卡片、守护命令；默认聊天视图、默认完全访问 | **先通过协作接口验证**，再通过 [ui-design.md](ui-design.md) 6.2 的全部条件。完整流程在 Claude 主导 Codex 和 Codex 主导 Claude 两种组合中都能通过；不显示「已验证」。**另加**：[ORCA-ROUTE-PLAN.md](ORCA-ROUTE-PLAN.md) 第 4 节和第 9 节的测试；[ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md) 第 12 节的「执行前落盘」和「结果未知」测试；收到 Anthropic 对那封信的回复 |
 | **v0.2 Git 工作流** | M9 | checkpoint 和回滚；每轮 diff；GitHub PR；项目命令由人批准原文；ignored 文件可共享或复制；**行内评论、基础证据记录** | 两个并行任务可以分别回滚；每条证据都能对应到具体的代码版本；代码变化后，旧证据会标为过期 |
 | **v0.3 远程访问** | M10 | 局域网和 Tailscale 配对；按 scope 授权；手机 PWA | 手机能完成审批；设备可以撤销，撤销后已有连接立即失效；没有对应 scope 的请求会被拒绝 |
 | **v0.4 可信合并** | M11-1 | 完整证据、`gate_strength`、退出时的 diff 门、独立 verifier、MergeGate、PR 证据摘要；**GitHub CI 状态（只读）** | 证据缺失或过期、verifier 拒绝或出错、代码在验证后有变化时，都不能通过 MergeGate；实现者不能验证自己的工作 |
-| **v0.5 更多 agent 和归因** | M11-2 | 通用 ACP（**Grok Build、Cursor 和 OpenCode**；DeepSeek Harness 已提前到 v0.1），这些 agent 也能参与协作；AI 行归因（结构化 lane 用精确行范围，其他情况用 checkpoint） | ACP agent 必须使用 worktree 和退出时的 diff 门；没有收到审批请求的文件改动也能被发现；精度较低的归因有明确标记；三个 agent 都通过 2.5 的测试，有任何一个没通过，都要先由你决定怎么处理 |
+| **v0.5 更多 agent 和归因** | M11-2 | 通用 ACP（**Grok Build、Cursor、OpenCode 和 Antigravity**；DeepSeek Harness 已提前到 v0.1），这些 agent 也能参与协作；AI 行归因（结构化 lane 用精确行范围，终端 agent 用 hook，其他情况用 checkpoint） | ACP agent 必须使用 worktree 和退出时的 diff 门；没有收到审批请求的文件改动也能被发现；精度较低的归因有明确标记；三个 agent 都通过 2.5 的测试，有任何一个没通过，都要先由你决定怎么处理 |
 | **v0.6 预算和对外协作** | M11-3 | 按 token 和费用停止；完整的 ContextBundle；对外 MCP 和 CLI；**Grok Bot 通过 MCP 接入** | 整个团队共用一个预算，执行 agent 不能超出；看不到用量的 agent 不显示精确的 token 数，也不能声称能限制它的费用；重复的外部请求不会重复创建任务；Grok Bot 通过 2.6 的安全和连接测试 |
-| **v0.7 终端 agent** | M11-4 | 独立的 PTY daemon、终端 lane、hook 和 OSC 7501；基于 hook 的 AI 行归因 | 重启 UI 或 C3 server 都不会中断终端里的 agent；状态会标明来源；终端 lane 始终标为 `containment` |
+| ~~v0.7 终端 agent~~ | ~~M11-4~~ | **已并入 v0.1（2026-12-08，Orca 路线）**：PTY daemon、终端 lane、hook 和 OSC 7501 都在 O1–O4；基于 hook 的 AI 行归因移到 v0.5 | 原来的条件并入 v0.1：重启 UI、server 或桌面 app 都不会中断终端里的 agent；状态会标明来源；终端 lane 始终标为 `containment` |
 | **v1.0 稳定版** | 稳定化 | 不加新的大功能，只完善可靠性、升级和文档 | 见 2.3 |
 
 ### 2.1 v0.1 的本机安全要求
@@ -76,16 +90,17 @@ v0.2 只负责**如实记录，不判断对错**：
 ### 2.4 为什么这样排序
 
 ```
-v0.0 技术验证 → 协作接口验证 → v0.1 核心多 agent 协作 → v0.2 回滚、PR 和基础证据
-      → v0.3 远程审批 → v0.4 验证和合并 → v0.5 ACP 和归因
-      → v0.6 预算和对外协作 → v0.7 终端 agent
+v0.0 技术验证 → 协作接口验证 → M2–M8 → 拆分层和加固（A1–A5、R1–R3）
+      → Orca 路线（O1–O8）→ v0.1 核心多 agent 协作（含终端 agent）
+      → v0.2 回滚、PR 和基础证据 → v0.3 远程审批 → v0.4 验证和合并
+      → v0.5 ACP 和归因 → v0.6 预算和对外协作 → v1.0
 ```
 
 - **v0.4 在 v0.5 之前**：你已决定，worktree、信任标签、证据和退出时的 diff 门就绪以前，不开放 ACP agent。**2026-12-03 起有例外**：DeepSeek Harness 和 Antigravity 在 v0.1 接入，它们需要的保护要在 v0.1 里先做一部分，见 [v0.1-plan.md](v0.1-plan.md) 的 M4。
 - **v0.1 先开放基础委派，v0.6 再加入预算**：这样可以更早交付核心价值。v0.1 限制 agent 数量、委派层数、返工次数和连续工作时间，但**这些都不是费用上限**，开始前必须提醒用户。
 - **协作接口验证是 M1 的第一步**（**已完成，2026-12-03**：模拟测试和检查真实 CLI 后补上的 8 项功能都已通过；真实的 Claude 和 Codex 在两种组合下都通过了 R0–R3，R4 由你决定跳过，稳定性没有验证。验证中发现、要带进 v0.1 的设计见 [M1 报告](work/m1-collab/results/M1-SIM-REPORT.md) 第 10.3 节，详细记录见 [真实测试计划](work/m1-collab/REAL-TEST-PLAN.md)）：M0 通过后，先确认 Claude 和 Codex 能通过 C3Code 互相协作，再开发完整界面。测试内容见 [ui-design.md](ui-design.md) 6.1。真实测试会消耗订阅额度或产生费用，要单独征得同意。如果没有通过，先由用户决定怎么调整，不能直接继续开发。
 - **v0.1 的审阅不能代替 v0.4 的 verifier 和 MergeGate**：v0.1 的审阅只提供意见，结果始终标为「未验证」。
-- **v0.7 放在最后**：终端 agent 最难观察和控制，PTY daemon 也是独立的大模块。
+- ~~**v0.7 放在最后**：终端 agent 最难观察和控制，PTY daemon 也是独立的大模块。~~ **2026-12-08 改**：你选了完全照 Orca，终端 agent 提前进 v0.1。难度没有变，所以先做 A1–A5 立好端口、R1–R3 加固，终端运行只是 `AgentRuntime` 端口的另一个实现。
 - **v0.3 在技术上不依赖 v0.2 的 Git 功能**。如果想更早推出可信合并，可以把 v0.3 移到 v0.4 之后，代价是更晚支持手机审批。这里保留你已经确定的 M10 → M11 顺序。
 
 ---
@@ -93,6 +108,7 @@ v0.0 技术验证 → 协作接口验证 → v0.1 核心多 agent 协作 → v0.
 ### 2.5 v0.5：Grok Build、Cursor 和 OpenCode
 
 > **2026-12-03 更新**：DeepSeek Harness 提前到 v0.1，和新增的 Antigravity 一起接入（[v0.1-plan.md](v0.1-plan.md) 的 M4）。下表保留它的一行作为参考；下面的 6 项测试同样适用于 v0.1 的这两个 agent。v0.5 复用 v0.1 写好的 ACP 适配器。
+> **2026-12-06 更新**：Antigravity 退回 v0.5，和这三个 agent 一起做，同样要通过下面的 6 项测试；dsh 留在 v0.1，只做执行 agent。
 
 三个 agent 共用一个 ACP 适配器，**不写专用分支**。三个都列在发布范围里，但要分别测试和标明支持情况。
 
@@ -102,6 +118,7 @@ v0.0 技术验证 → 协作接口验证 → v0.1 核心多 agent 协作 → v0.
 | Cursor | Cursor SDK（`@cursor/sdk`） | 实际支持的功能以 `agent acp` 返回的为准 |
 | OpenCode | OpenCode 的服务 API | 缺少 ACP 没有提供的 OpenCode 专有功能 |
 | DeepSeek Harness（已提前到 v0.1） | 本地 ACP 命令 | 不支持 transcript 回放和 fork |
+| Antigravity（2026-12-06 退回 v0.5） | 专用 ACP 适配器 | 见 [v0.1-plan.md](v0.1-plan.md) M4 的记录 |
 
 **每个 agent 都要通过以下测试**：
 
@@ -123,7 +140,7 @@ v0.0 技术验证 → 协作接口验证 → v0.1 核心多 agent 协作 → v0.
 **连接方向**：
 
 ```
-Grok Build / Cursor / OpenCode（以及 v0.1 的 DeepSeek Harness、Antigravity）：C3Code ──启动并控制──▶ agent（ACP）
+Grok Build / Cursor / OpenCode / Antigravity（以及 v0.1 的 DeepSeek Harness）：C3Code ──启动并控制──▶ agent（ACP）
 Grok Bot（运行在 xAI 的云端）：                    Grok Bot ──调用──▶ C3Code（MCP）
 ```
 
@@ -156,17 +173,19 @@ T3 Code 也把 Grok Bot 当作外部 MCP 客户端。所以 C3Code 不能把它�
 | Claude 结构化会话 | ✅ Agent SDK | ✅ | v0.1 |
 | Codex 结构化会话 | ✅ app-server | ✅ | v0.1 |
 | 通用 ACP | ✅ Registry 和本地命令 | ◐ 部分 agent 使用 ACP；是否支持任意 ACP 命令：？ | v0.5 |
-| DeepSeek Harness | ✅ 可作为本地 ACP 命令 | ✅ 通过社区 TUI 和 hook | v0.5 |
+| DeepSeek Harness | ✅ 可作为本地 ACP 命令 | ✅ 通过社区 TUI 和 hook | v0.1，ACP 执行 agent；终端模式排在 Claude、Codex 之后 |
+| Antigravity | ✅ 专用 ACP 适配器 | ✅ | v0.5，通用 ACP |
 | Grok Build | ✅ 专用 ACP 适配器 | ✅ | v0.5，通用 ACP |
 | Cursor（已更名为 Grok Build） | ✅ Cursor SDK | ✅ | v0.5，通用 ACP；开发前重新核对 |
 | OpenCode | ✅ OpenCode 服务 API | ✅ | v0.5，通用 ACP |
 | Grok Bot（调用宿主，不由宿主启动） | ✅ 外部 MCP 客户端 | — | v0.6，MCP；需要用户提供 HTTPS 地址 |
-| 在终端中运行 agent | — | ✅ 约 40 个 CLI | v0.7 |
-| Chat 和终端之间续接会话 | — | ✅ 复制会话后继续 | v1.0 后 |
+| 在终端中运行 agent | — | ✅ 约 40 个 CLI | **v0.1**（Orca 路线），先做 Claude 和 Codex |
+| 默认视图 | 聊天（只有聊天） | 首次引导默认 Chat，每个 agent 可选 | **v0.1** 默认聊天，终端视图可选 |
+| Chat 和终端之间续接会话 | — | ✅ 复制会话后继续 | 待定：[ORCA-MODES.md](ORCA-MODES.md) 7.3 建议 v0.1 做 |
 | 处理审批 | ✅ 审批卡片 | ✅ 终端、hook 或卡片，取决于 agent | v0.1 |
 | 停止 | ✅ | ✅ | v0.1 |
 | 排队和 steer | ✅ | ◐ 编排中可以给 worker 发消息；普通会话：？ | v0.1 |
-| 重启后恢复 | ✅ 恢复状态，并有限次续跑 | ✅ daemon 让 agent 在 App 退出后继续运行；主机重启后停止 | v0.1 恢复状态，由用户确认是否继续；v0.7 支持终端 agent 持续运行 |
+| 重启后恢复 | ✅ 恢复状态，并有限次续跑 | ✅ daemon 让 agent 在 App 退出后继续运行；主机重启后停止 | v0.1：恢复状态；没确认完成的副作用标为「结果未知」，由用户决定；终端 agent 由 PTY daemon 持有，界面和 server 重启不中断 |
 | 多账号 | ✅ Provider 实例 | ✅ 账号切换，取决于 Provider | v0.1 |
 | 会话中途切换 Provider | ✅ 按预算转交历史 | ？ | v1.0 后 |
 
@@ -192,7 +211,7 @@ T3 Code 也把 Grok Bot 当作外部 MCP 客户端。所以 C3Code 不能把它�
 | 与代码版本对应的检查证据 | — | ◐ worker 会汇报证据，但没有找到统一的证据记录 | **v0.2 基础版，v0.4 完整版** |
 | 强制使用独立 verifier | — | ◐ 可以让另一个 agent 审阅；没有找到强制验证 | **v0.4** |
 | 根据验证结果拦截合并 | — | ◐ 决策门用于等待人的决定；没有找到根据验证结果拦截合并的功能 | **v0.4** |
-| AI 行归因 | — | ✅ 只存在本地，可以导出 | v0.5；v0.7 支持 hook |
+| AI 行归因 | — | ✅ 只存在本地，可以导出 | v0.5（包括终端 agent 的 hook 归因） |
 | 用量显示和提醒 | ✅ | ✅ 超过 80% 时提醒 | v0.6，随预算提供 |
 | C3Code 式的任务预算硬停 | — | — | **v0.6** |
 
@@ -205,18 +224,18 @@ T3 Code 也把 Grok Bot 当作外部 MCP 客户端。所以 C3Code 不能把它�
 | 委派任务给其他 agent | ✅ `delegate_task` | ✅ 编排 CLI | **v0.1**，单层，最多 3 个 agent（不包括主 agent） |
 | agent 之间的持久化消息 | ◐ 子任务完成后唤醒父线程；完整信箱：？ | ✅ 消息、提问和回复 | **v0.1**，都经过 C3Code |
 | 有依赖关系的任务 | ◐ 可以用 Workflows（Labs）编排 | ✅ | v1.0 后 |
-| agent 操作宿主 | ✅ MCP | ✅ CLI 和 skills | v0.1 只提供团队内部的协作工具；v0.6 支持对外 MCP 和 CLI |
+| agent 操作宿主 | ✅ MCP | ✅ CLI 和 skills | v0.1：`c3code` 命令 + skill（Orca 路线 O5，取代 MCP 协作工具）；v0.6 支持对外 MCP |
 | 局域网和 Tailscale | ✅ | ✅ 远程 server 为 beta | v0.3 |
 | 按 scope 授权 | ✅ 每个 RPC 都检查 | ◐ 已配对的手机可以读文件、操作终端和 agent，官方说明这不是按仓库隔离的只读沙箱 | v0.3 |
 | 手机访问 | ✅ 原生 App | ✅ 原生 App（beta） | v0.3，PWA |
 | 云中继 | ✅ T3 Connect（隧道；relay 不在数据路径上） | ✅ Orca Relay | v1.0 后 |
 | SSH | ✅ 桌面端管理 | ✅ | v1.0 后 |
-| 桌面 App | ✅ | ✅ | v1.0 后 |
-| 集成终端 | ✅ | ✅ | v0.7 |
+| 桌面 App | ✅ | ✅ | **v0.1**，Electron（O7） |
+| 集成终端 | ✅ | ✅ | v0.1 有 agent 的终端视图（可以直接输入）；给人用的独立 shell 终端：待定 |
 | 内置浏览器、设备或模拟器 | ✅ | ✅ | v1.0 后 |
 | 自动化 | ✅ 定时任务、Workflows（Labs） | ✅ automations、bots | v1.0 后 |
 
-**主动接受的差距**：v1.0 以前不追赶原生手机 App、桌面端、云中继、浏览器和设备工具、自动化，也不支持 GitHub 以外的平台。v0.1–v0.3 的功能会明显少于 T3 和 Orca，所以 v0.2 的基础证据很重要。
+**主动接受的差距**：v1.0 以前不追赶原生手机 App、云中继、浏览器和设备工具、自动化，也不支持 GitHub 以外的平台。v0.1–v0.3 的功能会明显少于 T3 和 Orca，所以 v0.2 的基础证据很重要。
 
 ---
 
@@ -274,7 +293,7 @@ T3 和 Orca 两栏中，npm 包的版本来自 lockfile；Node 和 pnpm 的版�
 - **开发版本和用户需要的版本是两回事**：T3 用 26.13.1 开发，但发布的 server 支持 `^22.16 || ^23.11 || >=24.10`。C3Code 用 Node 26 开发，M0 的 CI 测试 **26.13.1 和 24.22.3**，以后随安全版本更新。**最低支持 Node 24 还是 26，在 v0.1 发布前决定**；在那之前不承诺支持 Node 24。
 - **不影响本机其他项目**：在项目的 `devEngines.runtime` 中固定 `26.13.1`，并设置 `onFail: "download"`，由 pnpm 为项目下载 Node。不修改 nvm 的默认版本，也不全局安装。
 - **M0 要确认实际使用的版本**：通过 pnpm 运行的开发、测试、构建和 server 进程，都要检查 `process.version` 是 `v26.13.1`。直接运行 `node` 仍可能使用本机的 24.16.0，所以统一通过 pnpm 脚本运行。
-- **终端功能以后单独验证**：T3 在 Node 26 下使用 `node-pty` 1.2.0-beta.15。计划用于 v0.7 的稳定版 1.1.0 还没有在 Node 26 上验证，但不影响 M0。
+- **终端功能以后单独验证**：T3 在 Node 26 下使用 `node-pty` 1.2.0-beta.15。计划用于 v0.1（O1，原来是 v0.7）的稳定版 1.1.0 还没有在 Node 26 上验证，但不影响 M0。
 
 #### 4.2.2 M0 的结果（2026-12-01）
 
@@ -311,8 +330,8 @@ T3 和 Orca 两栏中，npm 包的版本来自 lockfile；Node 和 pnpm 的版�
 | TanStack Router | 1.170.10 | 没有直接使用 | v0.1 以 **1.170.10** 为起点；M0 不需要路由 |
 | Tailwind CSS | 4.3.3 | 4.3.5 | v0.1 以 **4.3.5** 为起点；`@tailwindcss/vite` 要使用同一版本 |
 | ACP 客户端 | 自己的 `effect-acp` | 没有核对 | **已定（2026-12-03）**：v0.1 使用官方的 `@agentclientprotocol/sdk` **2.12.0**（Apache-2.0），安装前要你单独同意。见 [v0.1-plan.md](v0.1-plan.md) 的决定 5 和 5.1 |
-| `node-pty` | 1.2.0-beta.15 | 1.1.0 | v0.7 以稳定版 **1.1.0** 为起点，但要先在 Node 26 上测试；它是原生模块，启用前还要单独审查安装脚本和各平台支持 |
-| Electron | 声明为 44.10.1 | 声明为 45.4.1 | v1.0 前不安装 |
+| `node-pty` | 1.2.0-beta.15 | 1.1.0 | **v0.1（O1）** 以稳定版 **1.1.0** 为起点，但要先在 Node 26 上测试；它是原生模块，启用前还要单独审查安装脚本和各平台支持，安装前要你单独同意 |
+| Electron | 声明为 44.10.1 | 声明为 45.4.1 | **45.6.1，已安装（2026-12-08，你同意）**，用于 `apps/desktop`；安装脚本仍默认跳过，由 `apps/desktop` 自己的脚本下载 |
 
 Claude Code、Codex、Grok Build、Cursor、OpenCode 和 DeepSeek Harness 的 CLI 都由用户安装，不固定为 npm 依赖。Grok Bot 是云端服务，不需要安装 CLI。每个版本都要公布**测试过的 CLI 版本**，并在启动时检查它们支持的功能。
 
@@ -331,7 +350,7 @@ Claude Code、Codex、Grok Build、Cursor、OpenCode 和 DeepSeek Harness 的 CL
 
 | # | 决定 | 状态 |
 | --- | --- | --- |
-| 1 | 把 M11 拆成 v0.4–v0.7 | 已采用，2026-11-30 |
+| 1 | 把 M11 拆成 v0.4–v0.7 | 已采用，2026-11-30；v0.7 于 2026-12-08 并入 v0.1（第 20 条） |
 | 2 | v0.1 必须包含本机安全 | 已采用，2026-11-30 |
 | 3 | v0.2 加入行内评论和基础证据 | 已采用，2026-11-30 |
 | 4 | v0.4 加入只读的 GitHub CI 状态 | 已采用，2026-11-30 |
@@ -342,13 +361,18 @@ Claude Code、Codex、Grok Build、Cursor、OpenCode 和 DeepSeek Harness 的 CL
 | 9 | v0.1 不支持 Windows；以后的版本再决定。M0 因此完成 | 已决定，2026-12-01 |
 | 10 | 「已停止」和「已中断」表示没有找到仍在运行的进程，并如实说明限制；合并和保存前再次检查进程和文件。v0.1 不加入更严格的隔离。规则见 [ui-design.md](ui-design.md) 4.3.1 | 已决定，2026-12-01 |
 | 11 | 里程碑重新编号：v0.1 剩下的工作为 M2–M8；原来的 M2、M3、M4 顺延为 M9、M10、M11 | 已决定，2026-12-03 |
-| 12 | v0.1 加入 DeepSeek Harness 和 Antigravity（ACP）；它们在 v0.1 需要的保护待定，见 [v0.1-plan.md](v0.1-plan.md) | 已决定加入，保护待定，2026-12-03 |
+| 12 | v0.1 加入 DeepSeek Harness 和 Antigravity（ACP）；它们在 v0.1 需要的保护待定，见 [v0.1-plan.md](v0.1-plan.md) | 已决定加入，2026-12-03；2026-12-06 M4 结束：dsh 只做执行 agent，Antigravity 退回 v0.5（第 19 条） |
 | 13 | 采用 [v0.1-plan.md](v0.1-plan.md) 的 M2–M8 | 已采用，2026-12-03 |
 | 14 | 和 Orca、T3 Code 一样，把登录 shell 的全部环境变量传给 agent，不按名字过滤；按 agent 可以加变量或设为空 | 已决定，2026-12-03 |
 | 15 | 真实测试：M3 每个组合 1 次，M8 每个组合 2 次（比建议少） | 已决定，2026-12-03 |
 | 16 | 产品代码放在仓库根目录，用 M0 的结构；`work/` 只放原型和测试记录 | 已决定，2026-12-03 |
 | 17 | ACP 客户端用官方的 `@agentclientprotocol/sdk` | 已决定，2026-12-03 |
 | 18 | v0.1 只支持 macOS，Linux 放到 v0.2 或以后 | 已决定，2026-12-03 |
+| 19 | Antigravity 退回 v0.5；dsh 在 v0.1 只做执行 agent | 已决定，2026-12-06（[v0.1-plan.md](v0.1-plan.md) 决定 4） |
+| 20 | v0.1 完全照 Orca：终端 agent 从 v0.7 并入 v0.1，v0.1 等这条路线做完再发布；默认完全访问；协作改用 `c3code` 命令；桌面 app 进入 v0.1 | 已决定，2026-12-08（[ORCA-ROUTE-PLAN.md](ORCA-ROUTE-PLAN.md) 第 8 节） |
+| 21 | O1 之前先做 A1–A5 和 R1–R3；R2、R3 加「执行前落盘」和「结果未知」 | 已决定，2026-12-08（[ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md) 第 9、12 节） |
+| 22 | 默认聊天视图，终端视图可选 | 已决定，2026-12-08（[ORCA-MODES.md](ORCA-MODES.md) 第 6 节） |
+| 23 | 产品免费，Apache-2.0；agent 用你自己的 CLI 登录；收到 Anthropic 的回复是 v0.1 的发布条件 | 已决定，2026-12-08（M8） |
 
 **采用这份计划不等于同意安装依赖。** M0 的下载已经同意（2026-11-30）；以后新增依赖、会产生费用的真实 agent 测试，以及对外开放服务，也都要单独确认。
 
