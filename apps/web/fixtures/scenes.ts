@@ -257,6 +257,22 @@ export const SCENES = {
       })
     },
   },
+  /** R2, R3: a step that failed every time waits for the user; the result cannot be saved meanwhile. */
+  effect: {
+    label: "一步失败了，等你决定",
+    git: true,
+    build: (w) => {
+      ready(w)
+      w.system(TEAM, {
+        _tag: "RecordEffect",
+        effectId: 41,
+        intent: { _tag: "MergeTasks" },
+        state: "failed",
+        detail: "Error: git merge-tree exited with 128",
+        attempts: 3,
+      })
+    },
+  },
   saved: {
     label: "已保存",
     git: true,

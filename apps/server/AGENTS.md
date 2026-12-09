@@ -23,6 +23,14 @@ A file may import its own layer and the layers below it, never one above.
 - A capability is declared only if the provider really has it in that runtime (ARCHITECTURE-PLAN.md 2.1 rule 4). Checks of a provider's state or version are passive: they never start an MCP server, run a hook or sign in.
 - `KNOWN` in `test/layers.test.ts` is empty since step A5. Don't add to it: fix the import.
 
+## Store and executor rules (R1–R3)
+
+- Every write from or about an agent names its launch (one launch is one process) and, for a turn, the turn. `lateReason` in core is the precondition; `TeamStore.execute` checks it inside the transaction, refuses a late write, and records it in `late_writes`. Never write agent state outside `execute`.
+- Outbox statuses: `pending`, `started`, `done`, `skipped`, `failed`, `uncertain`, `retired`. Each start counts an attempt. Only `REDOABLE` steps (Git steps that read before they write) are retried, up to `MAX_ATTEMPTS`; any other step that fails or is cut short becomes `uncertain`. `failed` and `uncertain` steps are shown to the user as effects (`TeamView.effects`) until `SettleEffect`.
+- After a restart, steps bound to a launch (`LAUNCH_BOUND`, and `LAUNCH_BOUND_ONCE_BEGUN` once begun) are retired, never replayed.
+- A new step kind must go in exactly one of: `REDOABLE`, `LAUNCH_BOUND`, `LAUNCH_BOUND_ONCE_BEGUN`, or none (then a cut-short one waits for the user).
+- Every change to the database layout is a new migration in `app/store/migrations.ts`, with a test that migrates an older database. The database is copied next to itself before it is migrated.
+
 ## Module conventions (for new code)
 
 - One capability is one method of one service. Transport decodes, calls one method, and maps errors.

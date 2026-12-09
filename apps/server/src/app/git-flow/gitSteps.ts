@@ -379,8 +379,9 @@ export const makeGitSteps = (
     const team = yield* load(teamId)
     const g = team.git
     const wanted = g?.save ?? null
-    if (repo === undefined || g?.base == null || wanted?.request !== request || wanted.status !== "requested")
-      return false
+    // R3: "uncertain" too, when the user chose to redo a save the server stopped during.
+    const open = wanted?.status === "requested" || wanted?.status === "uncertain"
+    if (repo === undefined || g?.base == null || wanted?.request !== request || !open) return false
     const commit = g.merge.commit
     const fail = (reason: string) => system(teamId, { _tag: "RecordSaveFailed", request, reason, uncertain: false })
     if (commit === null) {

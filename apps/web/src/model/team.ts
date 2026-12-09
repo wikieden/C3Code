@@ -106,6 +106,8 @@ export type PendingItem =
   | { readonly kind: "conflict"; readonly id: string; readonly conflict: NonNullable<Git["merge"]["conflict"]> }
   /** M6: a check before recording, merging, reviewing or saving failed. */
   | { readonly kind: "blocked"; readonly id: string; readonly blocked: NonNullable<Git["blocked"]> }
+  /** R2, R3: a step C3Code carries out failed every time, or its result is unknown. */
+  | { readonly kind: "effect"; readonly id: string; readonly effect: Team["effects"][number] }
   /**
    * M7: the user stopped this agent alone; the team goes on. M8: also an agent whose process
    * ended on its own before its work was done ("interrupted") while the team is active.
@@ -127,6 +129,7 @@ const arrival = (entries: ReadonlyArray<Entry>) => {
     }
     if (event._tag === "ConflictFound") seen.set(`conflict:${event.taskId}:${event.at}`, seq)
     if (event._tag === "GitBlocked") seen.set("blocked", seq)
+    if (event._tag === "EffectHeld") seen.set(`effect:${event.effectId}`, seq)
     if (event._tag === "AgentStopRequested") seen.set(`stopped:${event.agentId}`, seq)
     if (event._tag === "AgentEnded" && event.outcome === "interrupted") seen.set(`exited:${event.agentId}`, seq)
   }
@@ -196,6 +199,7 @@ export const pendingItems = (
       rest.push({ kind: "conflict", id: `conflict:${conflict.taskId}:${conflict.at}`, conflict })
     if (git.blocked !== null) rest.push({ kind: "blocked", id: "blocked", blocked: git.blocked })
   }
+  for (const effect of team.effects) rest.push({ kind: "effect", id: `effect:${effect.id}`, effect })
   const order = arrival(entries)
   return [...first, ...rest.toSorted((a, b) => order(a.id) - order(b.id))].filter((i) => !dismissed.has(i.id))
 }

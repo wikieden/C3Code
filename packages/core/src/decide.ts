@@ -22,7 +22,7 @@ import {
 import { evolve } from "./evolve.ts"
 import { allMerged, MAX_REWORKS, reviewCurrent, taskGit, workerOf } from "./git.ts"
 import { intentsFor } from "./intents.ts"
-import { type DecideContext, hasEnded, isCurrentAgent, MAX_AGENTS, own } from "./team.ts"
+import { type DecideContext, hasEnded, isCurrentAgent, lateReason, MAX_AGENTS, own } from "./team.ts"
 
 type ProcessStatus = Agent["process"]
 
@@ -33,9 +33,14 @@ export type Decision =
       readonly intents: ReadonlyArray<Intent>
       readonly result: unknown
     }
-  | { readonly _tag: "Rejected"; readonly reason: string }
+  /** `late`: the write named a launch or turn that is no longer current (R1). The store records it. */
+  | { readonly _tag: "Rejected"; readonly reason: string; readonly late?: true }
 
 const reject = (reason: string): Decision => ({ _tag: "Rejected", reason })
+
+/** R2, R3: while a step waits for the user, its result does not count, so nothing may build on it as done. */
+const EFFECT_WAITING = "a step C3Code carries out failed or has an unknown result; decide about it first"
+
 /** Intents are added by `decide` itself, from the state before and after these events. */
 const accept = (events: ReadonlyArray<Event>, result: unknown = { ok: true }): Decision => ({
   _tag: "Accepted",
@@ -190,6 +195,7 @@ const decideAgent = (team: Team, agent: Agent, command: AgentCommand, context: D
       if (approved.tasks.some((t) => own(team.results, t.taskId) === undefined)) {
         return reject("some tasks have no result yet")
       }
+      if (team.effects.length > 0) return reject(EFFECT_WAITING)
       draft.add({
         _tag: "AgentRequested",
         agentId: "reviewer",
@@ -323,6 +329,7 @@ const decideGit = (team: Team, command: Exclude<Command, AgentCommand>): Decisio
       if (git === null || git.base === null) return reject("this team has no repository")
       if (git.save?.status === "saved" && git.save.branch === command.branch)
         return accept([], { saved: git.save.commit })
+      if (team.effects.length > 0) return reject(EFFECT_WAITING)
       if (git.save?.status === "requested") return reject("a save is in progress")
       if (git.blocked !== null) return reject(`a check failed and is waiting for you: ${git.blocked.reason}`)
       if (!allMerged(team, git)) return reject("the merged result does not hold every task yet")
@@ -558,6 +565,15 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context
       }
       return accept(draft.events, { approvalId: approval.id, approve: command.approve })
     }
+    case "SettleEffect": {
+      const effect = team.effects.find((e) => e.id === command.effectId)
+      if (effect === undefined) return reject("this step is not waiting for you")
+      const settled = accept(draft.add({ _tag: "EffectSettled", effectId: effect.id, choice: command.choice }).events)
+      // Redo: the same step goes into the outbox again, and checks the state again before it acts.
+      return command.choice === "redo" && settled._tag === "Accepted"
+        ? { ...settled, intents: [effect.intent] }
+        : settled
+    }
     case "StopTeam": {
       if (team.status === "stopping" || team.status === "stopped") return accept([])
       return accept(draft.stop().events)
@@ -595,6 +611,11 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
       }
     }
     return accept(draft.events)
+  }
+  if (command._tag === "RecordEffect") {
+    if (team.effects.some((e) => e.id === command.effectId)) return accept([])
+    const { effectId, intent, state, detail, attempts } = command
+    return accept(draft.add({ _tag: "EffectHeld", effectId, intent, state, detail, attempts }).events)
   }
   if (command._tag === "RecordScope") {
     if (own(team.results, command.taskId) === undefined) return reject("this task has no result")
@@ -766,6 +787,10 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
   }
 }
 
+/** A save not finished yet. "uncertain": the server stopped during it, and the user may redo it (R3). */
+const saveOpen = (status: NonNullable<NonNullable<Team["git"]>["save"]>["status"]) =>
+  status === "requested" || status === "uncertain"
+
 /** M6: what the outbox executor found in the repository. */
 const decideGitSystem = (team: Team, command: Exclude<Command, AgentCommand>): Decision | null => {
   const git = team.git
@@ -860,7 +885,7 @@ const decideGitSystem = (team: Team, command: Exclude<Command, AgentCommand>): D
       return accept(draft.add({ _tag: "ConflictResolved", taskId: conflict.taskId, commit: command.commit }).events)
     }
     case "RecordSave":
-      if (git?.save?.request !== command.request || git.save.status !== "requested") return accept([])
+      if (git?.save?.request !== command.request || !saveOpen(git.save.status)) return accept([])
       draft.add({
         _tag: "SaveRecorded",
         request: command.request,
@@ -870,7 +895,7 @@ const decideGitSystem = (team: Team, command: Exclude<Command, AgentCommand>): D
       })
       return accept(draft.events)
     case "RecordSaveFailed":
-      if (git?.save?.request !== command.request || git.save.status !== "requested") return accept([])
+      if (git?.save?.request !== command.request || !saveOpen(git.save.status)) return accept([])
       draft.add({ _tag: "SaveFailed", request: command.request, reason: command.reason, uncertain: command.uncertain })
       return accept(draft.events)
     default:
@@ -882,6 +907,8 @@ const AGENT_COMMANDS: ReadonlySet<string> = new Set(Object.values(ROLE_COMMANDS)
 const isAgentCommand = (command: Command): command is AgentCommand => AGENT_COMMANDS.has(command._tag)
 
 const decideCommand = (team: Team, actor: Actor, command: Command, context: DecideContext): Decision => {
+  const late = lateReason(team, actor, command)
+  if (late !== null) return { _tag: "Rejected", reason: late, late: true }
   if (actor._tag === "Agent") {
     const agent = own(team.agents, actor.agentId)
     if (agent === undefined || !isCurrentAgent(team, actor.agentId, actor.launchId)) {
@@ -901,5 +928,6 @@ const decideCommand = (team: Team, actor: Actor, command: Command, context: Deci
 export const decide = (team: Team, actor: Actor, command: Command, context: DecideContext): Decision => {
   const decision = decideCommand(team, actor, command, context)
   if (decision._tag === "Rejected" || decision.events.length === 0) return decision
-  return { ...decision, intents: intentsFor(team, decision.events.reduce(evolve, team)) }
+  // A decision's own intents (the user's "redo" of a held step) come first.
+  return { ...decision, intents: [...decision.intents, ...intentsFor(team, decision.events.reduce(evolve, team))] }
 }

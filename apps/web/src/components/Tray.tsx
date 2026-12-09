@@ -35,6 +35,8 @@ const describe = (team: Team, item: PendingItem): string => {
       return T.tray.conflictTitle(taskTitle(team, item.conflict.taskId))
     case "blocked":
       return T.tray.blockedTitle(T.operation[item.blocked.operation])
+    case "effect":
+      return T.tray.effectTitle(T.effectStep[item.effect.intent._tag])
     case "agent-stopped":
       return (item.byUser ? T.tray.agentStoppedTitle : T.tray.agentExitedTitle)(agentName(team, item.agent))
   }
@@ -313,6 +315,38 @@ function Body({
           </footer>
         </>
       )
+    case "effect": {
+      const settle = (choice: "redo" | "done" | "abandon") =>
+        void run(() => act({ _tag: "SettleEffect", effectId: item.effect.id, choice }))
+      return (
+        <>
+          <div className="body">
+            <p>
+              {item.effect.state === "failed"
+                ? T.tray.effectFailedBody(item.effect.attempts)
+                : T.tray.effectUncertainBody}
+            </p>
+            {item.effect.detail !== null && (
+              <p className="small">
+                {T.tray.effectError}：<code>{item.effect.detail}</code>
+              </p>
+            )}
+            <p className="small">{T.tray.effectRedoNote}</p>
+          </div>
+          <footer>
+            <button className="btn primary" disabled={busy} onClick={() => settle("redo")}>
+              {T.tray.effectRedo}
+            </button>
+            <button className="btn" disabled={busy} onClick={() => settle("done")}>
+              {T.tray.effectDone}
+            </button>
+            <button className="btn" disabled={busy} onClick={() => settle("abandon")}>
+              {T.tray.effectAbandon}
+            </button>
+          </footer>
+        </>
+      )
+    }
     case "agent-stopped":
       return (
         <>

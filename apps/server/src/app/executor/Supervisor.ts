@@ -4,16 +4,21 @@
  * message and process exit adds work to one queue, handled in order.
  *
  * Every outside action is saved BEFORE it happens: the intent is marked started, and the
- * state says what may have happened. After a crash:
+ * state says what may have happened. After a crash (R3, ARCHITECTURE-PLAN 2.1 rule 3):
+ *   bound to a launch    retired, never replayed: the restart ended every launch, and the
+ *                        state it left ("starting" -> unknown, "sending" -> unknown) is what
+ *                        the user acts on
  *   pending              never begun, so it is carried out after the restart (the state is
- *                        checked again first, and the restart has ended every launch)
- *   started              it may have happened, so it is never repeated: the intent becomes
- *                        "uncertain", and so does the state it left ("starting" -> unknown,
- *                        "sending" -> unknown), until the user decides
+ *                        checked again first)
+ *   started, Git step    read the repository again and done again (M6 decision 9)
+ *   started, other       it may or may not have happened, so it is never repeated by itself:
+ *                        it is "uncertain" and waits for the user's decision (redo, treat as
+ *                        done, give up); meanwhile the result cannot be reviewed or saved
  *
  * Every line to and from an agent is saved raw, after its secrets are removed, before it is
  * decoded (decoding rule 2).
  */
+import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -26,21 +31,18 @@ import { makeGitSteps } from "../git-flow/gitSteps.ts"
 import { type AgentSignal, AgentRuntimes, GitPort, ProcessPort } from "../ports.ts"
 import { AgentChannel, Changes, Recheck } from "../services.ts"
 import { hide } from "../store/raw.ts"
-import { type ExecutorOptions, hostOf, launchOf, makeExecutor, type Work } from "./executor.ts"
+import {
+  type ExecutorOptions,
+  hostOf,
+  LAUNCH_BOUND,
+  LAUNCH_BOUND_ONCE_BEGUN,
+  launchOf,
+  makeExecutor,
+  REDOABLE,
+  type Work,
+} from "./executor.ts"
 import { makeOutbox } from "./runOutbox.ts"
 export type { ExecutorOptions } from "./executor.ts"
-
-/** M6 decision 9: Git steps carried out again after a crash (CheckScope records a delivery). */
-const REDONE_AFTER_CRASH: ReadonlyArray<string> = [
-  "InspectRepo",
-  "CheckScope",
-  "MergeTasks",
-  "PrepareRework",
-  "PrepareConflict",
-  "RecordResolution",
-  "PrepareReview",
-  "CheckReview",
-]
 
 export class Supervisor extends Context.Service<Supervisor, { readonly started: true }>()("c3code/Supervisor") {}
 
@@ -158,16 +160,29 @@ export const layer = (options: ExecutorOptions) =>
         yield* recordEnd(item.teamId, item.agentId, item.launch, check)
       })
 
-      // First, mark everything the previous server left uncertain. Nothing restarts by itself.
+      // First, sort out what the previous server left (R3). Nothing restarts by itself.
       for (const teamId of yield* Effect.orDie(store.teamIds)) {
-        // An intent begun before the restart may or may not have happened: never repeated.
-        // M6 decision 9: a Git step reads the repository again before it writes anything, and
-        // writes only what is missing, so it is carried out again. Saving a branch is not:
-        // it becomes uncertain, and the user saves again.
         for (const entry of yield* Effect.orDie(store.outbox(teamId))) {
+          const tag = entry.intent._tag
+          // Bound to a launch, which the restart ended: retired, never replayed.
+          if (LAUNCH_BOUND.has(tag) && (entry.status === "pending" || entry.status === "started")) {
+            yield* Effect.orDie(store.markIntent(entry.id, entry.status, "retired"))
+            continue
+          }
           if (entry.status !== "started") continue
-          const redo = REDONE_AFTER_CRASH.includes(entry.intent._tag)
-          yield* Effect.orDie(store.markIntent(entry.id, "started", redo ? "pending" : "uncertain"))
+          if (LAUNCH_BOUND_ONCE_BEGUN.has(tag)) {
+            yield* Effect.orDie(store.markIntent(entry.id, "started", "retired"))
+            continue
+          }
+          // M6 decision 9: a Git step reads the repository again before it writes anything,
+          // and writes only what is missing, so it is carried out again.
+          if (REDOABLE.has(tag)) {
+            yield* Effect.orDie(store.markIntent(entry.id, "started", "pending"))
+            continue
+          }
+          // Anything else (saving a branch) may or may not have happened. It is not repeated
+          // by itself: it waits for the user, and its result does not count meanwhile.
+          yield* Effect.orDie(store.markIntent(entry.id, "started", "uncertain"))
           if (entry.intent._tag === "SaveBranch") {
             yield* system(teamId, {
               _tag: "RecordSaveFailed",
@@ -176,6 +191,14 @@ export const layer = (options: ExecutorOptions) =>
               uncertain: true,
             })
           }
+          yield* system(teamId, {
+            _tag: "RecordEffect",
+            effectId: entry.id,
+            intent: entry.intent,
+            state: "uncertain",
+            detail: "the server stopped while this was being done",
+            attempts: entry.attempts,
+          })
         }
         yield* system(teamId, { _tag: "Recover" })
         const team = yield* Effect.orDie(store.load(teamId))
@@ -195,7 +218,17 @@ export const layer = (options: ExecutorOptions) =>
         Effect.forever,
         Effect.forkScoped,
       )
-      yield* Queue.take(work).pipe(Effect.flatMap(handle), Effect.forever, Effect.forkScoped)
+      // One item that fails (for example, the database cannot be written) is logged, and
+      // nothing more of it is done; the next item is handled as usual.
+      const handleOrLog = (item: Work) =>
+        handle(item).pipe(
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.failCause(cause)
+              : Effect.logError(`could not handle ${item.type} for team ${item.teamId}; nothing more was done`, cause),
+          ),
+        )
+      yield* Queue.take(work).pipe(Effect.flatMap(handleOrLog), Effect.forever, Effect.forkScoped)
 
       const recheck = Effect.fn("Supervisor.recheck")(function* (teamId: string, agentId: string) {
         const agent = own((yield* Effect.orDie(store.load(teamId))).agents, agentId)

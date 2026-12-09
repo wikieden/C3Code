@@ -12,6 +12,7 @@ import {
   FaultReason,
   GitOperation,
   GitWarning,
+  Intent,
   MergeEntry,
   MessageKind,
   Plan,
@@ -244,5 +245,19 @@ export const TeamView = Schema.Struct({
   ),
   /** M6: null when the team has no repository (no worktrees, merging or saving). */
   git: Schema.NullOr(GitView),
+  /**
+   * R2, R3: steps C3Code carries out that wait for the user: one that failed every time it
+   * was tried, or one whose result is unknown. Neither counts as done, so the result cannot
+   * be saved or reviewed until the user decides each one.
+   */
+  effects: Schema.Array(
+    Schema.Struct({
+      id: Schema.Int,
+      intent: Intent,
+      state: Schema.Literals(["failed", "uncertain"]),
+      detail: Schema.NullOr(Schema.String),
+      attempts: Schema.Int,
+    }),
+  ),
 })
 export type Team = typeof TeamView.Type

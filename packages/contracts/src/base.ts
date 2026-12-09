@@ -162,6 +162,8 @@ export const UserCommand = Schema.Union([
   Schema.TaggedStruct("RetryGitStep", { rerecord: Schema.Boolean }),
   /** M6: save the merged result to a new local branch. `newFiles` must be the list C3Code showed. */
   Schema.TaggedStruct("SaveResult", { branch: BranchName, newFiles: Schema.Array(RepoPath) }),
+  /** R3: decide about a step whose result is unknown or that kept failing (an effect in the team view). */
+  Schema.TaggedStruct("SettleEffect", { effectId: Schema.Int, choice: Schema.Literals(["redo", "done", "abandon"]) }),
 ])
 export type UserCommand = typeof UserCommand.Type
 
@@ -345,6 +347,15 @@ export type SystemCommand =
       readonly reason: string
       readonly uncertain: boolean
     }
+  /** R2, R3: an outbox intent needs the user; `effectId` is its outbox id. */
+  | {
+      readonly _tag: "RecordEffect"
+      readonly effectId: number
+      readonly intent: Intent
+      readonly state: "failed" | "uncertain"
+      readonly detail: string | null
+      readonly attempts: number
+    }
 
 export type Command = AgentCommand | UserCommand | SystemCommand
 
@@ -372,6 +383,56 @@ export const MessageKind = Schema.Literals([
   /** M8, to the lead: the user sent a task back to its worker (with the note), so the lead knows why. */
   "rework",
 ])
+
+/**
+ * Side effects that a commit asks for. They are saved in the outbox in the same transaction
+ * as the events, and carried out afterwards; each result comes back as a system command.
+ * After a restart (ARCHITECTURE-PLAN 2.1 rules 2 and 3): one bound to an agent's launch is
+ * retired, never replayed, because the restart ended every launch; the state it left (a
+ * launch "starting", a turn "sending") is what the user acts on. A Git step that was started
+ * reads the repository again and is done again. Any other that was started has an unknown
+ * result and waits for the user (an effect, below).
+ */
+export const Intent = Schema.Union([
+  /** Start the agent's process. */
+  Schema.TaggedStruct("StartLaunch", { agentId: Id }),
+  /** Send the agent its queued messages as one turn. */
+  Schema.TaggedStruct("SendTurn", { agentId: Id, launchId: Schema.String }),
+  /** Write the user's saved decision to the agent that asked. */
+  Schema.TaggedStruct("AnswerApproval", { approvalId: Id }),
+  /** Withdraw unanswered requests, close the agent, and check that its processes ended. */
+  Schema.TaggedStruct("StopLaunch", { agentId: Id, launchId: Schema.String, pid: Schema.NullOr(Schema.Int) }),
+  /**
+   * Record a delivered task's worktree as a commit, list the files it changed, those outside
+   * its scope and (for a `cooperative` agent) those without a matching approval.
+   */
+  Schema.TaggedStruct("CheckScope", { taskId: TaskId }),
+  // ---- M6: the Git layer. Each changes only C3Code's own worktrees and refs, so after a
+  // crash one that was started is checked and done again (decision 9), except SaveBranch.
+  /** Read the repository before the plan is approved: HEAD, warnings, config. */
+  Schema.TaggedStruct("InspectRepo", { version: Schema.Int }),
+  /** End a worker or reviewer that has done its work, and check that its processes ended. */
+  Schema.TaggedStruct("FinishLaunch", { agentId: Id, launchId: Schema.String }),
+  /** Merge every task that is ready, after checking processes and files again. */
+  Schema.TaggedStruct("MergeTasks", {}),
+  /** Put a worker's worktree on the merged result with the conflict, before it resolves it. */
+  Schema.TaggedStruct("PrepareRework", { taskId: TaskId }),
+  /** A worktree for the user to resolve the conflict in. */
+  Schema.TaggedStruct("PrepareConflict", {}),
+  /** Record the user's resolution of the conflict. */
+  Schema.TaggedStruct("RecordResolution", { request: Schema.Int }),
+  /** A worktree of the merged result for the reviewer. */
+  Schema.TaggedStruct("PrepareReview", { commit: CommitId }),
+  /** After the review: check that the review worktree did not change. */
+  Schema.TaggedStruct("CheckReview", { commit: CommitId }),
+  /** Save the merged result to a new local branch, after checking processes and files again. */
+  Schema.TaggedStruct("SaveBranch", { request: Schema.Int }),
+])
+export type Intent = typeof Intent.Type
+
+/** R2, R3: what the user decides about a step whose result is unknown or that kept failing. */
+export const EffectChoice = Schema.Literals(["redo", "done", "abandon"])
+export type EffectChoice = typeof EffectChoice.Type
 
 const launch = { agentId: Id, launchId: Schema.String }
 
@@ -552,52 +613,23 @@ export const Event = Schema.Union([
     moved: Schema.Boolean,
   }),
   Schema.TaggedStruct("SaveFailed", { request: Schema.Int, reason: Schema.String, uncertain: Schema.Boolean }),
+  /**
+   * R2, R3: a step C3Code carries out (an outbox intent) needs the user. "failed": it failed
+   * every time it was tried. "uncertain": it was cut short (an error, or the server ended),
+   * so it may or may not have happened. Either way it is not repeated by itself.
+   */
+  Schema.TaggedStruct("EffectHeld", {
+    effectId: Schema.Int,
+    intent: Intent,
+    state: Schema.Literals(["failed", "uncertain"]),
+    detail: Schema.NullOr(Schema.String),
+    attempts: Schema.Int,
+  }),
+  /** R3: the user's decision. "redo" carries out the same step again, after checking the state again. */
+  Schema.TaggedStruct("EffectSettled", { effectId: Schema.Int, choice: EffectChoice }),
 ])
 export type Event = typeof Event.Type
 
 export class Rejected extends Schema.TaggedError<Rejected, { readonly brand: unique symbol }>()("Rejected", {
   reason: Schema.String,
 }) {}
-
-/**
- * Side effects that a commit asks for. They are saved in the outbox in the same transaction
- * as the events, and carried out afterwards; each result comes back as a system command.
- * One that was started but has no result when the server ends is never repeated: the
- * state it left (a launch "starting", a turn "sending") is shown as uncertain to the user.
- */
-export const Intent = Schema.Union([
-  /** Start the agent's process. */
-  Schema.TaggedStruct("StartLaunch", { agentId: Id }),
-  /** Send the agent its queued messages as one turn. */
-  Schema.TaggedStruct("SendTurn", { agentId: Id, launchId: Schema.String }),
-  /** Write the user's saved decision to the agent that asked. */
-  Schema.TaggedStruct("AnswerApproval", { approvalId: Id }),
-  /** Withdraw unanswered requests, close the agent, and check that its processes ended. */
-  Schema.TaggedStruct("StopLaunch", { agentId: Id, launchId: Schema.String, pid: Schema.NullOr(Schema.Int) }),
-  /**
-   * Record a delivered task's worktree as a commit, list the files it changed, those outside
-   * its scope and (for a `cooperative` agent) those without a matching approval.
-   */
-  Schema.TaggedStruct("CheckScope", { taskId: TaskId }),
-  // ---- M6: the Git layer. Each changes only C3Code's own worktrees and refs, so after a
-  // crash one that was started is checked and done again (decision 9), except SaveBranch.
-  /** Read the repository before the plan is approved: HEAD, warnings, config. */
-  Schema.TaggedStruct("InspectRepo", { version: Schema.Int }),
-  /** End a worker or reviewer that has done its work, and check that its processes ended. */
-  Schema.TaggedStruct("FinishLaunch", { agentId: Id, launchId: Schema.String }),
-  /** Merge every task that is ready, after checking processes and files again. */
-  Schema.TaggedStruct("MergeTasks", {}),
-  /** Put a worker's worktree on the merged result with the conflict, before it resolves it. */
-  Schema.TaggedStruct("PrepareRework", { taskId: TaskId }),
-  /** A worktree for the user to resolve the conflict in. */
-  Schema.TaggedStruct("PrepareConflict", {}),
-  /** Record the user's resolution of the conflict. */
-  Schema.TaggedStruct("RecordResolution", { request: Schema.Int }),
-  /** A worktree of the merged result for the reviewer. */
-  Schema.TaggedStruct("PrepareReview", { commit: CommitId }),
-  /** After the review: check that the review worktree did not change. */
-  Schema.TaggedStruct("CheckReview", { commit: CommitId }),
-  /** Save the merged result to a new local branch, after checking processes and files again. */
-  Schema.TaggedStruct("SaveBranch", { request: Schema.Int }),
-])
-export type Intent = typeof Intent.Type

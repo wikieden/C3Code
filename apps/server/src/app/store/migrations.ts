@@ -1,9 +1,14 @@
 /**
  * The database's layout, by version (`PRAGMA user_version`). A database written by a newer
  * C3Code is never opened: an older server could misread what it does not know.
+ *
+ * Every change to the layout is a new migration with a test (ARCHITECTURE-PLAN 11.3), and a
+ * database that needs migrating is copied first, next to itself, so no history (events,
+ * checkpoints, approvals) is lost if a migration goes wrong.
  */
 import * as Effect from "effect/Effect"
 import type * as SqlClient from "effect/sql/SqlClient"
+import { chmodSync, existsSync } from "node:fs"
 
 const MIGRATIONS: ReadonlyArray<(sql: SqlClient.SqlClient) => Effect.Effect<unknown, unknown>> = [
   // 1: events, projections, receipts, credentials, outbox and raw agent messages.
@@ -29,11 +34,41 @@ const MIGRATIONS: ReadonlyArray<(sql: SqlClient.SqlClient) => Effect.Effect<unkn
     ]),
   // 2 (M7): when each event was committed, for display only. Older events have none.
   (sql) => sql`ALTER TABLE events ADD COLUMN at TEXT`,
+  // 3 (R1, R2): writes refused because they came too late; each intent's attempts, last
+  // error and when it may be tried again; team views gain the steps waiting for the user.
+  (sql) =>
+    Effect.all([
+      sql`CREATE TABLE late_writes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, team_id TEXT NOT NULL, at TEXT NOT NULL, actor TEXT NOT NULL,
+        command TEXT NOT NULL, agent_id TEXT, launch_id TEXT, reason TEXT NOT NULL)`,
+      sql`CREATE INDEX late_writes_team ON late_writes (team_id, id)`,
+      sql`ALTER TABLE outbox ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0`,
+      sql`ALTER TABLE outbox ADD COLUMN last_error TEXT`,
+      sql`ALTER TABLE outbox ADD COLUMN available_at TEXT`,
+      sql`UPDATE projections SET team = json_set(team, '$.effects', json('[]'))`,
+    ]),
 ]
 
 export const LATEST_VERSION = MIGRATIONS.length
 
 export class NewerDatabase extends Error {}
+
+/**
+ * Copies the database before it is migrated, with SQLite's own consistent copy. Returns
+ * the copy's path, or null for a database that is not a file. The copy is never replaced:
+ * if one for this version exists already, the new one gets the time in its name.
+ */
+const backUp = (sql: SqlClient.SqlClient, version: number) =>
+  Effect.gen(function* () {
+    const rows = yield* sql<{ readonly name: string; readonly file: string }>`PRAGMA database_list`
+    const file = rows.find((row) => row.name === "main")?.file ?? ""
+    if (file === "") return null
+    const plain = `${file}.v${version}.backup`
+    const target = existsSync(plain) ? `${file}.v${version}.${Date.now()}.backup` : plain
+    yield* sql`VACUUM INTO ${target}`
+    chmodSync(target, 0o600)
+    return target
+  })
 
 export const migrate = (sql: SqlClient.SqlClient) =>
   Effect.gen(function* () {
@@ -47,6 +82,10 @@ export const migrate = (sql: SqlClient.SqlClient) =>
       return yield* Effect.die(
         new NewerDatabase(`the database is version ${version}; this C3Code reads up to ${LATEST_VERSION}`),
       )
+    }
+    if (version > 0 && version < LATEST_VERSION) {
+      const copy = yield* backUp(sql, version)
+      if (copy !== null) yield* Effect.logInfo(`database version ${version} copied to ${copy} before migrating`)
     }
     for (let next = version; next < LATEST_VERSION; next++) {
       yield* sql.withTransaction(

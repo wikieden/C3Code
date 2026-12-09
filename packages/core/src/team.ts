@@ -1,7 +1,7 @@
 /**
  * The team's state and the small helpers every rule uses. No I/O.
  */
-import type { Agent, Capabilities, Provider, Team } from "@c3code/contracts"
+import type { Actor, Agent, Capabilities, Command, Provider, Team } from "@c3code/contracts"
 
 /** What `decide` needs from outside: the capabilities each provider's adapter declares. */
 export interface DecideContext {
@@ -33,6 +33,7 @@ export const emptyTeam: Team = {
   worktrees: {},
   scopes: {},
   git: null,
+  effects: [],
 }
 
 /** Looks up saved entries only. `record["constructor"]` would find a built-in instead. */
@@ -46,4 +47,27 @@ export const hasEnded = (process: ProcessStatus) =>
 export const isCurrentAgent = (team: Team, agentId: string, launchId: string): boolean => {
   const agent = own(team.agents, agentId)
   return team.status === "active" && agent?.process === "running" && agent.launchId === launchId
+}
+
+/**
+ * R1 (ARCHITECTURE-PLAN 2.1 rule 1): why a write arrives too late to count, or null. Every
+ * write from or about an agent names the launch it comes from (one launch is one process)
+ * and, for a turn, the turn. If that launch or turn is no longer the current one, the write
+ * is late: it comes from an earlier process, or from a turn that has ended. The store checks
+ * this in the transaction that would save the write, refuses it, and records it as ignored,
+ * so a late write never changes newer state.
+ */
+export const lateReason = (team: Team, actor: Actor, command: Command): string | null => {
+  if (actor._tag === "Agent") {
+    return isCurrentAgent(team, actor.agentId, actor.launchId) ? null : "this agent session is no longer active"
+  }
+  if (actor._tag !== "System" || command._tag === "BeginLaunch") return null
+  if (!("agentId" in command) || !("launchId" in command)) return null
+  const agent = own(team.agents, command.agentId)
+  if (agent === undefined) return null
+  if (agent.launchId !== command.launchId) return "this is an earlier launch"
+  if ((command._tag === "TurnStarted" || command._tag === "TurnEnded") && agent.turn?.id !== command.turnId) {
+    return "this is not the current turn"
+  }
+  return null
 }

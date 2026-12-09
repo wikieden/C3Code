@@ -9,7 +9,7 @@
  */
 export type { Agent, Approval, Message, ProcessStatus, Question, Team } from "@c3code/contracts"
 export { ROLE_COMMANDS, SUPPORTED_MCP, TOOL_COMMANDS, toolsForRole } from "@c3code/contracts"
-export { type DecideContext, emptyTeam, hasEnded, isCurrentAgent, MAX_AGENTS, own } from "./team.ts"
+export { type DecideContext, emptyTeam, hasEnded, isCurrentAgent, lateReason, MAX_AGENTS, own } from "./team.ts"
 export { evolve } from "./evolve.ts"
 export { decide, type Decision, NEW_SESSION_NOTE, UNCERTAIN_NOTE } from "./decide.ts"
 export { intentsFor } from "./intents.ts"
