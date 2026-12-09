@@ -22,7 +22,7 @@ Claude Code 或 Codex 的版本和测试过的不同时，C3Code 照常使用，
 git clone https://github.com/wikieden/C3Code.git c3code
 ```
 
-仓库现在是私有的，要有访问权限才能取得。
+仓库已公开（2026-12-09）。
 
 ```bash
 cd c3code && corepack pnpm install --frozen-lockfile && corepack pnpm build
