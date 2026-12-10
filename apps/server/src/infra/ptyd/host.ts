@@ -4,7 +4,7 @@
  */
 import { join } from "node:path"
 import * as Layer from "effect/Layer"
-import { ensurePtyd } from "@c3code/ptyd/client"
+import { ensurePtyd, findPtyd } from "@c3code/ptyd/client"
 import { TerminalHost } from "../../app/ports.ts"
 
 /** A Unix socket path longer than this cannot be bound on macOS (104 bytes, with room to spare). */
@@ -17,14 +17,18 @@ export interface TerminalHostOptions {
 /** The socket inside the server's data folder, unless the config names one. */
 export const defaultPtydSocket = (dataDir: string) => join(dataDir, "ptyd", "ptyd.sock")
 
-export const terminalHost = (options: TerminalHostOptions) =>
-  Layer.succeed(TerminalHost, {
+export const terminalHost = (options: TerminalHostOptions) => {
+  const tooLong = Buffer.byteLength(options.socket) > MAX_SOCKET_PATH
+  return Layer.succeed(TerminalHost, {
     connect: async () => {
-      if (Buffer.byteLength(options.socket) > MAX_SOCKET_PATH) {
+      if (tooLong) {
         throw new Error(
           `ptyd's socket path is ${Buffer.byteLength(options.socket)} bytes, over ${MAX_SOCKET_PATH}: set ptydSocket in the server's config to a shorter path`,
         )
       }
       return (await ensurePtyd({ socket: options.socket })).client
     },
+    // No ptyd can be listening on a path that cannot be bound.
+    find: async () => (tooLong ? null : await findPtyd(options.socket)),
   })
+}

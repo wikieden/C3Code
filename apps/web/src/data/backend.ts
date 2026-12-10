@@ -3,7 +3,15 @@
  * (`C3Rpcs`); the simulated one (development and tests only) answers from fixtures through
  * the same group. The interface code never knows which one it has.
  */
-import type { ChangesView, EventEntry, ProviderInfo, TeamSnapshot, UserRequest } from "@c3code/contracts"
+import type {
+  ChangesView,
+  EventEntry,
+  ProviderInfo,
+  TeamSnapshot,
+  TerminalFrame,
+  TerminalPosition,
+  UserRequest,
+} from "@c3code/contracts"
 
 export type Request = typeof UserRequest.Type
 
@@ -39,6 +47,26 @@ export interface Backend {
    * the repository when asked. Null when the team has no repository.
    */
   readonly getChanges: (teamId: string) => Promise<ChangesView | null>
+  /**
+   * O2: an agent's terminal, from `from` on (null: all that is kept), then live. The next
+   * frame comes only after `onFrame` has finished with the last one. Returns a stop function.
+   */
+  readonly watchTerminal: (
+    target: { readonly teamId: string; readonly agentId: string; readonly from: TerminalPosition | null },
+    onFrame: (frame: TerminalFrame) => Promise<void>,
+    onEnd: (end: WatchEnd) => void,
+  ) => () => void
+  readonly writeTerminal: (request: LaunchTarget & { readonly data: string }) => Promise<CommandOutcome>
+  readonly resizeTerminal: (
+    request: LaunchTarget & { readonly cols: number; readonly rows: number },
+  ) => Promise<CommandOutcome>
+}
+
+/** The terminal of one launch of an agent. */
+export interface LaunchTarget {
+  readonly teamId: string
+  readonly agentId: string
+  readonly launchId: string
 }
 
 let counter = 0

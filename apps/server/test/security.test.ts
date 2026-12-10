@@ -21,6 +21,7 @@ import { EXCHANGE_PATH, LAUNCH_PATH, LAUNCH_SCRIPT_PATH, Security, SESSION_COOKI
 import { redactRaw, REDACTED } from "../src/app/store/raw.ts"
 import * as TeamStore from "../src/app/store/TeamStore.ts"
 import { plan, task, World } from "./harness.ts"
+import { noTerminals } from "./terminalWorld.ts"
 import { rpcClient } from "./rpcClient.ts"
 
 const freePort = () =>
@@ -41,6 +42,7 @@ const setup = Effect.fnUntraced(function* (options: { readonly ttlMs?: number } 
   const app = HttpRouter.serve(routes, { disableLogger: true }).pipe(
     Layer.provide(Layer.succeed(WebFiles, { dir: null })),
     Layer.provide(Layer.succeed(Recheck, { agent: () => Effect.succeed({ check: "unknown" }) })),
+    Layer.provide(noTerminals),
     Layer.provide(Layer.succeed(Changes, { get: () => Effect.fail(new Rejected({ reason: "no repository" })) })),
     Layer.provide(
       Layer.succeed(Providers, {

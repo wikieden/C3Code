@@ -11,6 +11,7 @@ import { useApp } from "../app/App.tsx"
 import { agentName, agentStatus, diffFiles, diffPartEnd, taskTitle } from "../model/team.ts"
 import { PROVIDER_NAME, ROLE_NAME, STATUS, STATUS_ICON, T } from "../text/zh.ts"
 import { ConfirmStopAgent } from "./Dialog.tsx"
+import { TerminalTab } from "./TerminalTab.tsx"
 
 export type PanelView =
   | { readonly kind: "messages" }
@@ -91,7 +92,7 @@ function Messages({ team, only }: { readonly team: Team; readonly only?: string 
   )
 }
 
-const TABS = ["task", "messages", "changes", "process"] as const
+const TABS = ["task", "messages", "changes", "terminal", "process"] as const
 type Tab = (typeof TABS)[number]
 
 function AgentView({ team, agent }: { readonly team: Team; readonly agent: Agent }) {
@@ -151,7 +152,13 @@ function AgentView({ team, agent }: { readonly team: Team; readonly agent: Agent
           </button>
         ))}
       </div>
-      <div className="pbody" role="tabpanel" id="tab-body" aria-labelledby={`tab-${tab}`} tabIndex={0}>
+      <div
+        className={tab === "terminal" ? "pbody terminal" : "pbody"}
+        role="tabpanel"
+        id="tab-body"
+        aria-labelledby={`tab-${tab}`}
+        tabIndex={0}
+      >
         {tab === "task" &&
           (task === undefined ? (
             <p className="small">{ROLE_NAME[agent.role]}</p>
@@ -172,6 +179,13 @@ function AgentView({ team, agent }: { readonly team: Team; readonly agent: Agent
           </>
         )}
         {tab === "changes" && <AgentChanges team={team} agent={agent} />}
+        {tab === "terminal" && (
+          <TerminalTab
+            key={`${agent.id}:${agent.launchId ?? ""}`}
+            agent={agent}
+            onLeave={() => refs.current.terminal?.focus()}
+          />
+        )}
         {tab === "process" && (
           <>
             <dl className="facts">

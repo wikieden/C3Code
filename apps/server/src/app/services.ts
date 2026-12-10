@@ -5,7 +5,17 @@
  */
 import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
-import type { Capabilities, ChangesView, NoticeId, Provider, Rejected, UnavailableReason } from "@c3code/contracts"
+import type * as Stream from "effect/Stream"
+import type {
+  Capabilities,
+  ChangesView,
+  NoticeId,
+  Provider,
+  Rejected,
+  TerminalFrame,
+  TerminalPosition,
+  UnavailableReason,
+} from "@c3code/contracts"
 
 /** Re-checks an agent's processes. The server supplies the result, never the caller. */
 export class Recheck extends Context.Service<
@@ -18,6 +28,26 @@ export class Changes extends Context.Service<
   Changes,
   { readonly get: (teamId: string) => Effect.Effect<ChangesView, Rejected> }
 >()("c3code/Changes") {}
+
+/** O2: agents' terminals for the interface, found by team and agent (app/terminals.ts). */
+export class Terminals extends Context.Service<
+  Terminals,
+  {
+    readonly watch: (
+      teamId: string,
+      agentId: string,
+      from: TerminalPosition | null,
+    ) => Stream.Stream<TerminalFrame, Rejected>
+    readonly write: (teamId: string, agentId: string, launchId: string, data: string) => Effect.Effect<void, Rejected>
+    readonly resize: (
+      teamId: string,
+      agentId: string,
+      launchId: string,
+      cols: number,
+      rows: number,
+    ) => Effect.Effect<void, Rejected>
+  }
+>()("c3code/Terminals") {}
 
 /** The providers this server knows, with what each declares, for ListProviders. */
 export class Providers extends Context.Service<

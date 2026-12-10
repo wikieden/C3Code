@@ -10,6 +10,8 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { _electron, type ElectronApplication } from "playwright-core"
 import { afterEach, beforeAll, describe, expect, it } from "vitest"
+import { plan, task, World } from "../../server/test/harness.ts"
+import { openTerminal, startTestPtyd } from "../../server/test/terminalWorld.ts"
 import { isUp, readConfig } from "../src/server.ts"
 
 const APP = resolve(import.meta.dirname, "..")
@@ -143,6 +145,59 @@ describe("the desktop app", () => {
       expect(existsSync(t.logPath)).toBe(false)
     } finally {
       server.kill("SIGTERM")
+    }
+  })
+
+  it("O2: with the cursor in a terminal, Cmd+Q is the app's and not the program's", async () => {
+    const w = new World({ plan: plan([task("api")]), behavior: { api: { hang: true } }, lifetimeMs: 120_000 })
+    let ptyd: Awaited<ReturnType<typeof startTestPtyd>> | null = null
+    try {
+      await w.start({ webDir: join(ROOT, "apps/web/dist") })
+      await w.begin()
+      const team = await w.untilTeam("the worker to run", (t) =>
+        Object.values(t.agents).some((a) => a.role === "worker" && a.process === "running"),
+      )
+      const worker = Object.values(team.agents).find((a) => a.role === "worker")!
+      ptyd = await startTestPtyd(w)
+      await openTerminal(w, ptyd, worker.id, "/bin/cat", ["-v"])
+      const app = await launch(join(w.dir, "config.json"))
+      const page = await app.firstWindow()
+      await page.waitForURL(w.url("/"), { timeout: 60_000 })
+      await page.locator("nav").getByRole("button", { name: "build the thing" }).click()
+      await page
+        .locator(".strip")
+        .getByRole("button", { name: /goal of api/ })
+        .click()
+      await page.getByRole("tab", { name: "终端" }).click()
+      await page.locator("[data-terminal=live]").waitFor()
+      await page.getByRole("textbox", { name: "终端输入" }).focus()
+      // macOS runs a menu shortcut only when the page leaves the key alone. A test cannot press
+      // the system's own keys, so it checks both halves: the key is left alone, and the menu has it.
+      await page.evaluate(() => {
+        const seen: Array<string> = []
+        ;(window as { c3keys?: Array<string> }).c3keys = seen
+        addEventListener("keydown", (e) => setTimeout(() => seen.push(`${e.key}:${e.defaultPrevented}`)), true)
+      })
+      await page.keyboard.press("Meta+q")
+      await page.keyboard.press("Meta+w")
+      await page.keyboard.type("ab")
+      await page.keyboard.press("Enter")
+      await page.locator(".term .xterm-rows", { hasText: "ab" }).waitFor()
+      const keys = await page.evaluate(() => (window as { c3keys?: Array<string> }).c3keys)
+      expect(keys).toContain("q:false")
+      expect(keys).toContain("w:false")
+      expect((await page.locator(".term .xterm-rows").innerText()).replace(/\s+/g, " ").trim()).toBe("ab ab")
+      const roles = await app.evaluate(({ Menu }) =>
+        Menu.getApplicationMenu()!.items.flatMap((i) => i.submenu?.items.map((s) => s.role?.toLowerCase()) ?? []),
+      )
+      expect(roles).toContain("quit")
+      if (SHOTS !== undefined) await page.screenshot({ path: join(SHOTS, "desktop-terminal.png") })
+      await quit(app)
+      // The terminal is ptyd's: quitting the app ends neither it nor the server it did not start.
+      expect((await ptyd.client.list()).map((t) => [t.terminalId, t.state])).toEqual([[worker.launchId, "running"]])
+    } finally {
+      await ptyd?.stop()
+      await w.cleanup()
     }
   })
 

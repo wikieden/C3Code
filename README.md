@@ -73,7 +73,7 @@ More detail: [ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md) (in Chinese).
 | M0–M1 | Spike; Claude Code and Codex collaborate through C3Code (both lead in turn) | Done |
 | M2–M8 | Tools and approvals, ACP (dsh), server core, Git layer, web UI, real end-to-end runs, install docs | Done |
 | A1–A5, R1–R3 | Layered architecture; hardening (conditional writes, outbox retries, recovery after restart) | Done |
-| O1–O8 | Terminal route: agents run in their own terminal UI with your own sign-in, plus hooks, a `c3code` command for agents, and the desktop app | In progress (O1 done) |
+| O1–O8 | Terminal route: agents run in their own terminal UI with your own sign-in, plus hooks, a `c3code` command for agents, and the desktop app | In progress (O1 and O2 done) |
 
 v0.1 ships after O1–O8 are done and we hear back from Anthropic about running Claude Code this way. Plans for later versions (remote access, trusted merge, more ACP agents, budgets) are in [release-plan.md](release-plan.md) (in Chinese).
 

@@ -65,6 +65,31 @@ export const makeRpcBackend = (
     })
   const run = <A, E>(f: (client: C3Client) => Effect.Effect<A, E>) => runtime.runPromise(withClient(f))
 
+  /** Runs a stream until it ends or is stopped, and says why it ended. */
+  const follow = <A, E>(
+    stream: (client: C3Client) => Stream.Stream<A, E>,
+    each: (value: A) => Effect.Effect<void>,
+    onEnd: (end: WatchEnd) => void,
+  ) => {
+    let stopped = false
+    const fiber = runtime.runFork(withClient((client) => stream(client).pipe(Stream.runForEach(each))))
+    fiber.addObserver((exit) => {
+      if (stopped) return
+      if (exit._tag === "Success") return onEnd({ _tag: "closed" })
+      void session().then((s) => onEnd(s === "gone" ? { _tag: "session" } : ({ _tag: "error" } satisfies WatchEnd)))
+    })
+    return () => {
+      stopped = true
+      void runtime.runPromise(Fiber.interrupt(fiber))
+    }
+  }
+  /** A request whose only answer is whether it worked. A lost connection is a failure, too. */
+  const ask = <E>(f: (client: C3Client) => Effect.Effect<void, E>): Promise<CommandOutcome> =>
+    run(f).then(
+      () => ({ ok: true, result: null }),
+      (error: unknown) => ({ ok: false, reason: reason(error) }),
+    )
+
   return {
     kind: "server",
     session,
@@ -78,23 +103,20 @@ export const makeRpcBackend = (
           Effect.catch((error) => Effect.succeed<CommandOutcome>({ ok: false, reason: reason(error) })),
         ),
       ),
-    watchTeam: (teamId, afterSeq, onEntry, onEnd) => {
-      let stopped = false
-      const fiber = runtime.runFork(
-        withClient((client) =>
-          client.WatchTeam({ teamId, afterSeq }).pipe(Stream.runForEach((entry) => Effect.sync(() => onEntry(entry)))),
-        ),
-      )
-      fiber.addObserver((exit) => {
-        if (stopped) return
-        if (exit._tag === "Success") return onEnd({ _tag: "closed" })
-        void session().then((s) => onEnd(s === "gone" ? { _tag: "session" } : ({ _tag: "error" } satisfies WatchEnd)))
-      })
-      return () => {
-        stopped = true
-        void runtime.runPromise(Fiber.interrupt(fiber))
-      }
-    },
+    watchTeam: (teamId, afterSeq, onEntry, onEnd) =>
+      follow(
+        (client) => client.WatchTeam({ teamId, afterSeq }),
+        (entry) => Effect.sync(() => onEntry(entry)),
+        onEnd,
+      ),
     getChanges: (teamId) => run((client) => client.GetChanges({ teamId })),
+    watchTerminal: (target, onFrame, onEnd) =>
+      follow(
+        (client) => client.WatchTerminal(target),
+        (frame) => Effect.promise(() => onFrame(frame)),
+        onEnd,
+      ),
+    writeTerminal: (request) => ask((client) => client.WriteTerminal(request)),
+    resizeTerminal: (request) => ask((client) => client.ResizeTerminal(request)),
   }
 }
