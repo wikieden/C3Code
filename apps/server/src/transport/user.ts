@@ -15,7 +15,7 @@ import * as RpcSerialization from "effect/rpc/RpcSerialization"
 import * as RpcServer from "effect/rpc/RpcServer"
 import * as Stream from "effect/Stream"
 import { C3Rpcs, StrictParse, type UserRequest, UserRequest as UserRequestSchema } from "@c3code/contracts"
-import { Changes, Providers, Recheck } from "../app/services.ts"
+import { Changes, Providers, Recheck, Terminals } from "../app/services.ts"
 import { TeamStore } from "../app/store/TeamStore.ts"
 
 export { Changes, Providers, Recheck }
@@ -62,6 +62,7 @@ const RpcHandlers = C3Rpcs.toLayer(
     const recheck = yield* Recheck
     const providers = yield* Providers
     const changes = yield* Changes
+    const terminals = yield* Terminals
     const services = Context.make(TeamStore, store).pipe(Context.add(Recheck, recheck))
     return C3Rpcs.of({
       Command: (body) => Effect.provideContext(runCommand(body), services),
@@ -82,6 +83,10 @@ const RpcHandlers = C3Rpcs.toLayer(
           }),
         ),
       GetChanges: ({ teamId }) => changes.get(teamId),
+      WatchTerminal: ({ teamId, agentId, from }) => terminals.watch(teamId, agentId, from),
+      WriteTerminal: ({ teamId, agentId, launchId, data }) => terminals.write(teamId, agentId, launchId, data),
+      ResizeTerminal: ({ teamId, agentId, launchId, cols, rows }) =>
+        terminals.resize(teamId, agentId, launchId, cols, rows),
       ListTeams: () => Effect.orDie(store.teamIds),
       ListProviders: () =>
         Effect.succeed(

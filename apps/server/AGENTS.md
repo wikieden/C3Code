@@ -10,7 +10,7 @@ A file may import its own layer and the layers below it, never one above.
 | --- | --- | --- |
 | L0 | `packages/contracts` | Schemas, RPC, events, capabilities, protocols. No logic, no I/O |
 | L1 | `packages/core` (`@c3code/core`) | Collaboration rules (`decide`, `evolve`). Imports only `@c3code/contracts`, `effect` and itself. No I/O, clock or randomness, and no agent names |
-| L2 | `src/app/` | Team store, executor, approvals, git flow. Defines the ports in `ports.ts` (`AgentRuntimes`, `GitPort`, `ProcessPort`, `TerminalHost`) and `services.ts` (`AgentChannel`, and `Recheck`, `Changes`, `Providers` for the transports) |
+| L2 | `src/app/` | Team store, executor, approvals, git flow. Defines the ports in `ports.ts` (`AgentRuntimes`, `GitPort`, `ProcessPort`, `TerminalHost`) and `services.ts` (`AgentChannel`, and `Recheck`, `Changes`, `Providers`, `Terminals` for the transports) |
 | L3 | `src/infra/` | Git runner, processes, shell environment, secrets, security files. Knows nothing about teams or tasks. Serves `GitPort` (`git/port.ts`), `ProcessPort` (`processes.ts`) and `TerminalHost` (`ptyd/host.ts`, a client of `apps/ptyd`) |
 | L4 | `src/runtime/` | Running agents. `chat/` is the chat runtime (adapters, launches; serves `AgentRuntimes`). `providers/` holds each agent's definition: adapter, capabilities, checks |
 | L5 | `src/transport/` | RPC, HTTP, MCP, security checks. Decodes, authenticates and hands over to L2; makes no business decisions. MCP serves `AgentChannel` |

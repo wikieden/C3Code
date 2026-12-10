@@ -183,6 +183,17 @@ export interface EnsureOptions {
   readonly log?: string
 }
 
+/** Connects to the ptyd on this socket, or returns null when none runs. Never starts one. */
+export const findPtyd = async (socket: string): Promise<PtydClient | null> => {
+  try {
+    return await PtydClient.connect(socket)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === "ENOENT" || code === "ECONNREFUSED") return null
+    throw error
+  }
+}
+
 const MAIN = join(import.meta.dirname, "main.ts")
 
 /**
@@ -198,13 +209,8 @@ export const PTYD_NODE_FLAGS: ReadonlyArray<string> = ["--max-semi-space-size=1"
  * started it. A ptyd with no version in common rejects with PtydRefused and is left alone.
  */
 export const ensurePtyd = async (options: EnsureOptions): Promise<{ client: PtydClient; started: boolean }> => {
-  try {
-    return { client: await PtydClient.connect(options.socket), started: false }
-  } catch (error) {
-    if (error instanceof PtydRefused) throw error
-    const code = (error as NodeJS.ErrnoException).code
-    if (code !== "ENOENT" && code !== "ECONNREFUSED") throw error
-  }
+  const running = await findPtyd(options.socket)
+  if (running !== null) return { client: running, started: false }
   mkdirSync(dirname(options.socket), { recursive: true, mode: 0o700 })
   const log = openSync(options.log ?? join(dirname(options.socket), "ptyd.log"), "a", 0o600)
   try {

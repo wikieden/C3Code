@@ -18,6 +18,7 @@ import { prepareDataDir, UnsafeDataDir, writeSecretFile } from "./infra/security
 import { newSecret, Security } from "./transport/Security.ts"
 import * as Supervisor from "./app/executor/Supervisor.ts"
 import { gitPort } from "./infra/git/port.ts"
+import * as Terminals from "./app/terminals.ts"
 import { defaultPtydSocket, terminalHost } from "./infra/ptyd/host.ts"
 import { processPort } from "./infra/processes.ts"
 import { type ChatRuntimeOptions, chatRuntimes } from "./runtime/chat/runtime.ts"
@@ -121,6 +122,7 @@ const gitMode = config.repo !== undefined && config.access === "worker-tools"
 
 const server = HttpRouter.serve(routes, { disableLogger: true }).pipe(
   Layer.provide(supervisor),
+  Layer.provide(Terminals.layer),
   Layer.provide(runtimes),
   Layer.provide(
     gitPort({ workRoot: config.workRoot, home: config.gitHome, log: config.gitLog, timeout: config.gitTimeoutMs }),

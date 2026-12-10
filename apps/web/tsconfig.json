@@ -9,9 +9,11 @@
   },
   "include": [
     "src",
+    "build",
     "fixtures",
     "test",
     "e2e",
+    "e2e-server",
     "vite.config.ts",
     "vitest.config.ts",
     "playwright.config.ts",

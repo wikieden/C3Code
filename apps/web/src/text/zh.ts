@@ -333,7 +333,7 @@ export const T = {
     agent: (who: string) => who,
     conflict: "冲突对比",
     merged: "合并后的改动",
-    tabs: { task: "任务", messages: "消息", changes: "改动", process: "进程" },
+    tabs: { task: "任务", messages: "消息", changes: "改动", terminal: "终端", process: "进程" },
     noChanges: "还没有改动。",
     noRepo: "这个团队没有仓库，不合并，也不保存。",
     loading: "正在读取改动…",
@@ -367,6 +367,24 @@ export const T = {
     capabilities: "能力",
     to: (who: string) => `发给 ${who}`,
     noMessages: "还没有消息。",
+  },
+  terminal: {
+    input: "终端输入",
+    tooMuchOutput: "输出太多，不再逐行朗读。",
+    hint: "光标在终端里时，Esc 和 Tab 会发给程序。按 Shift+Esc 离开终端。",
+    connecting: "正在连接终端…",
+    live: "终端已连接。",
+    reconnecting: "连接断了，正在重新连接…",
+    noTerminal: "这个 agent 在对话里运行，没有终端。",
+    disconnected: "这个终端已断开：管理终端的后台程序停止了。C3Code 没有重新打开它。",
+    unavailable: "现在连不上终端。",
+    session: "登录已失效，请重新打开 C3Code。",
+    retry: "再试一次",
+    exited: (code: number | null, signal: number | null) =>
+      signal !== null && signal !== 0
+        ? `终端里的程序已结束（信号 ${signal}）。`
+        : `终端里的程序已结束${code === null ? "" : `（退出码 ${code}）`}。`,
+    notSent: "刚才输入的内容可能没有送到，C3Code 没有重发。",
   },
   save: {
     title: "保存结果",

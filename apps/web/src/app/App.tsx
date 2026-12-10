@@ -14,7 +14,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react"
-import { newRequestId, type CommandOutcome } from "../data/backend.ts"
+import { newRequestId, type Backend, type CommandOutcome } from "../data/backend.ts"
 import type { State, Store, TeamState } from "../data/store.ts"
 import { useAnnounce } from "../a11y/live.tsx"
 import { Composer } from "../components/Composer.tsx"
@@ -29,6 +29,8 @@ import { T } from "../text/zh.ts"
 
 export interface AppApi {
   readonly state: State
+  readonly teamId: string | null
+  readonly backend: Backend
   readonly team: TeamState | null
   readonly providers: ReadonlyArray<ProviderInfo>
   /** Sends one user command for the open team. Announces a refusal. */
@@ -92,6 +94,8 @@ export function App({ store, scenes }: { readonly store: Store; readonly scenes:
   const api = useMemo<AppApi>(
     () => ({
       state,
+      teamId,
+      backend: store.backend,
       team,
       providers: state.providers,
       act: async (command) => {

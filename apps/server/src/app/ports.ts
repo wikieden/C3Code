@@ -272,5 +272,7 @@ export class TerminalHost extends Context.Service<
   {
     /** Connects to ptyd, starting it if none runs. Fails if it speaks no protocol version in common. */
     readonly connect: () => Promise<TerminalConnection>
+    /** Connects to the ptyd that runs, or returns null. Looking at a terminal never starts ptyd. */
+    readonly find: () => Promise<TerminalConnection | null>
   }
 >()("c3code/TerminalHost") {}

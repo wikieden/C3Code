@@ -22,6 +22,8 @@ const later = <A>(value: () => A, ms = 0): Promise<A> =>
     }, ms),
   )
 
+const NO_TERMINAL: CommandOutcome = { ok: false, reason: "no terminal" }
+
 const decodeRequest = Schema.decodeUnknownSync(UserRequest, StrictParse)
 const checkSnapshot = Schema.decodeUnknownSync(TeamSnapshot, StrictParse)
 
@@ -89,6 +91,19 @@ export const makeMockBackend = (options: MockOptions): { backend: Backend; world
         return wire(world.user(decoded))
       }),
     getChanges: (teamId) => later(() => wire(world.changes(teamId))),
+    watchTerminal: ({ teamId, agentId, from }, onFrame, onEnd) => {
+      const terminal = world.terminals.get(`${teamId}/${agentId}`)
+      if (terminal !== undefined) return terminal.watch(from, onFrame, onEnd)
+      let open = true
+      setTimeout(() => {
+        if (open) void onFrame({ _tag: "Absent", reason: "no-terminal" }).then(() => open && onEnd({ _tag: "closed" }))
+      }, 0)
+      return () => (open = false)
+    },
+    writeTerminal: ({ teamId, agentId, launchId, data }) =>
+      later(() => world.terminals.get(`${teamId}/${agentId}`)?.write(launchId, data) ?? NO_TERMINAL),
+    resizeTerminal: ({ teamId, agentId, launchId, cols, rows }) =>
+      later(() => world.terminals.get(`${teamId}/${agentId}`)?.resize(launchId, cols, rows) ?? NO_TERMINAL),
   }
   return { backend, world }
 }

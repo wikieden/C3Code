@@ -29,6 +29,7 @@ import { Security } from "../src/transport/Security.ts"
 import * as TeamStore from "../src/app/store/TeamStore.ts"
 import { capabilitiesOf } from "../src/runtime/providers/index.ts"
 import { mcpClient, plan, task } from "./harness.ts"
+import { noTerminals } from "./terminalWorld.ts"
 
 const freePort = () =>
   new Promise<number>((done) => {
@@ -46,6 +47,7 @@ const setup = Effect.fnUntraced(function* (version: string = "2025-06-18") {
   const app = HttpRouter.serve(routes, { disableLogger: true }).pipe(
     Layer.provide(Layer.succeed(WebFiles, { dir: null })),
     Layer.provide(Layer.succeed(Recheck, { agent: () => Effect.succeed({ check: "unknown" }) })),
+    Layer.provide(noTerminals),
     Layer.provide(Layer.succeed(Changes, { get: () => Effect.fail(new Rejected({ reason: "no repository" })) })),
     Layer.provide(
       Layer.succeed(Providers, {

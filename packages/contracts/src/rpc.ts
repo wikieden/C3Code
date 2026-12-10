@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema"
 import { CommitId, Event, Id, Rejected, RepoPath, StrictParse, TaskId, UserRequest } from "./base.ts"
 import { ProviderInfo } from "./capabilities.ts"
 import { NoFields } from "./primitives.ts"
+import { TerminalSize } from "./ptyd.ts"
 import { TeamView } from "./view.ts"
 
 export const TeamSnapshot = Schema.Struct({
@@ -44,6 +45,57 @@ export const ChangesView = Schema.Struct({
 })
 export type ChangesView = typeof ChangesView.Type
 
+/** Longest text one WriteTerminal may carry; a client splits longer input. */
+export const TERMINAL_WRITE_MAX = 64 * 1024
+
+/** Where a client stopped reading a terminal, so a new watch continues without a gap. */
+export const TerminalPosition = Schema.Struct({
+  daemonId: Schema.String,
+  launchId: Schema.String,
+  offset: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+})
+export type TerminalPosition = typeof TerminalPosition.Type
+
+/**
+ * O2: what a watched terminal shows. Terminal output and typed text are never saved as
+ * events: ptyd keeps the recent output, and only the watching browser sees it.
+ */
+export const TerminalFrame = Schema.Union([
+  /**
+   * The terminal is there. `reset`: clear the screen first; `data` is not the continuation
+   * of what the client had. `truncated`: older output was dropped, so `data` may begin in
+   * the middle of a screen; ask the program to draw again.
+   */
+  Schema.TaggedStruct("Opened", {
+    daemonId: Schema.String,
+    launchId: Schema.String,
+    reset: Schema.Boolean,
+    truncated: Schema.Boolean,
+    cols: Schema.Int,
+    rows: Schema.Int,
+    offset: Schema.Int,
+    data: Schema.String,
+    /**
+     * Output before this offset was printed before the watch began, and the rest is live. A page must not answer
+     * questions in it (such as "what is the cursor position?"): the program asked them long
+     * ago and would take the answers for typing.
+     */
+    liveFrom: Schema.Int,
+  }),
+  Schema.TaggedStruct("Output", { offset: Schema.Int, data: Schema.String }),
+  Schema.TaggedStruct("Exited", { exitCode: Schema.NullOr(Schema.Int), signal: Schema.NullOr(Schema.Int) }),
+  /**
+   * Nothing to show, and the watch ends. "no-terminal": this agent does not run in one.
+   * "disconnected": its terminal is gone, because ptyd stopped; nothing is started again.
+   * "unavailable": ptyd cannot be reached or speaks another protocol version.
+   */
+  Schema.TaggedStruct("Absent", { reason: Schema.Literals(["no-terminal", "disconnected", "unavailable"]) }),
+])
+export type TerminalFrame = typeof TerminalFrame.Type
+
+/** Names a terminal by its agent, so a page reaches no other. `launchId` guards against a newer launch. */
+const terminalTarget = { teamId: Id, agentId: Id, launchId: Schema.String }
+
 export class C3Rpcs extends RpcGroup.make(
   /** One user command. The result's shape depends on the command (see apps/server/src/domain). */
   Rpc.make("Command", { payload: UserRequest, success: Schema.Unknown, error: Rejected }).annotate(
@@ -66,6 +118,25 @@ export class C3Rpcs extends RpcGroup.make(
     Rpc.ParseOptions,
     StrictParse,
   ),
+  /** O2: an agent's terminal, from `from` on (null: all that is kept), then live. */
+  Rpc.make("WatchTerminal", {
+    payload: Schema.Struct({ teamId: Id, agentId: Id, from: Schema.NullOr(TerminalPosition) }),
+    success: TerminalFrame,
+    error: Rejected,
+    stream: true,
+  }).annotate(Rpc.ParseOptions, StrictParse),
+  /** O2: what the user typed. Refused when that launch is no longer the agent's current one. */
+  Rpc.make("WriteTerminal", {
+    payload: Schema.Struct({
+      ...terminalTarget,
+      data: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(TERMINAL_WRITE_MAX)),
+    }),
+    error: Rejected,
+  }).annotate(Rpc.ParseOptions, StrictParse),
+  Rpc.make("ResizeTerminal", {
+    payload: Schema.Struct({ ...terminalTarget, cols: TerminalSize, rows: TerminalSize }),
+    error: Rejected,
+  }).annotate(Rpc.ParseOptions, StrictParse),
   Rpc.make("ListTeams", { payload: NoFields, success: Schema.Array(Id) }).annotate(Rpc.ParseOptions, StrictParse),
   /** Each provider with its declared capabilities, so the UI can show what is unavailable. */
   Rpc.make("ListProviders", { payload: NoFields, success: Schema.Array(ProviderInfo) }).annotate(

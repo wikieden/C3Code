@@ -21,7 +21,8 @@ export const PTYD_MAX_LINE = 4 * 1024 * 1024
 /** A terminal's name, chosen by the client (the server uses the agent's launch id). */
 export const TerminalId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/))
 const RequestNo = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
-const Size = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 }))
+/** Columns or rows. */
+export const TerminalSize = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 }))
 /** Signals a client may send to a terminal's whole process group. */
 export const PtySignal = Schema.Literals(["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "SIGKILL"])
 export type PtySignal = typeof PtySignal.Type
@@ -31,8 +32,8 @@ export const TerminalInfo = Schema.Struct({
   pid: Schema.Int,
   file: Schema.String,
   cwd: Schema.String,
-  cols: Size,
-  rows: Size,
+  cols: TerminalSize,
+  rows: TerminalSize,
   state: Schema.Literals(["running", "exited"]),
   exitCode: Schema.NullOr(Schema.Int),
   signal: Schema.NullOr(Schema.Int),
@@ -53,8 +54,8 @@ export const PtydRequest = Schema.Union([
     args: Schema.Array(Schema.String),
     cwd: Schema.String,
     env: Schema.Record(Schema.String, Schema.String),
-    cols: Size,
-    rows: Size,
+    cols: TerminalSize,
+    rows: TerminalSize,
   }),
   /**
    * Sends the output kept since `from` (null: all that is kept), then every new output on
@@ -63,7 +64,7 @@ export const PtydRequest = Schema.Union([
   Schema.TaggedStruct("Attach", { id: RequestNo, terminalId: TerminalId, from: Schema.NullOr(Schema.Int) }),
   Schema.TaggedStruct("Detach", { id: RequestNo, terminalId: TerminalId }),
   Schema.TaggedStruct("Write", { id: RequestNo, terminalId: TerminalId, data: Schema.String }),
-  Schema.TaggedStruct("Resize", { id: RequestNo, terminalId: TerminalId, cols: Size, rows: Size }),
+  Schema.TaggedStruct("Resize", { id: RequestNo, terminalId: TerminalId, cols: TerminalSize, rows: TerminalSize }),
   /** To the terminal's whole process group, so the program's children get it too. */
   Schema.TaggedStruct("Signal", { id: RequestNo, terminalId: TerminalId, signal: PtySignal }),
   /** Drops an exited terminal and its kept output. A running one is refused. */

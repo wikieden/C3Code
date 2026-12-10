@@ -4,6 +4,7 @@
  * playing commands through the server's own rules (world.ts), so no scene is a state the
  * server could not be in.
  */
+import { MockTerminal } from "./terminal.ts"
 import { DEFAULT_SCRIPT, type FileChange, GOAL, MockWorld, NO_PROCESSES, type Script } from "./world.ts"
 
 export const TEAM = "login-limit"
@@ -395,6 +396,20 @@ export const SCENES = {
       if (launchId == null) throw new Error("w-backend has no launch")
       w.system(TEAM, { _tag: "RecordFault", agentId: "w-backend", launchId, reason: "forbidden-action" })
       w.runUntilIdle()
+    },
+  },
+  terminal: {
+    label: "在终端里运行的 agent",
+    build: (w) => {
+      create(w)
+      w.hold(TEAM, "w-backend")
+      approve(w)
+      w.runUntilIdle()
+      const launchId = w.snapshot(TEAM).team.agents["w-backend"]?.launchId
+      if (launchId == null) throw new Error("w-backend has no launch")
+      const terminal = new MockTerminal(launchId)
+      terminal.print("\u001b[1mreading\u001b[0m src/auth/login.ts\r\n\u001b[32mok\u001b[0m 3 files\r\n$ ")
+      w.terminals.set(`${TEAM}/w-backend`, terminal)
     },
   },
   unapproved: {
