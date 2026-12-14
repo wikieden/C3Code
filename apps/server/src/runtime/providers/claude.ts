@@ -24,10 +24,13 @@ export const CLAUDE_CAPABILITIES: Capabilities = {
  * O3: Claude Code in a terminal, with the user's own login. Full access is its
  * `bypassPermissions` mode; the first time, Claude asks the user once in the terminal to
  * accept it, and it asks whether to trust each new folder (C3Code writes nothing into
- * Claude's own settings for it).
+ * Claude's own settings for it). Ask access is its `manual` mode, named on every start: with
+ * no mode, Claude uses the user's default, which can be `auto` and asks nothing (O3 real
+ * start, run 1).
  */
 export const CLAUDE_TERMINAL: TerminalProgram = {
-  args: ({ access, text }) => withTask(access === "full" ? ["--permission-mode", "bypassPermissions"] : [], text),
+  args: ({ access, text }) =>
+    withTask(["--permission-mode", access === "full" ? "bypassPermissions" : "manual"], text),
   typedLead: "Read the messages from C3Code I paste below and act on them: ",
   extraEnterMs: null,
 }

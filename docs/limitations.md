@@ -49,7 +49,7 @@
 
 在配置里给某个 provider 打开 `terminal.workers` 后，这个 provider 的**执行 agent** 不再在对话里运行，而是在 ptyd 的终端里运行它自己的命令行程序（`claude` 或 `codex`），在面板的「终端」标签里看得到、可以直接输入。主 agent 和审阅 agent 仍在对话里。默认关闭，界面上会提示已打开。打开后：
 
-- **默认是完全访问**：Claude 用 `--permission-mode bypassPermissions`，Codex 用 `--dangerously-bypass-approvals-and-sandbox`。**agent 写文件、运行命令前不再问你**，也能改它的 worktree 以外的文件。worktree、合并前的范围检查、diff 审阅和保存到新分支仍然有效。配置 `terminal.access: "ask"` 时不传这些参数，程序在终端里问你，C3Code 还看不到这些问题（O6 才做审批卡片）。
+- **默认是完全访问**：Claude 用 `--permission-mode bypassPermissions`，Codex 用 `--dangerously-bypass-approvals-and-sandbox`。**agent 写文件、运行命令前不再问你**，也能改它的 worktree 以外的文件。worktree、合并前的范围检查、diff 审阅和保存到新分支仍然有效。配置 `terminal.access: "ask"` 时改用程序自己的询问模式（Claude `--permission-mode manual`，Codex `--ask-for-approval on-request --sandbox workspace-write`），程序在终端里问你，C3Code 还看不到这些问题（O6 才做审批卡片）。Codex 的 on-request 由模型决定哪些命令要问，不是每条都问；它的沙箱仍只让它写自己的 worktree。
 - **任务文字在进程列表里看得到**：第一条消息作为命令行参数交给程序，本机能运行 `ps` 的用户和程序都能读到。不要在任务里写密钥。太长的任务（超过 10 万字符）不启动，会写明原因。
 - **用你自己的登录**：程序读你的 `~/.claude` 或 `~/.codex`（或 `CLAUDE_CONFIG_DIR`、`CODEX_HOME`），C3Code 不传 API key，并从它的环境里去掉 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY` 等登录变量。用订阅时消耗订阅额度。
 - **「信任这个文件夹吗？」由你在终端里回答。** Claude 第一次在某个 worktree 里启动时会问，C3Code 不替你写 `~/.claude.json`。Codex 只对这一次运行用 `-c projects=...` 信任它的 worktree，不改你的配置。**还没有真实运行过**：不知道 Claude 回答信任问题后是否还保留第一条任务，也不知道它第一次用完全访问时的提示怎样显示。

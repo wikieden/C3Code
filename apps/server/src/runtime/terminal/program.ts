@@ -5,8 +5,9 @@
 
 /**
  * "full": the CLI's own flag that skips its approvals (the Orca route's default, decision of
- * ORCA-ROUTE-PLAN section 1). "ask": no such flag; the CLI asks in its own terminal, which
- * C3Code neither sees nor answers until O6.
+ * ORCA-ROUTE-PLAN section 1). "ask": the CLI's own asking mode, named on every start so the
+ * user's default settings cannot replace it; the CLI asks in its own terminal, which C3Code
+ * neither sees nor answers until O6.
  */
 export type TerminalAccess = "full" | "ask"
 
