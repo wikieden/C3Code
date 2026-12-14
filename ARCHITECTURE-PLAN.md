@@ -248,7 +248,7 @@ A1–A6 只搬代码、换导入，不改行为；R1–R3 是改行为的加固�
   4. 终端晚于启动编号打开：启动中的终端 agent，标签每 200 毫秒再找一次，打开后就连上。
 - 核心只依赖终端的启动和退出、进程和 git，不解析 agent 的输出（第 9 节 O3）：假 CLI 输出任意格式，流程照常。
 - 测试：`o3-terminal.test.ts`（真实 server、真实 ptyd、假 CLI：参数、worktree、环境、ask 模式、启动失败、任务太长、停止、server 重启后接回并记录退出、启动前崩溃、ptyd 停止、标签等终端）、`o3-paste.test.ts`、`o3-rules.test.ts`，ptyd 的回答和模式、第 1 版客户端，页面的模式恢复和「从不回答」，以及真实 server 上对话主 agent 加终端执行 agent 的浏览器测试（Chromium、WebKit）。
-- 还没有真实运行过：Claude 回答信任问题后是否保留第一条任务、它第一次用完全访问时的提示怎样显示，要各启动一次真实程序才知道（先问你）。
+- 还没有真实运行过：Claude 回答信任问题后是否保留第一条任务、它第一次用完全访问时的提示怎样显示，要各启动一次真实程序才知道（先问你）。真实启动用 `apps/server/real/o3-start.ts`：模拟主 agent 加一个在终端里运行真实 CLI 的执行 agent，任务是写 `notes/hello.txt`，之后按 O3 的方式再输入一条消息；记录写到 `work/o3-real/runs/`（Git 忽略），只记你家目录里哪些文件变了，不读内容。先 `--check-only`；`--stand-in` 用假 CLI 试运行器本身。
 - Node 26.13.1 和 24.22.3 上，`pnpm check`（ptyd 23、server 431 通过 4 跳过、web 80、contracts 18、core 10）和 `pnpm e2e`（模拟数据 275 通过、3 跳过；真实 server 18；桌面 app 5）都通过。Node 24 的锁文件一起更新了。
 
 A1–A5 在 O1 之前做（决定 B）；R1–R3 建议也放在 O1 之前，最晚 R1 要在 O4 之前；A6 可以和 O5 一起做。之后 Orca 路线的 O1–O7 直接接在这些端口上：O1 ptyd 是新进程（2.1 第 5 条），O3–O4 是「终端运行」（第 4、6 条，O4 依赖 R1），O5 是 mailbox + agent 命令端点，O6 走 approvals。

@@ -3,7 +3,9 @@
 // lines in $FAKE_CLI_LOG, prints output in no particular format, and turns bracketed paste on.
 //   FAKE_CLI_EXIT=<n>   exit with code n soon after starting
 //   typing "EXIT"       exit with code 0
-import { appendFileSync } from "node:fs"
+//   FAKE_CLI_HELLO=1    act like a worker doing O3's real-start task (real/o3-start.ts): write
+//                       notes/hello.txt at start, and add a second line after a whole paste
+import { appendFileSync, writeFileSync } from "node:fs"
 
 const log = (event, data = {}) =>
   appendFileSync(process.env.FAKE_CLI_LOG, `${JSON.stringify({ event, pid: process.pid, ...data })}\n`)
@@ -28,6 +30,8 @@ process.on("SIGHUP", () => {
   log("hup")
   process.exit(129)
 })
+if (process.env.FAKE_CLI_HELLO === "1")
+  setTimeout(() => writeFileSync("notes/hello.txt", "hello from the worker\n"), 500)
 if (process.env.FAKE_CLI_EXIT !== undefined) setTimeout(() => process.exit(Number(process.env.FAKE_CLI_EXIT)), 300)
 
 process.stdin.setRawMode(true)
@@ -37,6 +41,10 @@ process.stdin.on("data", (chunk) => {
   log("input", { data, at: Date.now() })
   typed += data
   if (typed.includes("EXIT")) process.exit(0)
+  if (process.env.FAKE_CLI_HELLO === "1" && typed.includes("\x1b[201~\r")) {
+    typed = ""
+    appendFileSync("notes/hello.txt", "the second message arrived\n")
+  }
 })
 // Output in no format C3Code knows: colours, a title, a status report, JSON, stray bytes.
 process.stdout.write('\x1b]0;fake agent\x07\x1b[1;31mthinking\x1b[0m {"type":"result","ok":false}\r\n')
