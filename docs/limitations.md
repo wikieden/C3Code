@@ -45,6 +45,18 @@
 - Claude 做审阅时用 Claude Code 的 plan 模式；它想运行的命令都被 C3Code 拒绝。
 - Codex 做审阅时可以用 shell 读文件（M8 发现 10，你的决定）：只读沙箱、没有网络、不继承环境变量。Codex 对每个命令都先问；Codex 标为只读的（如 `cat`、`ls`、`rg`）由 C3Code 的 bridge 直接允许并记下来，其他命令 C3Code 一律拒绝。和 Claude 的读文件工具一样，**只读的命令也能读到审阅文件夹外面的文件**。
 
+## 终端里的执行 agent（O3，默认关闭）
+
+在配置里给某个 provider 打开 `terminal.workers` 后，这个 provider 的**执行 agent** 不再在对话里运行，而是在 ptyd 的终端里运行它自己的命令行程序（`claude` 或 `codex`），在面板的「终端」标签里看得到、可以直接输入。主 agent 和审阅 agent 仍在对话里。默认关闭，界面上会提示已打开。打开后：
+
+- **默认是完全访问**：Claude 用 `--permission-mode bypassPermissions`，Codex 用 `--dangerously-bypass-approvals-and-sandbox`。**agent 写文件、运行命令前不再问你**，也能改它的 worktree 以外的文件。worktree、合并前的范围检查、diff 审阅和保存到新分支仍然有效。配置 `terminal.access: "ask"` 时不传这些参数，程序在终端里问你，C3Code 还看不到这些问题（O6 才做审批卡片）。
+- **任务文字在进程列表里看得到**：第一条消息作为命令行参数交给程序，本机能运行 `ps` 的用户和程序都能读到。不要在任务里写密钥。太长的任务（超过 10 万字符）不启动，会写明原因。
+- **用你自己的登录**：程序读你的 `~/.claude` 或 `~/.codex`（或 `CLAUDE_CONFIG_DIR`、`CODEX_HOME`），C3Code 不传 API key，并从它的环境里去掉 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY` 等登录变量。用订阅时消耗订阅额度。
+- **「信任这个文件夹吗？」由你在终端里回答。** Claude 第一次在某个 worktree 里启动时会问，C3Code 不替你写 `~/.claude.json`。Codex 只对这一次运行用 `-c projects=...` 信任它的 worktree，不改你的配置。**还没有真实运行过**：不知道 Claude 回答信任问题后是否还保留第一条任务，也不知道它第一次用完全访问时的提示怎样显示。
+- **C3Code 还看不到终端 agent 做了什么**：不解析它的输出，收不到它的消息和结果（O4 的 hook、O5 的 `c3code` 命令才做）。它的回合一直显示为进行中，之后的消息留在队列里不发；程序退出时，C3Code 记为已中断。所以目前用终端 agent 的团队**不能自己走完流程**，只用于试用和测试。
+- 程序问终端的颜色（OSC 10/11）、版本（XTVERSION）和 kitty 键盘协议时没有回答，程序会用它的默认值。光标位置、设备属性等常见询问由 ptyd 回答，页面不回答。
+- server 重启后，仍在运行的终端 agent 继续运行，C3Code 接着看它；团队里其他 agent（例如对话里的主 agent）随 server 结束时，团队仍然变为已中断，由你决定。ptyd 停止时，终端里的程序都会结束，C3Code 记为已中断，**不自动重新启动**。
+
 ## 没有实际测试的部分
 
 - **中文拼音输入法没有实际测试**（你的决定「dont test chinese」）；只有自动测试覆盖了输入法组字时按回车不发送。

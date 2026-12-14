@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@c3code/contracts": "workspace:*",
+    "@xterm/headless": "catalog:",
     "effect": "catalog:",
     "node-pty": "catalog:"
   },

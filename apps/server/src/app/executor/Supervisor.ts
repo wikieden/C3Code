@@ -4,7 +4,8 @@
  * message and process exit adds work to one queue, handled in order.
  *
  * Every outside action is saved BEFORE it happens: the intent is marked started, and the
- * state says what may have happened. After a crash (R3, ARCHITECTURE-PLAN 2.1 rule 3):
+ * state says what may have happened. After a crash (R3, ARCHITECTURE-PLAN 2.1 rule 3; since
+ * O3, a terminal launch whose program still runs in ptyd is taken back and goes on):
  *   bound to a launch    retired, never replayed: the restart ended every launch, and the
  *                        state it left ("starting" -> unknown, "sending" -> unknown) is what
  *                        the user acts on
@@ -200,7 +201,19 @@ export const layer = (options: ExecutorOptions) =>
             attempts: entry.attempts,
           })
         }
-        yield* system(teamId, { _tag: "Recover" })
+        // O3: a launch whose program still runs in ptyd goes on. Only in an active team, and
+        // only for an agent nobody asked to stop: a stop cut short by the restart is not
+        // carried out again (R3), so such a launch is left for the user, as any other.
+        const before = yield* Effect.orDie(store.load(teamId))
+        const kept =
+          before.status !== "active"
+            ? []
+            : yield* runtime.adopt(
+                Object.values(before.agents)
+                  .filter((agent) => agent.process === "running" && !agent.stopRequested)
+                  .map((agent) => ({ teamId, agent })),
+              )
+        yield* system(teamId, { _tag: "Recover", kept })
         const team = yield* Effect.orDie(store.load(teamId))
         for (const agent of Object.values(team.agents)) {
           const launch = launchOf(agent)

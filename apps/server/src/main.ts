@@ -21,7 +21,8 @@ import { gitPort } from "./infra/git/port.ts"
 import * as Terminals from "./app/terminals.ts"
 import { defaultPtydSocket, terminalHost } from "./infra/ptyd/host.ts"
 import { processPort } from "./infra/processes.ts"
-import { type ChatRuntimeOptions, chatRuntimes } from "./runtime/chat/runtime.ts"
+import type { ChatRuntimeOptions } from "./runtime/chat/runtime.ts"
+import { agentRuntimes, type TerminalConfig } from "./runtime/runtimes.ts"
 import * as TeamStore from "./app/store/TeamStore.ts"
 
 interface Config {
@@ -41,6 +42,18 @@ interface Config {
   /** ptyd's socket (O1); `<dataDir>/ptyd/ptyd.sock` when absent. Unix socket paths must be short. */
   readonly ptydSocket?: string
   readonly access?: ChatRuntimeOptions["access"]
+  /**
+   * O3: workers of these providers run as their own CLI in a terminal (ptyd), with the
+   * user's own login. Off unless set: chat is the default (ORCA-ROUTE-PLAN decision D).
+   * `access`: "full" (default) passes the CLI's flag that skips its approvals; "ask" lets it
+   * ask in its own terminal. Either way C3Code does not see or approve what it does.
+   */
+  readonly terminal?: {
+    readonly workers: TerminalConfig["programs"]
+    readonly access?: TerminalConfig["access"]
+    /** Tests only: the longest first turn, in characters. */
+    readonly maxFirstTurn?: number
+  }
   readonly repo?: string
   /** Tests only (M6): the HOME C3Code's git sees, with its own global config. */
   readonly gitHome?: string
@@ -103,19 +116,31 @@ const supervisor = Supervisor.layer({
   checkpointBudgetMs: config.checkpointBudgetMs,
 })
 
-/** Step A5: the agent runtimes the executor can use. Today the chat runtime only. */
-const runtimes = chatRuntimes({
-  mcpUrl: `http://127.0.0.1:${config.port}/mcp`,
-  providers: config.providers,
-  workRoot: config.workRoot,
-  readyTimeoutMs: config.readyTimeoutMs,
-  access: config.access,
-  repo: config.repo,
-  gitHome: config.gitHome,
-  gitLog: config.gitLog,
-  providerEnv: config.providerEnv,
-  secrets,
-})
+/** Step A5, O3: the agent runtimes the executor can use: chat, and terminal for the workers named. */
+const runtimes = agentRuntimes(
+  {
+    mcpUrl: `http://127.0.0.1:${config.port}/mcp`,
+    providers: config.providers,
+    workRoot: config.workRoot,
+    readyTimeoutMs: config.readyTimeoutMs,
+    access: config.access,
+    repo: config.repo,
+    gitHome: config.gitHome,
+    gitLog: config.gitLog,
+    providerEnv: config.providerEnv,
+    secrets,
+  },
+  {
+    programs: config.terminal?.workers ?? {},
+    access: config.terminal?.access,
+    maxFirstTurn: config.terminal?.maxFirstTurn,
+    workRoot: config.workRoot,
+    repo: config.repo,
+    gitHome: config.gitHome,
+    gitLog: config.gitLog,
+    providerEnv: config.providerEnv,
+  },
+)
 
 /** M6: with a repository and worker tools, new teams use the Git layer. */
 const gitMode = config.repo !== undefined && config.access === "worker-tools"
@@ -136,7 +161,13 @@ const server = HttpRouter.serve(routes, { disableLogger: true }).pipe(
       all: Object.keys(ADAPTERS) as ReadonlyArray<Provider>,
       configured: Object.keys(config.providers),
       capabilities,
-      notices: (provider) => ADAPTERS[provider].notices,
+      // O3: workers in a terminal are not seen or approved by C3Code; the user is told.
+      notices: (provider) => [
+        ...ADAPTERS[provider].notices,
+        ...(config.terminal?.workers[provider] !== undefined && ADAPTERS[provider].terminal !== undefined
+          ? (["terminal-workers"] as const)
+          : []),
+      ],
       unavailable: (provider) => unavailableReason(provider, config.providers[provider]),
     }),
   ),

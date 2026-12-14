@@ -43,6 +43,8 @@ export type Capabilities = typeof Capabilities.Type
  *   every-action-asks          every command and every file write needs the user's approval
  *   content-to-deepseek        what it sends goes to DeepSeek
  *   own-subagents-not-managed  its own subagents or delegation cannot be turned off, and C3Code does not manage them
+ *   terminal-workers           O3: its workers run as its own CLI in a terminal; C3Code does not see or approve
+ *                              their commands and file changes, and cannot receive their results yet
  */
 export const NoticeId = Schema.Literals([
   "cooperative-gate",
@@ -50,6 +52,7 @@ export const NoticeId = Schema.Literals([
   "every-action-asks",
   "content-to-deepseek",
   "own-subagents-not-managed",
+  "terminal-workers",
 ])
 export type NoticeId = typeof NoticeId.Type
 

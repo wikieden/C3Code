@@ -11,8 +11,9 @@ import type { Capabilities, NoticeId, Provider } from "@c3code/contracts"
 import { acp } from "../chat/acpAdapter.ts"
 import { type Adapter, type AdapterOptions, simA, simB } from "../chat/adapters.ts"
 import { claude, codex } from "../chat/realAdapters.ts"
-import { CLAUDE_CAPABILITIES } from "./claude.ts"
-import { CODEX_CAPABILITIES } from "./codex.ts"
+import type { TerminalProgram } from "../terminal/program.ts"
+import { CLAUDE_CAPABILITIES, CLAUDE_TERMINAL } from "./claude.ts"
+import { CODEX_CAPABILITIES, CODEX_TERMINAL } from "./codex.ts"
 import { checkDshProgram, DSH_CAPABILITIES } from "./dsh.ts"
 
 /**
@@ -45,6 +46,8 @@ export interface AdapterEntry {
    * (realAdapters.ts), and Codex runs with `multi_agent = false` (agents/codexConfig.ts).
    */
   readonly notices: ReadonlyArray<NoticeId>
+  /** O3: how it runs in a terminal, for providers that can. Claude and Codex first (decision C). */
+  readonly terminal?: TerminalProgram
 }
 
 export interface ProgramConfig {
@@ -55,9 +58,15 @@ export interface ProgramConfig {
 export const ADAPTERS: Readonly<Record<Provider, AdapterEntry>> = {
   "sim-a": { make: simA, capabilities: simCapabilities(true), closeGraceMs: 0, notices: [] },
   "sim-b": { make: simB, capabilities: simCapabilities(false), closeGraceMs: 0, notices: [] },
-  claude: { make: claude, capabilities: CLAUDE_CAPABILITIES, closeGraceMs: 0, notices: [] },
+  claude: { make: claude, capabilities: CLAUDE_CAPABILITIES, closeGraceMs: 0, notices: [], terminal: CLAUDE_TERMINAL },
   // Codex deletes its MCP session as it closes; its credential must still work until then.
-  codex: { make: codex, capabilities: CODEX_CAPABILITIES, closeGraceMs: 5_000, notices: [] },
+  codex: {
+    make: codex,
+    capabilities: CODEX_CAPABILITIES,
+    closeGraceMs: 5_000,
+    notices: [],
+    terminal: CODEX_TERMINAL,
+  },
   // The ACP bridge cancels the prompt, closes the session and ends dsh (up to a few seconds).
   // M4 plan 2: its sandbox does not limit the network, it asks before every command and
   // write, and what it sends goes to DeepSeek.

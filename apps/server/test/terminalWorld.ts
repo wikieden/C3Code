@@ -6,7 +6,7 @@ import { join } from "node:path"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Stream from "effect/Stream"
-import { ensurePtyd, type PtydClient } from "@c3code/ptyd/client"
+import { ensurePtyd, findPtyd, type PtydClient } from "@c3code/ptyd/client"
 import { Rejected } from "@c3code/contracts"
 import { Terminals } from "../src/app/services.ts"
 import type { World } from "./harness.ts"
@@ -38,6 +38,21 @@ export const startTestPtyd = async (world: World, args: ReadonlyArray<string> = 
     await closed
   }
   return { client, pid, stop }
+}
+
+/** The socket of the ptyd this World's server uses. */
+export const ptydSocket = (world: World) => join(world.dataDir, "ptyd", "ptyd.sock")
+
+/**
+ * O3: stops the ptyd this World's server started for its terminal agents, and every program
+ * in it. Call before `world.cleanup()`.
+ */
+export const stopWorldPtyd = async (world: World) => {
+  const client = await findPtyd(ptydSocket(world)).catch(() => null)
+  if (client === null) return
+  const closed = new Promise<void>((done) => client.onClose(done))
+  await client.shutdown(false).catch(() => {})
+  await closed
 }
 
 /** Opens a terminal as this agent's, running `file`. */

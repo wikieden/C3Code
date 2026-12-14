@@ -11,9 +11,12 @@
  */
 import * as Schema from "effect/Schema"
 
-export const PTYD_PROTOCOL_VERSION = 1
-/** Earlier versions this ptyd still speaks. None yet. */
-export const PTYD_PREVIOUS_VERSIONS: ReadonlyArray<number> = []
+export const PTYD_PROTOCOL_VERSION = 2
+/**
+ * Earlier versions this ptyd still speaks. Version 1 (O1) has no modes: a version 1 client
+ * gets the same messages without them, and a version 1 ptyd's terminals have `modes: null`.
+ */
+export const PTYD_PREVIOUS_VERSIONS: ReadonlyArray<number> = [1]
 
 /** Longest line either side accepts; a longer one closes the connection (resource budget). */
 export const PTYD_MAX_LINE = 4 * 1024 * 1024
@@ -26,6 +29,43 @@ export const TerminalSize = Schema.Int.check(Schema.isBetween({ minimum: 1, maxi
 /** Signals a client may send to a terminal's whole process group. */
 export const PtySignal = Schema.Literals(["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "SIGKILL"])
 export type PtySignal = typeof PtySignal.Type
+
+const TerminalInfoV1 = Schema.Struct({
+  terminalId: TerminalId,
+  pid: Schema.Int,
+  file: Schema.String,
+  cwd: Schema.String,
+  cols: TerminalSize,
+  rows: TerminalSize,
+  state: Schema.Literals(["running", "exited"]),
+  exitCode: Schema.NullOr(Schema.Int),
+  signal: Schema.NullOr(Schema.Int),
+  startedAt: Schema.String,
+  /** Offset just past the last output (characters since the terminal started). */
+  end: Schema.Int,
+})
+
+/**
+ * O3, version 2: the terminal modes a program set that a screen showing its output must also
+ * have, so a screen that missed the start of the output (past the kept amount) still works.
+ * `privateModes`: DEC private modes, by number, as last set or reset (only those listed in
+ * TRACKED_PRIVATE_MODES); `keypad`: the application keypad (ESC = / ESC >).
+ */
+export const TerminalModes = Schema.Struct({
+  privateModes: Schema.Record(Schema.String, Schema.Boolean),
+  keypad: Schema.Boolean,
+})
+export type TerminalModes = typeof TerminalModes.Type
+
+/**
+ * The DEC private modes ptyd remembers: cursor keys (1), wrapping (7), cursor shown (25),
+ * the alternate screen (47, 1047, 1049), mouse reports and their encodings (1000-1016) and
+ * bracketed paste (2004). Synchronized output (2026) is left out on purpose: brought back
+ * on a screen, a stuck one would freeze it.
+ */
+export const TRACKED_PRIVATE_MODES: ReadonlyArray<number> = [
+  1, 7, 25, 47, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 1016, 1047, 1049, 2004,
+]
 
 export const TerminalInfo = Schema.Struct({
   terminalId: TerminalId,
@@ -40,7 +80,10 @@ export const TerminalInfo = Schema.Struct({
   startedAt: Schema.String,
   /** Offset just past the last output (characters since the terminal started). */
   end: Schema.Int,
+  /** Null from a version 1 ptyd, which does not keep them. */
+  modes: Schema.NullOr(TerminalModes),
 })
+
 export type TerminalInfo = typeof TerminalInfo.Type
 
 /** Client to ptyd. Every message but Hello carries `id`, which the answer repeats. */
@@ -105,6 +148,41 @@ export const PtydMessage = Schema.Union([
 ])
 export type PtydMessage = typeof PtydMessage.Type
 
+/** Version 1 as released (O1), kept so a version 1 peer is still understood. */
+const PtydMessageV1 = Schema.Union([
+  Schema.TaggedStruct("Welcome", { version: Schema.Int, daemonId: Schema.String, pid: Schema.Int }),
+  Schema.TaggedStruct("Refused", { reason: Schema.String, versions: Schema.Array(Schema.Int) }),
+  Schema.TaggedStruct("Ok", { id: RequestNo }),
+  Schema.TaggedStruct("Failed", { id: RequestNo, reason: Schema.String }),
+  Schema.TaggedStruct("Opened", { id: RequestNo, terminal: TerminalInfoV1 }),
+  /**
+   * `start`: offset of `data`'s first character. Above the asked `from` when older output
+   * was dropped (`truncated`): each terminal keeps a fixed amount.
+   */
+  Schema.TaggedStruct("Attached", {
+    id: RequestNo,
+    terminal: TerminalInfoV1,
+    start: Schema.Int,
+    data: Schema.String,
+    truncated: Schema.Boolean,
+  }),
+  Schema.TaggedStruct("Listed", { id: RequestNo, terminals: Schema.Array(TerminalInfoV1) }),
+  Schema.TaggedStruct("Stopping", { id: RequestNo, stopping: Schema.Boolean }),
+  /** New output of an attached terminal; `offset` is that of its first character. */
+  Schema.TaggedStruct("Output", { terminalId: TerminalId, offset: Schema.Int, data: Schema.String }),
+  Schema.TaggedStruct("Exited", {
+    terminalId: TerminalId,
+    exitCode: Schema.NullOr(Schema.Int),
+    signal: Schema.NullOr(Schema.Int),
+  }),
+])
+export type PtydMessageV1 = typeof PtydMessageV1.Type
+
+/** What each version's messages from ptyd look like. Requests are the same in both. */
+export const ptydMessageSchema = (version: number) => (version === 1 ? PtydMessageV1 : PtydMessage)
+
 /** The fingerprint the protocol-version test compares: both directions, as JSON Schema. */
-export const ptydProtocolSchema = () =>
-  Schema.toJsonSchemaDocument(Schema.Struct({ PtydRequest, PtydMessage }), { onExcessProperty: "error" })
+export const ptydProtocolSchema = (version: number = PTYD_PROTOCOL_VERSION) =>
+  Schema.toJsonSchemaDocument(Schema.Struct({ PtydRequest, PtydMessage: ptydMessageSchema(version) }), {
+    onExcessProperty: "error",
+  })

@@ -13,6 +13,10 @@ export const PROCESS_DETAIL = {
   notChecked: "could not check this launch's processes",
   noProgram: "no program is configured for this provider",
   noWorktree: "could not create the worktree",
+  /** O3: ptyd could not start the program in a terminal. */
+  noTerminal: "could not start the program in a terminal",
+  /** O3: the first turn did not fit on the program's command line. */
+  tooLong: "the task is too long to give the program on its command line",
 } as const
 
 export type ProcessDetailId = keyof typeof PROCESS_DETAIL

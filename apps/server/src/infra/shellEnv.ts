@@ -136,11 +136,32 @@ const REMOVED = new Set<string>([...SESSION_MARKERS, ...LOGIN_NAMES])
 const OWN_PREFIX = "C3_"
 
 /** The user's environment as a CLI's base: everything except the names above. */
-export const agentBaseEnv = (env: Env) => {
+export const agentBaseEnv = (env: Env) => filtered(env, REMOVED)
+
+/**
+ * O3: the secrets among LOGIN_NAMES. A CLI in a terminal uses the user's own login, as it
+ * would in the user's own terminal: where that login lives (CLAUDE_CONFIG_DIR, CODEX_HOME)
+ * and which service it uses stay. C3Code passes it no key or token, so these go.
+ */
+export const LOGIN_SECRETS = [
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "CLAUDE_CODE_OAUTH_TOKEN",
+  "OPENAI_API_KEY",
+  "CODEX_API_KEY",
+  "DEEPSEEK_API_KEY",
+] as const
+
+const TERMINAL_REMOVED = new Set<string>([...SESSION_MARKERS, ...LOGIN_SECRETS])
+
+/** The user's environment as the base of a CLI in a terminal (O3). */
+export const terminalBaseEnv = (env: Env) => filtered(env, TERMINAL_REMOVED)
+
+const filtered = (env: Env, removedNames: ReadonlySet<string>) => {
   const kept: Record<string, string> = {}
   const removed: Array<string> = []
   for (const [name, value] of Object.entries(defined(env))) {
-    if (REMOVED.has(name) || name.startsWith(OWN_PREFIX)) removed.push(name)
+    if (removedNames.has(name) || name.startsWith(OWN_PREFIX)) removed.push(name)
     else kept[name] = value
   }
   return { env: kept, removed: removed.toSorted() }

@@ -598,12 +598,23 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context
   }
 }
 
+/** An agent with a launch asked for, starting or running. */
+const atWork = (a: Agent) => a.process === "requested" || a.process === "starting" || a.process === "running"
+
 const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Decision => {
   const draft = new Draft(team)
   if (command._tag === "Recover") {
     if (!team.exists || team.status === "stopped" || team.status === "interrupted") return accept([])
-    if (team.status === "active") draft.add({ _tag: "TeamStatusChanged", status: "interrupted" })
-    for (const agent of Object.values(team.agents)) {
+    // O3: a launch found still running (a terminal ptyd holds) is kept as it is.
+    const kept = new Set(command.kept ?? [])
+    const isKept = (agent: Agent) => agent.process === "running" && agent.launchId !== null && kept.has(agent.launchId)
+    const agents = Object.values(team.agents)
+    const lost = agents.filter((a) => atWork(a) && !isKept(a))
+    // The team goes on only if every agent that was at work is still at work.
+    const goesOn = kept.size > 0 && agents.some(isKept) && lost.length === 0
+    if (team.status === "active" && !goesOn) draft.add({ _tag: "TeamStatusChanged", status: "interrupted" })
+    for (const agent of agents) {
+      if (isKept(agent)) continue
       if (agent.process === "requested") {
         draft.end(agent, "interrupted", PROCESS_DETAIL.restartedBeforeStart)
       } else if (agent.process === "starting" || agent.process === "running") {
@@ -651,6 +662,7 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
       agentId: agent.id,
       launchId: command.launchId,
       tokenHash: command.tokenHash,
+      ...(command.runtime === "terminal" ? { runtime: "terminal" as const } : {}),
     })
     return accept(draft.events)
   }
@@ -728,8 +740,12 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
       })
       return accept(draft.stop().events)
     case "BeginTurn": {
-      if (!isCurrentAgent(team, agent.id, command.launchId)) return reject("this agent is not active")
-      if (!agent.ready) return reject("this agent's tools have not been checked")
+      // O3: a terminal launch's first turn is begun before its program starts, because the
+      // turn's messages are part of the command line. It is saved first, like every turn.
+      const first =
+        team.status === "active" && agent.runtime === "terminal" && agent.process === "starting" && agent.turn === null
+      if (!first && !isCurrentAgent(team, agent.id, command.launchId)) return reject("this agent is not active")
+      if (!first && !agent.ready) return reject("this agent's tools have not been checked")
       if (agent.paused !== null) return reject("this agent is waiting for the user")
       if (agent.turn !== null) return reject("this agent is still working")
       const queued = team.messages.filter((m) => m.to === agent.id && m.delivery === "queued")

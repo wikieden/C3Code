@@ -157,6 +157,8 @@ export const T = {
     "every-action-asks": (name: string) => `${name} 运行每条命令、每次写文件前都要你批准。`,
     "content-to-deepseek": (name: string) => `${name} 发出的内容会发到 DeepSeek。`,
     "own-subagents-not-managed": (name: string) => `${name} 自带的子 agent 或委派关不掉，C3Code 的数量限制管不到它们。`,
+    "terminal-workers": (name: string) =>
+      `${name} 的执行 agent 在终端里运行它自己的命令行程序：C3Code 看不到、也不批准它运行的命令和改的文件，现在也还收不到它的结果。`,
     "no-resume": (name: string) => `${name} 重启后恢复：不可用。继续时开新会话，并带上团队的状态。`,
   } satisfies Record<NoticeId | "no-resume", (name: string) => string>,
   gate: {
@@ -376,6 +378,7 @@ export const T = {
     live: "终端已连接。",
     reconnecting: "连接断了，正在重新连接…",
     noTerminal: "这个 agent 在对话里运行，没有终端。",
+    notYet: "这个 agent 的终端还没有打开。",
     disconnected: "这个终端已断开：管理终端的后台程序停止了。C3Code 没有重新打开它。",
     unavailable: "现在连不上终端。",
     session: "登录已失效，请重新打开 C3Code。",
@@ -483,4 +486,6 @@ const PROCESS_DETAIL_ZH: Record<ProcessDetailId, string> = {
   notChecked: "无法检查这次启动的进程",
   noProgram: "这台电脑上没有为它配置程序",
   noWorktree: "没能建立它的 worktree",
+  noTerminal: "没能在终端里启动它的程序",
+  tooLong: "任务太长，放不进程序的命令行",
 }

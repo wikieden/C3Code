@@ -9,6 +9,11 @@
  * which keeps a fixed amount per terminal (resource budget, COMBINED-DESIGN 1.3).
  *
  * Neither output nor typed text is written to the event store or a log.
+ *
+ * O3: a launch's id is saved before its terminal opens (every step is saved before it is
+ * done), so a page may ask for a terminal that does not exist yet, or before ptyd runs. While
+ * that launch is still starting, the watch looks again instead of saying there is none
+ * (ARCHITECTURE-PLAN, O2's open point 4).
  */
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -24,6 +29,8 @@ import { TeamStore } from "./store/TeamStore.ts"
 export const MAX_WAITING = 1024 * 1024
 /** Most output in one frame, in characters. */
 export const MAX_FRAME = 128 * 1024
+/** How often a watch looks again for a terminal whose launch is still starting. */
+export const STARTING_RETRY_MS = 200
 
 type Finder = () => Promise<TerminalConnection | null>
 
@@ -190,6 +197,7 @@ export class TerminalReader {
       rows: terminal.rows,
       offset: start,
       data: data.slice(0, cut),
+      modes: terminal.modes,
       liveFrom,
     }
   }
@@ -254,22 +262,60 @@ export const layer = Layer.effect(
       })
     })
 
+    /** Whether this launch is still the agent's and still starting in a terminal. */
+    const starting = (teamId: string, agentId: string, launchId: string) =>
+      store.snapshot(teamId).pipe(
+        Effect.map(({ team }) => {
+          const agent = own(team.agents, agentId)
+          return agent?.launchId === launchId && agent.process === "starting" && agent.runtime === "terminal"
+        }),
+        Effect.orElseSucceed(() => false),
+      )
+
+    const read = (launchId: string, from: TerminalPosition | null): Stream.Stream<TerminalFrame> =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const reader = yield* Effect.acquireRelease(
+            Effect.sync(() => new TerminalReader(host.find, launchId, from)),
+            (r) => Effect.sync(() => r.close()),
+          )
+          return Stream.unfold(reader, (r) =>
+            Effect.map(
+              Effect.promise(() => r.next()),
+              (frame) => (frame === null ? undefined : ([frame, r] as const)),
+            ),
+          )
+        }),
+      )
+
+    /** Reads the launch's terminal; one not there yet is looked for again while its launch starts. */
+    const readOrWait = (
+      teamId: string,
+      agentId: string,
+      launchId: string,
+      from: TerminalPosition | null,
+    ): Stream.Stream<TerminalFrame> =>
+      read(launchId, from).pipe(
+        Stream.flatMap((frame) =>
+          frame._tag === "Absent" && frame.reason === "no-terminal"
+            ? Stream.unwrap(
+                Effect.gen(function* () {
+                  if (!(yield* starting(teamId, agentId, launchId))) return Stream.succeed(frame)
+                  yield* Effect.sleep(STARTING_RETRY_MS)
+                  return readOrWait(teamId, agentId, launchId, from)
+                }),
+              )
+            : Stream.succeed(frame),
+        ),
+      )
+
     return {
       watch: (teamId, agentId, from) =>
         Stream.unwrap(
           Effect.gen(function* () {
             const launchId = yield* launchOfAgent(teamId, agentId)
             if (launchId === null) return Stream.succeed<TerminalFrame>({ _tag: "Absent", reason: "no-terminal" })
-            const reader = yield* Effect.acquireRelease(
-              Effect.sync(() => new TerminalReader(host.find, launchId, from)),
-              (r) => Effect.sync(() => r.close()),
-            )
-            return Stream.unfold(reader, (r) =>
-              Effect.map(
-                Effect.promise(() => r.next()),
-                (frame) => (frame === null ? undefined : ([frame, r] as const)),
-              ),
-            )
+            return readOrWait(teamId, agentId, launchId, from)
           }),
         ),
       write: (teamId, agentId, launchId, data) => ask(teamId, agentId, launchId, (to) => to.write(launchId, data)),

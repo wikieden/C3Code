@@ -1,7 +1,8 @@
 /**
  * The "Terminal" tab of an agent's panel (O2). It shows the terminal the agent runs in, if
- * it runs in one, and takes typing. It never starts a terminal: until O3 agents run in chat,
- * and the tab says so. The conversation stays the first view.
+ * it runs in one, and takes typing. It never starts a terminal. Since O3 a worker may run in
+ * one (`agent.runtime`); an agent in chat has none, and the tab says so. The conversation
+ * stays the first view.
  */
 import type { Agent } from "@c3code/contracts"
 import { useEffect, useId, useRef, useState } from "react"
@@ -11,7 +12,7 @@ import { type Screen, TerminalFeed, type TerminalStatus } from "../terminal/feed
 import type { XtermScreen } from "../terminal/xtermScreen.ts"
 import { T } from "../text/zh.ts"
 
-const statusText = (status: TerminalStatus): string => {
+const statusText = (status: TerminalStatus, runtime: Agent["runtime"]): string => {
   switch (status.kind) {
     case "connecting":
       return T.terminal.connecting
@@ -20,7 +21,7 @@ const statusText = (status: TerminalStatus): string => {
     case "reconnecting":
       return T.terminal.reconnecting
     case "no-terminal":
-      return T.terminal.noTerminal
+      return runtime === "terminal" ? T.terminal.notYet : T.terminal.noTerminal
     case "disconnected":
       return T.terminal.disconnected
     case "unavailable":
@@ -42,6 +43,8 @@ export function TerminalTab({ agent, onLeave }: { readonly agent: Agent; readonl
   const box = useRef<HTMLDivElement>(null)
   const leave = useRef(onLeave)
   leave.current = onLeave
+  const runtime = useRef(agent.runtime)
+  runtime.current = agent.runtime
   const hint = useId()
   const agentId = agent.id
   const launched = agent.launchId !== null
@@ -84,7 +87,8 @@ export function TerminalTab({ agent, onLeave }: { readonly agent: Agent; readonl
     const feed = new TerminalFeed(backend, { teamId, agentId }, screenOnDemand, {
       status: (next) => {
         setStatus(next)
-        if (next.kind !== last && next.kind !== "connecting") announce(statusText(next), { key: "terminal" })
+        if (next.kind !== last && next.kind !== "connecting")
+          announce(statusText(next, runtime.current), { key: "terminal" })
         last = next.kind
       },
       notSent: () => {
@@ -104,7 +108,7 @@ export function TerminalTab({ agent, onLeave }: { readonly agent: Agent; readonl
   return (
     <>
       <p className="small" data-terminal={status.kind}>
-        {statusText(status)}
+        {statusText(status, agent.runtime)}
       </p>
       {notSent && <p className="note">{T.terminal.notSent}</p>}
       {status.kind === "unavailable" && (

@@ -19,14 +19,23 @@ import {
 
 const RELEASED: Readonly<Record<number, string>> = {
   1: "8dec41917bee8d66f30ae0a13b1ca44ac9d46ebabddbc4b41f1f5b7762a7b648",
+  // O3: terminals carry the modes their program set.
+  2: "b7fcd9427192b1e2d87ba08bb53be935efa4283c1248f93c8fddf7df53fd59b5",
 }
 
-const fingerprint = () => createHash("sha256").update(JSON.stringify(ptydProtocolSchema())).digest("hex")
+const fingerprint = (version = PTYD_PROTOCOL_VERSION) =>
+  createHash("sha256")
+    .update(JSON.stringify(ptydProtocolSchema(version)))
+    .digest("hex")
 
 describe("the ptyd protocol version", () => {
   it("matches the fingerprint recorded for it: a change needs a new version", () => {
     expect(RELEASED[PTYD_PROTOCOL_VERSION], `record version ${PTYD_PROTOCOL_VERSION}: ${fingerprint()}`).toBeDefined()
     expect(fingerprint(), "the protocol changed: raise PTYD_PROTOCOL_VERSION").toBe(RELEASED[PTYD_PROTOCOL_VERSION])
+  })
+
+  it("still speaks every earlier version exactly as it was released", () => {
+    for (const v of PTYD_PREVIOUS_VERSIONS) expect(fingerprint(v), `version ${v} changed`).toBe(RELEASED[v])
   })
 
   it("only lists earlier released versions as still spoken", () => {

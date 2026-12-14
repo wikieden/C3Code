@@ -6,6 +6,7 @@
 import * as Schema from "effect/Schema"
 import { Capabilities } from "./capabilities.ts"
 import {
+  AgentRuntimeKind,
   ApprovalRequest,
   BranchName,
   CommitId,
@@ -47,9 +48,14 @@ export const AgentView = Schema.Struct({
   taskId: Schema.NullOr(Schema.String),
   process: ProcessStatus,
   launchId: Schema.NullOr(Schema.String),
+  /** O3: how its current or last launch runs; "chat" before its first launch. */
+  runtime: AgentRuntimeKind,
   pid: Schema.NullOr(Schema.Int),
   startTime: Schema.NullOr(Schema.String),
-  /** True once its MCP connection and exact tool list have been checked. */
+  /**
+   * True once its MCP connection and exact tool list have been checked. O3: a terminal
+   * launch is ready once its program runs, because its first turn rides on its command line.
+   */
   ready: Schema.Boolean,
   /** The provider's session. Cleared on a relaunch when the adapter does not resume sessions. */
   sessionId: Schema.NullOr(Schema.String),

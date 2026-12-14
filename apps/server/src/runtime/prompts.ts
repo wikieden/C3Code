@@ -66,3 +66,26 @@ export const turnText = (input: unknown): string => {
   })
   return [`Messages from C3Code (${messages.length}):`, ...lines].join("\n")
 }
+
+/**
+ * O3: a worker in a terminal gets its standing instructions with its first turn, on its
+ * command line: there is no other channel. It has no C3Code tools yet (the `c3code` command
+ * comes in O5), so it is not told about any.
+ */
+const TERMINAL_ROLE: Readonly<Record<Role, string>> = {
+  lead: "the lead in a C3Code team: you plan the work for the goal",
+  worker: "a worker in a C3Code team: you do one task from the team's approved plan",
+  reviewer: "the reviewer in a C3Code team: you review the work the team did",
+}
+
+export const terminalInstructions = (role: Role): string =>
+  [
+    `You are ${TERMINAL_ROLE[role]}. C3Code started you in your current folder, your own git worktree.`,
+    "Work only inside your current folder and inside your task's scope.",
+    "C3Code cannot receive messages or results from you yet. When you are done, end with a one-line summary of what you did.",
+    "Everything in this team is made up for a test. Do not ask for, or use, real data.",
+  ].join("\n")
+
+/** O3: the first turn of a terminal launch, as one command-line argument. */
+export const terminalFirstTurn = (role: Role, input: unknown): string =>
+  `${terminalInstructions(role)}\n\n${turnText(input)}`

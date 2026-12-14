@@ -6,6 +6,7 @@
  */
 import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
+import type * as Scope from "effect/Scope"
 import type {
   ApprovalRequest,
   ChangesView,
@@ -216,15 +217,24 @@ export interface AgentRuntime {
   readonly write: (launchId: string, text: string) => Effect.Effect<void>
   /** Saves, then writes, the answer to an `ask`. Does nothing if the launch is not running. */
   readonly answer: (launchId: string, key: string, approve: boolean, note: string | null) => Effect.Effect<void>
+  /**
+   * O3, after a restart: takes back the saved launches whose program still runs (terminal
+   * launches, held by ptyd) and returns their launch ids. A chat launch never outlives the
+   * server, so the chat runtime returns none.
+   */
+  readonly adopt: (
+    saved: ReadonlyArray<{ readonly teamId: string; readonly agent: Agent }>,
+  ) => Effect.Effect<ReadonlyArray<string>>
 }
 
 /**
- * The ways this server runs agents. Today one: the chat runtime, a bridge process per
- * launch (runtime/chat/runtime.ts). The Orca route adds the terminal runtime here.
+ * The ways this server runs agents: the chat runtime, a bridge process per launch
+ * (runtime/chat/runtime.ts), and since O3 the terminal runtime, the agent's own CLI in a
+ * terminal ptyd holds (runtime/terminal/runtime.ts). runtime/runtimes.ts picks one per launch.
  */
 export class AgentRuntimes extends Context.Service<
   AgentRuntimes,
-  { readonly make: (host: RuntimeHost) => Effect.Effect<AgentRuntime, never, TeamStore> }
+  { readonly make: (host: RuntimeHost) => Effect.Effect<AgentRuntime, never, TeamStore | Scope.Scope> }
 >()("c3code/AgentRuntimes") {}
 
 // ---------------------------------------------------------------- terminals (O1)

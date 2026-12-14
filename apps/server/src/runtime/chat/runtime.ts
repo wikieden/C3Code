@@ -142,6 +142,8 @@ export const makeChatRuntime = (host: RuntimeHost, options: ChatRuntimeOptions) 
           const target = running.get(launchId)
           return target === undefined ? Effect.void : writeTo(launchId, target.adapter.answer(key, approve, note))
         }),
+      // A bridge never outlives the server that started it.
+      adopt: () => Effect.succeed([]),
     }
     return runtime
   })
@@ -166,6 +168,6 @@ export interface ChatState {
   readonly writeTo: (launchId: string, text: string) => Effect.Effect<void>
 }
 
-/** The AgentRuntimes this server offers: the chat runtime only, for now. */
+/** The chat runtime alone, for servers and tests without terminals (runtime/runtimes.ts has both). */
 export const chatRuntimes = (options: ChatRuntimeOptions) =>
   Layer.succeed(AgentRuntimes, { make: (host) => makeChatRuntime(host, options) })
