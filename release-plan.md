@@ -46,7 +46,7 @@
 | --- | --- | --- | --- |
 | **v0.0**（不发布，**已完成**） | M0 | 验证 Effect RPC、SQLite、实时更新、基础 MCP 工具和工具链 | 通过方案 3.4 中 M0 的全部检查 |
 | **v0.1 核心多 agent 协作** | M1–M8（已完成），A1–A5、R1–R3、O1–O8 | Web 和桌面 app；Claude 和 Codex 担任主 agent、执行 agent 或审阅 agent；**DeepSeek Harness 通过 ACP 做执行 agent**；计划确认、并行工作、提问、审批、返工和停止；基础任务合同和团队消息；排队或立即发送；独立 worktree、查看改动、检查范围、合并、处理冲突和新会话审阅；保存到本地新分支；Provider 实例和凭据隔离；重启恢复；**本机安全**。**Orca 路线**：PTY daemon、终端视图、hook 和 OSC 7501 状态、`c3code` 协作命令和信箱、询问模式的审批卡片、守护命令；默认聊天视图、默认完全访问 | **先通过协作接口验证**，再通过 [ui-design.md](ui-design.md) 6.2 的全部条件。完整流程在 Claude 主导 Codex 和 Codex 主导 Claude 两种组合中都能通过；不显示「已验证」。**另加**：[ORCA-ROUTE-PLAN.md](ORCA-ROUTE-PLAN.md) 第 4 节和第 9 节的测试；[ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md) 第 12 节的「执行前落盘」和「结果未知」测试；收到 Anthropic 对那封信的回复 |
-| **v0.2 Git 工作流** | M9 | checkpoint 和回滚；每轮 diff；GitHub PR；项目命令由人批准原文；ignored 文件可共享或复制；**行内评论、基础证据记录** | 两个并行任务可以分别回滚；每条证据都能对应到具体的代码版本；代码变化后，旧证据会标为过期 |
+| **v0.2 Git 工作流** | M9 | checkpoint 和回滚；每轮 diff；GitHub PR；项目命令由人批准原文；ignored 文件可共享或复制；**行内评论、基础证据记录**；只读的阶段视图（[next-versions-plan.md](next-versions-plan.md) 3.1） | 两个并行任务可以分别回滚；每条证据都能对应到具体的代码版本；代码变化后，旧证据会标为过期；阶段只由事件推导，重启前后相同 |
 | **v0.3 远程访问** | M10 | 局域网和 Tailscale 配对；按 scope 授权；手机 PWA | 手机能完成审批；设备可以撤销，撤销后已有连接立即失效；没有对应 scope 的请求会被拒绝 |
 | **v0.4 可信合并** | M11-1 | 完整证据、`gate_strength`、退出时的 diff 门、独立 verifier、MergeGate、PR 证据摘要；**GitHub CI 状态（只读）** | 证据缺失或过期、verifier 拒绝或出错、代码在验证后有变化时，都不能通过 MergeGate；实现者不能验证自己的工作 |
 | **v0.5 更多 agent 和归因** | M11-2 | 通用 ACP（**Grok Build、Cursor、OpenCode 和 Antigravity**；DeepSeek Harness 已提前到 v0.1），这些 agent 也能参与协作；AI 行归因（结构化 lane 用精确行范围，终端 agent 用 hook，其他情况用 checkpoint） | ACP agent 必须使用 worktree 和退出时的 diff 门；没有收到审批请求的文件改动也能被发现；精度较低的归因有明确标记；三个 agent 都通过 2.5 的测试，有任何一个没通过，都要先由你决定怎么处理 |

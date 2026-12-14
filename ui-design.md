@@ -41,7 +41,7 @@
 | --- | --- |
 | Orca 默认跳过权限审批 | worktree 不是安全沙箱，不能代替审批 |
 | Orca 可选的「主 agent 代替用户批准」 | v0.1 只能由用户批准 |
-| agent 看板 | 增加复杂度。**Orca 也已经不再向新用户提供 Agent Dashboard** |
+| agent 看板 | 增加复杂度。**Orca 也已经不再向新用户提供 Agent Dashboard**。按任务显示的只读阶段视图放在 v0.2（[next-versions-plan.md](next-versions-plan.md) 3.1） |
 | T3 的重启后自动续跑 | v0.1 先由用户确认是否继续，避免重复操作和额外费用 |
 | 批量行内评论 | 有价值，但仍放在 v0.2。Orca 的做法是先写完评论，再一起发给 agent |
 | 侧聊、稍后提醒、自动归档、休眠、跨机器协作 | 不是 v0.1 的核心功能 |

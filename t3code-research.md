@@ -30,6 +30,10 @@ T3 Code 自己不做 Agent 框架（harness），而是**驱动用户机器上�
 | 线程（Thread） | 每个任务一个线程，Provider 进程退出后线程仍在；可以置顶、排序、加标签、归档 |
 | Worktree 线程 | 「New worktree」给线程分配独立的 Git 分支和目录，多个 agent 并行互不干扰；共用 checkout 的线程运行时禁止切分支 |
 | Settle / Snooze / Archive | 线程的「已处理 / 稍后提醒 / 归档」三种状态，都能撤回（「不能有单向门」是硬规则） |
+| 侧边栏分区（2026-12-10 补） | Pinned、Active、Settled、Snoozed；Working 区（beta，默认开）收起正在运行或在等子 agent、PR 的线程，完成、失败或需要输入时回到 Active。没有找到看板 |
+| 自动 settle（2026-12-10 补） | 默认 7 天没有活动，或关联的 PR 合并、关闭后自动 settle；还在工作、有待处理的审批或问题时不会 |
+| 线程组 Thread groups（Labs，2026-12-10 补） | 同一目标的线程放在一组，可以跨项目和机器；agent 新开的线程自动进组，委派的子任务不进组 |
+| 同一条 prompt 发给多个模型（2026-12-10 补） | 新线程里选多个模型，每个模型各开一个线程和 worktree |
 | 侧聊（Side chat） | 在当前线程旁边开一个临时对话 |
 | 分叉（Fork） | 从某个点分叉线程；Provider 不支持原生 fork 时，用「可携带上下文交接」兜底 |
 | 中途换模型 / 换 Provider | 同一线程里切换，历史按预算选取后交给新会话（portable handoff） |

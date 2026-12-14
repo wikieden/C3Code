@@ -391,7 +391,7 @@ Apache-2.0（第三方组件按原许可）。2025-10 创建，★ 约 2.7 万�
 4. **契约**：Effect Schema 单独成包；规则是只增不改、新字段 optional、新枚举值有 `Unknown` 兜底，加上宿主最低版本和能力协商（Paradev + T3 + Herdr）。命令要严格解码，证据先保存原文再解码，详见 [c3code-approach.md](c3code-approach.md) 第 3.2 节。
 5. **远程路线**：先做局域网和 Tailscale 配对（T3 的做法）。云 relay 留到后期；如果做，采用「relay 只拼接 + 端到端加密」（Orca + Happy），和可验证、可信任的定位一致。
 6. **权限**：daemon 的授权用 principal / grant / credential 三分（Paseo 的做法），连上外部服务（以后的 GitHub、Slack 接活）不等于有执行权，执行权单独授予。文档里只声明 daemon 真正守得住的边界。
-7. **范围纪律**：不做看板和团队云功能（Vibe 的教训），不做 bot、云 VM、Temporal（Orca 和 Paradev 的重资产），早期只把「做完的活能被证明」这一条做到最好。
+7. **范围纪律**：不做可编辑的看板和团队云功能（Vibe 的教训；只读的阶段视图在 v0.2，2026-12-10 决定，见 [next-versions-plan.md](next-versions-plan.md) 3.1），不做 bot、云 VM、Temporal（Orca 和 Paradev 的重资产），早期只把「做完的活能被证明」这一条做到最好。
 8. **可持续性**：早想清楚。可能的方向是团队版的审计、合规报告、verifier 策略，不卖 token。这条需要你判断。
 
 ---

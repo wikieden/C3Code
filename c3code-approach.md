@@ -282,7 +282,7 @@ Effect Schema 默认会**删除未知字段**。在 T3 使用的 4.1.5 里，`on
 1. **子 agent 不继承父 agent 的历史，只拿一份自包含的任务说明**。T3 的 `delegate_task` 工具描述里写明「只给 `task`，不带父线程历史」；Orca 要求每份 spec 写清楚目标、改什么、约束、允许修改哪些文件、用什么证据证明完成。说明里不放任何密钥。
 2. **需要更多上下文时按需拉取，而不是提前塞进去**。T3 的子 agent 用线程读取工具（`t3_thread_read`）读其他线程；Orca 的 coordinator 用 `worker-read` 读 worker 的最近输出。
 3. **结果以「摘要 + 证据」的形式回传**。T3 的 `task_status` 返回摘要，读取后标记为已送达；Orca 的 worker 用 `worker_done` 汇报结果、证据和阻塞项，并以此结束任务。
-4. **文件按任务隔离**。子 agent 一般拿到自己的 worktree（T3 的 `isolation:'worktree'`、Orca 的 `--worktree new-child`）；共享状态放在 Git 分支里，T3 还有一个 merge back 步骤。
+4. **文件可以按任务隔离，但两家都不默认隔离**。T3 的 `delegate_task` 默认是 `isolation:'shared'`，和父线程共用目录；指定 `isolation:'worktree'` 才从父线程的当前提交新建 worktree，不含未提交的改动。Orca 的编排指南建议先用 `--worktree current`，用户要求或共用会冲突时才用 `--worktree new-child`。隔离后，代码通过 Git 分支合并。T3 的 merge back（`thread.merge_back`）合并的是对话上下文，不是代码。
 5. **中途切换 Provider 时，按预算转交历史**。T3 默认约 16k token，优先保留原始需求、最近几轮和命令结果；省略的部分留下引用，agent 需要时可以去查。
 
 #### 任务协调的已验证做法 [事实]

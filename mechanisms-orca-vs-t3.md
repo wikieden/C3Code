@@ -103,6 +103,7 @@
   - 一个功能或 bug 对应一个 worktree，在后台创建。可以选起点（start-from）；可以从 GitHub、Linear、GitLab 的条目创建；可以选在哪台机器上跑（Run on）。
   - `orca.yaml` 声明 setup 和 archive 命令、终端默认值，以及 gitignored 路径的处理方式：共享（软链）还是复制。
   - 支持普通文件夹 workspace，不假设一定是 git worktree。
+  - **Workspace Board**（2026-12-10 补）：按 worktree 分阶段的看板，默认 Todo、In progress、In review、Done 四列，列可以自定义；由人拖动或 agent 用 `orca worktree set --workspace-status` 更新，可以同步到关联的 Linear issue。没有找到按测试或完成情况自动改阶段的代码。C3Code 的取舍见 [next-versions-plan.md](next-versions-plan.md) 3.1。
 - **T3** [事实]：
   - 线程可以选「New worktree」；共用 checkout 的线程运行时禁止切分支。
   - `t3.json` 里写项目动作：setup、dev、test、cleanup，以及 `runOnWorktreeCreate`、`stopOnSettle`。
