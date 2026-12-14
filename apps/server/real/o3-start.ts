@@ -348,9 +348,11 @@ try {
       trustNoted = true
       note("the screen mentions trust (the trust question?)")
     }
-    if (Date.now() > deadline) break
+    if (finished || Date.now() > deadline) break
     await new Promise((done) => setTimeout(done, 1000))
   }
+  // Out of time (or ended by Ctrl+C): `finish` is already writing the record.
+  if (finished || !worktreeFile(path).includes(FIRST_LINE)) await new Promise(() => {})
   note("notes/hello.txt has the first line")
   // Give the program time to finish its turn and show its input box again.
   await new Promise((done) => setTimeout(done, 15_000))
