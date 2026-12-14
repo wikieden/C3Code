@@ -19,6 +19,8 @@
  *   --check-only  checks everything that needs no program run, and starts nothing
  *   --stand-in    runs the fake CLI (test/fixtures/fake-terminal-cli.mjs) instead of the real
  *                 one, to try the runner without a model
+ *   --stand-in-replay <file>  the fake CLI prints that file (a real program's output, such as
+ *                 a run's terminal.raw) and only records what it is sent
  *
  * The record goes to work/o3-real/runs/<time>/ (ignored by Git): record.json, record.md, the
  * terminal as text, and the worktree's notes/. The runner never reads your login files; it only
@@ -98,7 +100,9 @@ const access = accessOption as "ask" | "full"
 const minutes = Number(option("minutes") ?? "5")
 if (!Number.isFinite(minutes) || minutes < 1 || minutes > 10) fail("--minutes must be 1 to 10")
 const checkOnly = argv.includes("--check-only")
-const standIn = argv.includes("--stand-in")
+const replay = option("stand-in-replay")
+const standIn = argv.includes("--stand-in") || replay !== undefined
+if (replay !== undefined && !existsSync(replay)) fail(`${replay} not found`)
 
 // Checks that need no program run.
 if (process.platform !== "darwin") fail("C3Code checks processes on macOS only")
@@ -296,7 +300,14 @@ try {
     extraProviders: { [name]: chatStandIn },
     terminal: { workers: { [name]: worker }, access },
     ...(standIn
-      ? { providerEnv: { [name]: { FAKE_CLI_LOG: join(runDir, "stand-in.jsonl"), FAKE_CLI_HELLO: "1" } } }
+      ? {
+          providerEnv: {
+            [name]: {
+              FAKE_CLI_LOG: join(runDir, "stand-in.jsonl"),
+              ...(replay === undefined ? { FAKE_CLI_HELLO: "1" } : { FAKE_CLI_REPLAY: resolve(replay) }),
+            },
+          },
+        }
       : {}),
   })
   writeFileSync(join(runDir, "server.txt"), `config: ${join(world.dir, "config.json")}\n`)

@@ -5,7 +5,8 @@
 //   typing "EXIT"       exit with code 0
 //   FAKE_CLI_HELLO=1    act like a worker doing O3's real-start task (real/o3-start.ts): write
 //                       notes/hello.txt at start, and add a second line after a whole paste
-import { appendFileSync, writeFileSync } from "node:fs"
+//   FAKE_CLI_REPLAY=<file>  print that file (output a real program printed) instead of the usual
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs"
 
 const log = (event, data = {}) =>
   appendFileSync(process.env.FAKE_CLI_LOG, `${JSON.stringify({ event, pid: process.pid, ...data })}\n`)
@@ -47,6 +48,8 @@ process.stdin.on("data", (chunk) => {
   }
 })
 // Output in no format C3Code knows: colours, a title, a status report, JSON, stray bytes.
-process.stdout.write('\x1b]0;fake agent\x07\x1b[1;31mthinking\x1b[0m {"type":"result","ok":false}\r\n')
-process.stdout.write("\x1b]7501;state=working\x07 ✓ done? \x1b[?25l\x00\x7f\r\n\x1b[?2004h> ")
+if (process.env.FAKE_CLI_REPLAY !== undefined) process.stdout.write(readFileSync(process.env.FAKE_CLI_REPLAY, "utf8"))
+else process.stdout.write('\x1b]0;fake agent\x07\x1b[1;31mthinking\x1b[0m {"type":"result","ok":false}\r\n')
+if (process.env.FAKE_CLI_REPLAY === undefined)
+  process.stdout.write("\x1b]7501;state=working\x07 ✓ done? \x1b[?25l\x00\x7f\r\n\x1b[?2004h> ")
 setInterval(() => {}, 60_000)
