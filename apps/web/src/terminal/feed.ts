@@ -20,7 +20,7 @@ export interface Screen {
   /** `again`: the same terminal that is on the screen already, possibly with a gap. */
   readonly opened: (frame: Opened, again: boolean) => Promise<void>
   readonly print: (data: string) => Promise<void>
-  /** Whether the user may type now, and whether the screen may answer a program's questions. */
+  /** Whether the user may type now. (A screen never answers a program's questions: ptyd does, O3.) */
   readonly accept: (input: boolean) => void
   /** Everything printed before the watch began has been shown. */
   readonly caughtUp: (truncated: boolean) => void

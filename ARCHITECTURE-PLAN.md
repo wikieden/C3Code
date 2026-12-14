@@ -77,7 +77,7 @@
 
 1. **条件写入（L2 团队存储）**：写 agent 发来的事件时带上前提：「这个 run / agent / turn 还是当前的」「这个 agent 的进程还是同一个」。前提不成立，事务里拒绝这次写入，记一条「迟到，已忽略」，不覆盖新状态。终端路线的 hook 事件经常迟到，这一条是 O4 的前提。（来自 T3 `EventSink.writeIfRunCurrent` 等）
 2. **outbox 记次数和错误（L2 执行器）**：每个意图记 `attempt_count`、`last_error`、`available_at`（下次可以重试的时间）；超过次数上限就停下来，作为卡片告诉用户，不无限重试。仍然一个队列按顺序执行：C3Code 的规模不需要 T3 的租约和并发 worker。（来自 T3 `orchestration_v2_effect_outbox`）
-3. **恢复规则（L2 执行器）**：重启后，绑定在已经不存在的 agent 进程上的意图**标为退役，不重放**；pending 的照常执行；started 的按记录的状态判断，判断不了的交给用户。（来自 T3 01_architecture）
+3. **恢复规则（L2 执行器）**：重启后，绑定在已经不存在的 agent 进程上的意图**标为退役，不重放**；pending 的照常执行；started 的按记录的状态判断，判断不了的交给用户。（来自 T3 01_architecture）O3 起有一个例外：在运行中的团队里，程序仍在 ptyd 里运行的终端 agent 没有丢失，server 把它接回来，它照常运行。
 4. **能力和权限诚实（L4）**：每种运行方式只声明真的能做到的能力。终端运行时 Codex 的审批不能被 C3Code 挂起，就不声明「C3Code 能回答 Codex 的审批」；不靠自动回答来假装有某种权限模式。状态和版本检查必须是被动的：不打开会启动 MCP、运行 hook 或登录的会话。（来自 T3 03_providers）
 5. **ptyd 协议和端点（独立进程）**：协议带版本号，改协议必须升版本、已发布的版本不能改（有测试检查）；socket 端点照 Orca 的所有权协议：只替换刚证明已死的条目，「说不清」不算死，不写清扫器，关闭时不删端点。（来自 Orca `src/main/daemon/AGENTS.md`）
 6. **hook 和 OSC 7501 的优先规则（L4 终端运行）**：hook 优先；hook 关掉、没装、或者在 agent 已经离开的状态上沉默 2 分钟时，OSC 7501 补上；下一个 hook 事件把状态拿回来。OSC 7501 的报告始终作为附加信息显示，但从不决定状态；显示由一个函数统一决定。状态都标明来源。（来自 Orca `src/main/agent-hooks/README.md`）
@@ -234,6 +234,22 @@ A1–A6 只搬代码、换导入，不改行为；R1–R3 是改行为的加固�
   2. 输出超过 1 MiB 后才打开标签时，程序很早以前设的模式（括号粘贴、全屏等）读不回来，只能让程序重画。长时间运行的 agent 会碰到，要由 ptyd 或 server 记住这些模式。
   3. 同一个终端开在两个窗口里时，两边都会回答程序的询问。
   4. 终端要在 agent 的启动编号写进团队状态之前或同时打开；晚打开的话，已经打开的标签会停在「没有终端」。
+
+**O3 启动和交任务已完成（2026-12-13）**（Orca 路线 O3，你同意的三个选择：安装 `@xterm/headless`；终端模式默认关闭、只用于执行 agent；信任问题由你在终端里回答）：
+- 配置 `terminal.workers` 里给 `claude` 或 `codex` 指定程序后，这个 provider 的执行 agent 在 ptyd 的终端里运行它自己的命令行程序，工作目录是它的 worktree。默认关闭，打开时提供方列表带「terminal-workers」提示；主 agent 和审阅 agent 仍在对话里（O5 再说）。新的运行方式在 `runtime/terminal/`，由 `runtime/runtimes.ts` 按 agent 分到对话或终端：启动看 agent 的角色和 provider，之后的发送和停止看记录下来的 `runtime`。
+- 启动参数（`runtime/providers/claude.ts`、`codex.ts`）：第一条消息放在 `--` 后面作为一个参数，所以以 `-` 开头、带引号或换行的任务都原样送到。默认完全访问（Claude `--permission-mode bypassPermissions`，Codex `--dangerously-bypass-approvals-and-sandbox`），`terminal.access: "ask"` 时不加。Codex 只对这一次运行用 `-c projects=...` 信任 worktree；Claude 的信任问题由你回答，C3Code 不写 `~/.claude.json`。用你自己的登录：环境里去掉登录变量（`ANTHROPIC_API_KEY`、`OPENAI_API_KEY` 等）和 C3Code 自己的变量，保留 `CLAUDE_CONFIG_DIR`、`CODEX_HOME`。
+- 先记录、后执行（2.1 第 3 条）：第一回合在程序启动前就开始（规则里只有这一个例外：终端启动中的第一回合），程序起来后记为已送达；还没启动就失败的，记为未发送，写明原因（「没能在终端里启动它的程序」「任务太长」）。程序启动后就算准备好（没有对话模式的检查）。
+- 之后的消息用括号粘贴：Claude 先输入一行引导语，再粘贴，50 毫秒后回车；Codex 1200 毫秒后再按一次回车。只在程序打开了括号粘贴模式时才发（ptyd 记得模式），粘贴内容去掉控制字符。这部分写好并测试了，但第一回合要等 O4 的 hook 才能结束，所以之后的消息目前留在队列里。
+- server 重启后，仍在运行的终端 agent 按启动编号、进程号和进程启动时间核对后接回来，照常运行，退出也照常记录；其他 agent 的规则不变（2.1 第 3 条的例外）。ptyd 停了，终端 agent 记为已中断，什么都不自动重新启动。停止：先挂断（SIGHUP），宽限 3 秒后再结束整个终端。
+- O2 留下的四点：
+  1. 主 agent 没有面板：移到 O5，主 agent 在 O3 仍在对话里。
+  2. 输出超过 1 MiB 后模式丢失：ptyd 用 `@xterm/headless` 6.0.0（MIT，你同意安装）跟踪终端，记住括号粘贴、全屏、鼠标等模式。协议升到第 2 版（终端信息多了 `modes`），第 1 版的客户端照常能连（有测试按第 1 版的指纹严格解码）。页面在丢掉较早输出时先把这些模式设回去。
+  3. 两个窗口都回答程序的询问：现在只有 ptyd 回答（光标位置、设备属性等），没有页面连着时也回答；页面一律不答。颜色（OSC 10/11）、XTVERSION、kitty 键盘询问没人回答，见 limitations.md。
+  4. 终端晚于启动编号打开：启动中的终端 agent，标签每 200 毫秒再找一次，打开后就连上。
+- 核心只依赖终端的启动和退出、进程和 git，不解析 agent 的输出（第 9 节 O3）：假 CLI 输出任意格式，流程照常。
+- 测试：`o3-terminal.test.ts`（真实 server、真实 ptyd、假 CLI：参数、worktree、环境、ask 模式、启动失败、任务太长、停止、server 重启后接回并记录退出、启动前崩溃、ptyd 停止、标签等终端）、`o3-paste.test.ts`、`o3-rules.test.ts`，ptyd 的回答和模式、第 1 版客户端，页面的模式恢复和「从不回答」，以及真实 server 上对话主 agent 加终端执行 agent 的浏览器测试（Chromium、WebKit）。
+- 还没有真实运行过：Claude 回答信任问题后是否保留第一条任务、它第一次用完全访问时的提示怎样显示，要各启动一次真实程序才知道（先问你）。
+- Node 26.13.1 和 24.22.3 上，`pnpm check`（ptyd 23、server 431 通过 4 跳过、web 80、contracts 18、core 10）和 `pnpm e2e`（模拟数据 275 通过、3 跳过；真实 server 18；桌面 app 5）都通过。Node 24 的锁文件一起更新了。
 
 A1–A5 在 O1 之前做（决定 B）；R1–R3 建议也放在 O1 之前，最晚 R1 要在 O4 之前；A6 可以和 O5 一起做。之后 Orca 路线的 O1–O7 直接接在这些端口上：O1 ptyd 是新进程（2.1 第 5 条），O3–O4 是「终端运行」（第 4、6 条，O4 依赖 R1），O5 是 mailbox + agent 命令端点，O6 走 approvals。
 

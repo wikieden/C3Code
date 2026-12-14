@@ -179,6 +179,13 @@ export const UserRequest = Schema.Struct({
 export const TurnOutcome = Schema.Literals(["completed", "failed", "interrupted"])
 export type TurnOutcome = typeof TurnOutcome.Type
 
+/**
+ * O3: how a launch runs. "chat": a bridge process C3Code talks to in JSON lines (A5).
+ * "terminal": the agent's own CLI in a terminal held by ptyd, which can outlive the server.
+ */
+export const AgentRuntimeKind = Schema.Literals(["chat", "terminal"])
+export type AgentRuntimeKind = typeof AgentRuntimeKind.Type
+
 /** Why C3Code stopped a team for safety. Fixed values, so agent text is never saved here. */
 export const FaultReason = Schema.Literals([
   "unknown-message",
@@ -198,7 +205,14 @@ export type FaultReason = typeof FaultReason.Type
 
 /** Commands that only C3Code itself creates. They are never decoded from outside. */
 export type SystemCommand =
-  | { readonly _tag: "BeginLaunch"; readonly agentId: string; readonly launchId: string; readonly tokenHash: string }
+  | {
+      readonly _tag: "BeginLaunch"
+      readonly agentId: string
+      readonly launchId: string
+      readonly tokenHash: string
+      /** O3: absent means "chat". */
+      readonly runtime?: AgentRuntimeKind | undefined
+    }
   | {
       readonly _tag: "RecordProcess"
       readonly agentId: string
@@ -279,7 +293,14 @@ export type SystemCommand =
       readonly confirmed: boolean
       readonly detail: string
     }
-  | { readonly _tag: "Recover" }
+  | {
+      readonly _tag: "Recover"
+      /**
+       * O3: launches the server found still running after the restart (terminal launches,
+       * whose terminals ptyd holds). They are kept as they are; every other launch ended.
+       */
+      readonly kept?: ReadonlyArray<string> | undefined
+    }
   // ---- M6: the Git layer -------------------------------------------------------------
   | {
       readonly _tag: "RecordInspection"
@@ -456,7 +477,12 @@ export const Event = Schema.Union([
     capabilities: Capabilities,
   }),
   Schema.TaggedStruct("AgentRelaunchRequested", { agentId: Id }),
-  Schema.TaggedStruct("LaunchStarting", { ...launch, tokenHash: Schema.String }),
+  Schema.TaggedStruct("LaunchStarting", {
+    ...launch,
+    tokenHash: Schema.String,
+    /** O3: absent in events saved before it, which were all "chat". */
+    runtime: Schema.optionalKey(AgentRuntimeKind),
+  }),
   Schema.TaggedStruct("LaunchRunning", { ...launch, pid: Schema.Int, startTime: Schema.String }),
   Schema.TaggedStruct("AgentEnded", {
     agentId: Id,

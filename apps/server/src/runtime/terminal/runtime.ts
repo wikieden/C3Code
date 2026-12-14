@@ -1,0 +1,326 @@
+/**
+ * The terminal runtime (O3, the Orca route): an agent is the user's own CLI in a terminal
+ * that ptyd holds (apps/ptyd), in its own worktree, with the user's own login. C3Code hands
+ * it its first turn on its command line and later ones by bracketed paste (paste.ts).
+ *
+ * What C3Code knows about it comes only from ptyd (the program started, it exited), its
+ * processes and git (ORCA-ROUTE-PLAN section 9, O3): its output is never read for meaning.
+ * Hooks (O4) will say when a turn ends; until then a terminal agent's first turn stays open
+ * until its program exits, and later messages wait.
+ *
+ * Its terminals outlive the server. After a restart, `adopt` takes back the launches whose
+ * program still runs in ptyd, and they go on (Recover's `kept`); every other launch ended.
+ */
+import * as Effect from "effect/Effect"
+import { randomBytes, randomUUID } from "node:crypto"
+import { mkdirSync } from "node:fs"
+import { join } from "node:path"
+import { PROCESS_DETAIL, type Provider } from "@c3code/contracts"
+import { type Agent, own } from "@c3code/core"
+import type { RuntimeHost } from "../../app/executor/executor.ts"
+import type { AgentRuntime, Launch, TerminalConnection } from "../../app/ports.ts"
+import { TerminalHost } from "../../app/ports.ts"
+import { hashToken, TeamStore } from "../../app/store/TeamStore.ts"
+import { makeGit } from "../../infra/git/runner.ts"
+import { MARKER, startTimeOf, stopLaunch } from "../../infra/processes.ts"
+import { type Env, terminalBaseEnv } from "../../infra/shellEnv.ts"
+import { terminalFirstTurn, turnText } from "../prompts.ts"
+import { makeWorktree } from "../worktree.ts"
+import { pasteReady, typePaste } from "./paste.ts"
+import type { TerminalAccess, TerminalProgram } from "./program.ts"
+
+export interface TerminalRuntimeOptions {
+  /** The CLI to start for each provider whose workers run in a terminal. */
+  readonly programs: Readonly<
+    Partial<Record<Provider, { readonly command: string; readonly args?: ReadonlyArray<string> | undefined }>>
+  >
+  /** How each provider runs in a terminal (runtime/providers). */
+  readonly definitions: (provider: Provider) => TerminalProgram | undefined
+  /** Default "full" (ORCA-ROUTE-PLAN section 1). */
+  readonly access?: TerminalAccess | undefined
+  readonly workRoot: string
+  readonly repo?: string | undefined
+  readonly gitHome?: string | undefined
+  readonly gitLog?: string | undefined
+  /** The user's shell environment (infra/shellEnv.ts); this process's by default. */
+  readonly baseEnv?: Env | undefined
+  /** Per-provider changes to the environment, as for the chat runtime. */
+  readonly providerEnv?: Readonly<Partial<Record<Provider, Readonly<Record<string, string | null>>>>> | undefined
+  /** How long a stop waits for the program to end after its terminal hangs up. Default 3 s. */
+  readonly stopGraceMs?: number | undefined
+  /** How long `send` waits for the program to take a paste. Default 10 s. */
+  readonly pasteReadyMs?: number | undefined
+  /** The longest first turn, in characters (default MAX_FIRST_TURN); tests set it lower. */
+  readonly maxFirstTurn?: number | undefined
+}
+
+/** A terminal's size before any window shows it. */
+const COLS = 120
+const ROWS = 32
+
+/** The longest first turn on a command line, in characters. macOS allows 1 MiB for everything. */
+export const MAX_FIRST_TURN = 100_000
+
+/** Who decides which agents run here: workers whose provider has a program and a definition. */
+export const runsInTerminal = (options: Pick<TerminalRuntimeOptions, "programs" | "definitions">, agent: Agent) =>
+  agent.role === "worker" &&
+  options.programs[agent.provider] !== undefined &&
+  options.definitions(agent.provider) !== undefined
+
+interface Running {
+  readonly teamId: string
+  readonly agentId: string
+  readonly launch: Launch
+  readonly program: TerminalProgram
+}
+
+/** Builds the terminal runtime for one executor. Runs inside the supervisor's layer. */
+export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeOptions) =>
+  Effect.gen(function* () {
+    const store = yield* TeamStore
+    const terminals = yield* TerminalHost
+    const { scope, crash, system, recordEnd } = host
+    const git = makeGit({ workRoot: options.workRoot, home: options.gitHome, log: options.gitLog })
+    const access = options.access ?? "full"
+    const running = new Map<string, Running>()
+    const stopping = new Set<string>()
+    /** Exits already reported, so each is reported once (exit event, or ptyd going away). */
+    const ended = new Set<string>()
+
+    /** Programs ptyd said exited, kept so an exit that comes before its launch is registered still counts. */
+    const exits = new Set<string>()
+
+    const report = (launchId: string) => {
+      const target = running.get(launchId)
+      if (target === undefined || ended.has(launchId)) return
+      ended.add(launchId)
+      running.delete(launchId)
+      host.ended({ type: "ended", teamId: target.teamId, agentId: target.agentId, launch: target.launch })
+    }
+
+    // One connection, made when first needed. Every launch here is attached to it, so its exit
+    // arrives here. If ptyd goes away, every launch is reported ended: the process check that
+    // follows says whether its programs still run, and nothing is started again by itself.
+    let current: TerminalConnection | null = null
+    let pending: Promise<TerminalConnection | null> | null = null
+    const connect = async (startIfNone: boolean): Promise<TerminalConnection | null> => {
+      if (current !== null) return current
+      pending ??= (startIfNone ? terminals.connect() : terminals.find())
+        .then((c) => {
+          if (c === null) return null
+          c.onExit((terminalId) => {
+            exits.add(terminalId)
+            report(terminalId)
+          })
+          c.onClose(() => {
+            current = null
+            for (const launchId of running.keys()) report(launchId)
+          })
+          current = c
+          return c
+        })
+        .finally(() => (pending = null))
+      const found = await pending
+      // A look that found no ptyd was under way; this caller needs one started.
+      return found === null && startIfNone ? connect(true) : found
+    }
+    yield* Effect.addFinalizer(() => Effect.sync(() => current?.close()))
+
+    const end = (teamId: string, agentId: string, launchId: string, detail: string) =>
+      system(teamId, { _tag: "RecordEnd", agentId, launchId, confirmed: true, detail })
+
+    const start = Effect.fnUntraced(function* (teamId: string, agent: Agent) {
+      yield* crash("requested", agent)
+      const launchId = randomUUID()
+      // O3 gives a terminal agent no way to call C3Code, so its credential is one nobody holds.
+      const tokenHash = hashToken(randomBytes(32).toString("base64url"))
+      yield* system(teamId, { _tag: "BeginLaunch", agentId: agent.id, launchId, tokenHash, runtime: "terminal" })
+      const saved = own((yield* Effect.orDie(store.load(teamId))).agents, agent.id)
+      if (saved?.launchId !== launchId) return
+
+      const program = options.programs[agent.provider]
+      const definition = options.definitions(agent.provider)
+      if (program === undefined || definition === undefined) {
+        return yield* end(teamId, agent.id, launchId, PROCESS_DETAIL.noProgram)
+      }
+      const team = yield* Effect.orDie(store.load(teamId))
+      const cwd = join(options.workRoot, teamId, agent.id)
+      if (options.repo !== undefined) {
+        const made = yield* Effect.promise(() => makeWorktree(git, options.repo!, teamId, team, agent, cwd))
+        if (made === null) return yield* end(teamId, agent.id, launchId, PROCESS_DETAIL.noWorktree)
+        yield* system(teamId, { _tag: "RecordWorktree", agentId: agent.id, ...made })
+      } else mkdirSync(cwd, { recursive: true, mode: 0o700 })
+
+      // The first turn rides on the command line, so it is begun, and saved, before the
+      // program starts. After a crash from here on, it may or may not have been handed over.
+      const turnId = randomUUID()
+      const input = yield* system(teamId, { _tag: "BeginTurn", agentId: agent.id, launchId, turnId })
+      const text = input === undefined ? null : terminalFirstTurn(agent.role, input)
+      const refuse = (detail: string) =>
+        Effect.gen(function* () {
+          // Not started, so its messages certainly did not arrive.
+          if (input !== undefined) {
+            yield* system(teamId, {
+              _tag: "TurnEnded",
+              agentId: agent.id,
+              launchId,
+              turnId,
+              providerTurnId: null,
+              outcome: "failed",
+            })
+          }
+          yield* end(teamId, agent.id, launchId, detail)
+        })
+      if (text !== null && text.length > (options.maxFirstTurn ?? MAX_FIRST_TURN))
+        return yield* refuse(PROCESS_DETAIL.tooLong)
+      yield* crash("before-spawn", agent)
+
+      const env: Record<string, string> = { ...terminalBaseEnv(options.baseEnv ?? process.env).env }
+      for (const [name, value] of Object.entries(options.providerEnv?.[agent.provider] ?? {})) {
+        if (value === null) delete env[name]
+        else env[name] = value.replaceAll("{launch}", launchId)
+      }
+      env.TERM = "xterm-256color"
+      env.COLORTERM = "truecolor"
+      // How C3Code finds this launch's processes, even ones that leave its process group.
+      env[MARKER] = launchId
+      const args = [...(program.args ?? []), ...definition.args({ access, cwd, text })]
+      const opened = yield* Effect.promise(async () => {
+        try {
+          const to = (await connect(true))!
+          const info = await to.open({
+            terminalId: launchId,
+            file: program.command,
+            args,
+            cwd,
+            env,
+            cols: COLS,
+            rows: ROWS,
+          })
+          // Attached, so its exit comes here. Its output is not read.
+          return (await to.attach(launchId, info.end)).terminal
+        } catch {
+          return null
+        }
+      })
+      if (opened === null) return yield* refuse(PROCESS_DETAIL.noTerminal)
+      const startTime = yield* Effect.promise(() => startTimeOf(opened.pid))
+      const launch: Launch = { launchId, pid: opened.pid, startTime }
+      running.set(launchId, { teamId, agentId: agent.id, launch, program: definition })
+      if (opened.state === "exited" || exits.has(launchId)) report(launchId)
+      yield* crash("after-spawn", agent)
+      if (startTime === null) {
+        // Without a start time it cannot be identified later, so it cannot be trusted to run.
+        yield* Effect.promise(async () => (await connect(false).catch(() => null))?.signal(launchId, "SIGKILL"))
+        return
+      }
+      yield* system(teamId, { _tag: "RecordProcess", agentId: agent.id, launchId, pid: opened.pid, startTime })
+      if (input !== undefined) {
+        // Handed over: the program started with the turn on its command line. The turn's
+        // id serves as the provider's, which a terminal does not show.
+        yield* system(teamId, { _tag: "TurnStarted", agentId: agent.id, launchId, turnId, providerTurnId: turnId })
+      }
+    })
+
+    const send = Effect.fnUntraced(function* (teamId: string, agent: Agent, launchId: string) {
+      const target = running.get(launchId)
+      if (target === undefined || stopping.has(launchId)) return false
+      const to = yield* Effect.promise(() => connect(false).catch(() => null))
+      // Not ready for a paste: the messages stay queued, and nothing is typed.
+      if (to === null || !(yield* Effect.promise(() => pasteReady(to, launchId, options.pasteReadyMs ?? 10_000)))) {
+        return false
+      }
+      const turnId = randomUUID()
+      const input = yield* system(teamId, { _tag: "BeginTurn", agentId: agent.id, launchId, turnId })
+      if (input === undefined) return false
+      yield* crash("before-send", agent)
+      // If writing fails, the program has exited, and its exit is handled separately.
+      if (!(yield* Effect.promise(() => typePaste(to, launchId, target.program, turnText(input))))) return true
+      yield* crash("after-send", agent)
+      yield* system(teamId, { _tag: "TurnStarted", agentId: agent.id, launchId, turnId, providerTurnId: turnId })
+      return true
+    })
+
+    const stop = Effect.fnUntraced(function* (teamId: string, agent: Agent, launch: Launch) {
+      if (stopping.has(launch.launchId)) return false
+      stopping.add(launch.launchId)
+      const grace = options.stopGraceMs ?? 3_000
+      yield* Effect.promise(async () => {
+        // As closing its terminal window would: the program and its group get SIGHUP.
+        const to = await connect(false).catch(() => null)
+        if (to !== null && !exits.has(launch.launchId)) {
+          const offs: Array<() => void> = []
+          const exited = new Promise<void>((done) => {
+            const timer = setTimeout(done, grace)
+            const finish = () => {
+              clearTimeout(timer)
+              done()
+            }
+            offs.push(
+              to.onExit((id) => id === launch.launchId && finish()),
+              to.onClose(finish),
+            )
+          })
+          await to.signal(launch.launchId, "SIGHUP").catch(() => {})
+          await exited
+          for (const off of offs) off()
+        }
+        return stopLaunch(launch)
+      }).pipe(
+        Effect.flatMap((check) => recordEnd(teamId, agent.id, launch, check)),
+        Effect.ensuring(
+          Effect.sync(() => {
+            stopping.delete(launch.launchId)
+            running.delete(launch.launchId)
+            ended.add(launch.launchId)
+          }),
+        ),
+        Effect.forkIn(scope),
+      )
+      return true
+    })
+
+    /**
+     * After a restart: the saved launches whose program still runs in ptyd, the same process
+     * (pid and start time), are watched again and returned. ptyd is never started for this.
+     */
+    const adopt = (saved: ReadonlyArray<{ readonly teamId: string; readonly agent: Agent }>) =>
+      Effect.promise(async () => {
+        const wanted = saved.filter(
+          ({ agent }) => agent.launchId !== null && agent.pid !== null && definitionOf(agent) !== undefined,
+        )
+        if (wanted.length === 0) return []
+        const to = await connect(false).catch(() => null)
+        const listed = (await to?.list().catch(() => null)) ?? []
+        const kept: Array<string> = []
+        for (const { teamId, agent } of wanted) {
+          const info = listed.find((t) => t.terminalId === agent.launchId)
+          if (to === null || info?.state !== "running" || info.pid !== agent.pid) continue
+          if ((await startTimeOf(info.pid)) !== agent.startTime) continue
+          const launch: Launch = { launchId: agent.launchId!, pid: agent.pid, startTime: agent.startTime }
+          running.set(launch.launchId, { teamId, agentId: agent.id, launch, program: definitionOf(agent)! })
+          try {
+            await to.attach(launch.launchId, info.end)
+            kept.push(launch.launchId)
+          } catch {
+            running.delete(launch.launchId)
+          }
+        }
+        return kept
+      })
+    const definitionOf = (agent: Agent) => options.definitions(agent.provider)
+
+    const runtime: AgentRuntime = {
+      start,
+      send,
+      stop,
+      // C3Code gives a terminal agent no secret, and reads nothing from it.
+      secretsOf: (launchId) => (running.has(launchId) ? [] : null),
+      stopping: (launchId) => stopping.has(launchId),
+      decoderOf: () => null,
+      write: () => Effect.void,
+      answer: () => Effect.void,
+      adopt,
+    }
+    return runtime
+  })

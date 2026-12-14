@@ -5,19 +5,19 @@ import * as Effect from "effect/Effect"
 import { spawn } from "node:child_process"
 import { randomBytes, randomUUID } from "node:crypto"
 import { createInterface } from "node:readline"
-import { existsSync, mkdirSync } from "node:fs"
+import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 import { PROCESS_DETAIL } from "@c3code/contracts"
 import type { Access } from "./adapters.ts"
 import { ADAPTERS, makeAdapter } from "../providers/index.ts"
-import { type Agent, own, type Team } from "@c3code/core"
-import { moveRef, teamRef } from "../../infra/git/merge.ts"
+import { type Agent, own } from "@c3code/core"
 import { makeGit } from "../../infra/git/runner.ts"
 import { checkLaunch, type Launch, MARKER, startTimeOf, stopLaunch } from "../../infra/processes.ts"
 import { proxyEnv } from "../../infra/proxy.ts"
 import { agentBaseEnv } from "../../infra/shellEnv.ts"
 import { hashToken } from "../../app/store/TeamStore.ts"
 import type { ChatState } from "./runtime.ts"
+import { makeWorktree } from "../worktree.ts"
 
 /** The launch steps of the chat runtime. */
 export const makeLaunches = (chat: ChatState) => {
@@ -26,26 +26,6 @@ export const makeLaunches = (chat: ChatState) => {
 
   const git = makeGit({ workRoot: options.workRoot, home: options.gitHome, log: options.gitLog })
 
-  /**
-   * A detached worktree of the repository (M6 decision 7). A relaunch reuses it, with the
-   * work so far. With the Git layer, every worktree starts from the team's start commit,
-   * recorded once when the plan was approved; C3Code's ref keeps that commit.
-   */
-  const makeWorktree = async (teamId: string, team: Team, agent: Agent, path: string) => {
-    const repo = options.repo!
-    const base = team.git === null ? (await git.out(repo, ["rev-parse", "HEAD"]))?.trim() : team.git.base
-    if (base == null || base === "") return null
-    const branch = team.git === null || agent.taskId === null ? "" : teamRef(teamId, `tasks/${agent.taskId}`)
-    if (team.git !== null && !(await moveRef(git, repo, teamRef(teamId, "base"), base, null))) return null
-    if (existsSync(path)) {
-      return (await git.out(path, ["rev-parse", "--is-inside-work-tree"]))?.trim() === "true"
-        ? { path, branch, base }
-        : null
-    }
-    mkdirSync(join(path, ".."), { recursive: true, mode: 0o700 })
-    const added = await git.out(repo, ["worktree", "add", "--detach", path, base])
-    return added === null ? null : { path, branch, base }
-  }
   const baseEnv = agentBaseEnv(options.baseEnv ?? process.env).env
 
   const start = Effect.fnUntraced(function* (teamId: string, agent: Agent) {
@@ -78,7 +58,7 @@ export const makeLaunches = (chat: ChatState) => {
     const cwd = review?.path ?? join(options.workRoot, teamId, agent.id)
     const worktree = review === null && access === "worker-tools" && options.repo !== undefined
     if (worktree) {
-      const made = yield* Effect.promise(() => makeWorktree(teamId, team, agent, cwd))
+      const made = yield* Effect.promise(() => makeWorktree(git, options.repo!, teamId, team, agent, cwd))
       if (made === null) {
         yield* system(teamId, {
           _tag: "RecordEnd",

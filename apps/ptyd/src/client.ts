@@ -10,16 +10,37 @@ import { connect, type Socket } from "node:net"
 import { dirname, join } from "node:path"
 import * as Schema from "effect/Schema"
 import {
+  PTYD_PREVIOUS_VERSIONS,
   PTYD_PROTOCOL_VERSION,
   PtydMessage,
+  type PtydMessageV1,
   type PtydRequest,
+  ptydMessageSchema,
   type PtySignal,
   StrictParse,
   type TerminalInfo,
 } from "@c3code/contracts"
 import { readLines, writeLine } from "./lines.ts"
 
-const decode = Schema.decodeUnknownSync(PtydMessage)
+const decoders = new Map<number, (input: unknown) => PtydMessage>([
+  [PTYD_PROTOCOL_VERSION, (input) => Schema.decodeUnknownSync(PtydMessage)(input, StrictParse)],
+  // A version 1 ptyd does not keep modes: its terminals get `modes: null`.
+  [1, (input) => fromVersion1(Schema.decodeUnknownSync(ptydMessageSchema(1))(input, StrictParse) as PtydMessageV1)],
+])
+
+const add = (info: Omit<TerminalInfo, "modes">): TerminalInfo => ({ ...info, modes: null })
+
+const fromVersion1 = (message: PtydMessageV1): PtydMessage => {
+  switch (message._tag) {
+    case "Opened":
+    case "Attached":
+      return { ...message, terminal: add(message.terminal) }
+    case "Listed":
+      return { ...message, terminals: message.terminals.map(add) }
+    default:
+      return message
+  }
+}
 
 /** ptyd answered with a version this client does not speak. */
 export class PtydRefused extends Error {
@@ -80,12 +101,15 @@ export class PtydClient {
       }
       const timer = setTimeout(() => finish(new Error(`ptyd did not answer on ${path}`)), timeoutMs)
       socket.once("error", (error) => finish(error))
-      socket.once("connect", () => writeLine(socket, { _tag: "Hello", versions: [PTYD_PROTOCOL_VERSION] }))
+      socket.once("connect", () =>
+        writeLine(socket, { _tag: "Hello", versions: [PTYD_PROTOCOL_VERSION, ...PTYD_PREVIOUS_VERSIONS] }),
+      )
       let client: PtydClient | null = null
       readLines(socket, (line) => {
         let message: PtydMessage
         try {
-          message = decode(JSON.parse(line), StrictParse)
+          // Welcome and Refused are the same in every version.
+          message = decoders.get(client?.version ?? PTYD_PROTOCOL_VERSION)!(JSON.parse(line))
         } catch (error) {
           socket.destroy()
           return finish(new Error(`ptyd sent a message this client cannot read: ${String(error)}`))

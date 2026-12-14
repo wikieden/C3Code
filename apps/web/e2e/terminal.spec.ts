@@ -133,16 +133,40 @@ test("says when typed text may not have arrived, and does not send it again", as
   await expect.poll(() => typed(page)).toBe("b")
 })
 
-test("questions in old output are not answered; a new one is", async ({ page }) => {
+test("the screen never answers a program's questions, old or new: ptyd does (O3)", async ({ page }) => {
   await open(page, "terminal")
   await print(page, "\u001b[6n\u001b[c")
   await openAgent(page)
   await page.getByRole("tab", { name: "终端" }).click()
   await expect(page.locator("[data-terminal=live]")).toBeVisible()
-  expect(await typed(page)).toBe("")
   await world(page, `${TERMINAL}.echo = false`)
-  await print(page, "\u001b[5n")
-  await expect.poll(() => typed(page)).toBe("\\u001b[0n")
+  // Status, cursor, terminal kind and version, a mode, a setting, and colours.
+  await print(
+    page,
+    "\u001b[5n\u001b[6n\u001b[>c\u001b[>q\u001b[?2004$p\u001bP$qm\u001b\\\u001b]11;?\u0007\u001b]4;1;?\u0007",
+  )
+  // Typing still goes through, after all of it.
+  await input(page).focus()
+  await page.keyboard.type("z")
+  await expect.poll(() => typed(page)).toBe("z")
+})
+
+test("modes set in output that was dropped are set again on the screen (O3)", async ({ page }) => {
+  await open(page, "terminal")
+  // The program turned bracketed paste on long ago; ptyd no longer has that output.
+  await world(
+    page,
+    `const t = ${TERMINAL}; t.print("\\u001b[?2004h" + "x".repeat(50)); t.forget(t.kept.length - 20); t.modes = { privateModes: { "2004": true }, keypad: false }; t.echo = false`,
+  )
+  await openAgent(page)
+  await page.getByRole("tab", { name: "终端" }).click()
+  await expect(page.locator("[data-terminal=live]")).toBeVisible()
+  await input(page).evaluate((el) => {
+    const data = new DataTransfer()
+    data.setData("text/plain", "hi")
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }))
+  })
+  await expect.poll(() => typed(page)).toBe("\\u001b[200~hi\\u001b[201~")
 })
 
 test("output cannot open links, change the page or leave the terminal", async ({ page, context }) => {

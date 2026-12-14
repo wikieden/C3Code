@@ -11,6 +11,7 @@ import "@xterm/xterm/css/xterm.css"
 import { T } from "../text/zh.ts"
 import type { Opened, Screen } from "./feed.ts"
 import { cleanPaste } from "./input.ts"
+import { restoreModes } from "./modes.ts"
 
 /** How long no output may be lost before the program is asked to draw its screen again. */
 const REDRAW_AFTER_MS = 300
@@ -23,6 +24,33 @@ export interface ScreenHandlers {
   readonly redraw: (cols: number, rows: number) => void
   /** The user pressed the key that leaves the terminal. */
   readonly leave: () => void
+}
+
+/**
+ * O3: the screen never answers a program's questions to its terminal (what kind of terminal,
+ * where the cursor is, whether a mode is set, which colours): ptyd answers them once, for
+ * every window and for none (apps/ptyd/src/screen.ts). Otherwise a terminal open in two
+ * windows would get two answers, and an answer could arrive as typing. Each handler returns
+ * true, so xterm.js does nothing more with the question.
+ */
+const silence = (terminal: Terminal) => {
+  const parser = terminal.parser
+  const csi: ReadonlyArray<Parameters<typeof parser.registerCsiHandler>[0]> = [
+    { final: "c" }, // primary device attributes
+    { prefix: ">", final: "c" }, // secondary
+    { prefix: "=", final: "c" }, // tertiary
+    { final: "n" }, // status and cursor position reports
+    { prefix: "?", final: "n" },
+    { intermediates: "$", final: "p" }, // mode reports
+    { prefix: "?", intermediates: "$", final: "p" },
+    { prefix: ">", final: "q" }, // terminal name and version
+    { prefix: "?", final: "u" }, // keyboard protocol flags
+  ]
+  for (const id of csi) parser.registerCsiHandler(id, () => true)
+  parser.registerDcsHandler({ intermediates: "$", final: "q" }, () => true) // setting reports
+  parser.registerDcsHandler({ intermediates: "+", final: "q" }, () => true) // capability reports
+  // Colour questions end in "?"; a program setting a colour is left to xterm.js.
+  for (const osc of [4, 10, 11, 12]) parser.registerOscHandler(osc, (data) => data.split(";").includes("?"))
 }
 
 const theme = (): ITheme => {
@@ -65,6 +93,7 @@ export class XtermScreen implements Screen {
     terminal.loadAddon(this.fitter)
     terminal.attachCustomKeyEventHandler((event) => this.key(event))
     terminal.onData(handlers.type)
+    silence(terminal)
     terminal.open(box)
     terminal.textarea?.setAttribute("aria-describedby", describedBy)
 
@@ -126,7 +155,9 @@ export class XtermScreen implements Screen {
       this.terminal.reset()
       this.terminal.resize(frame.cols, frame.rows)
     }
-    await this.print(again && frame.reset ? WIPE + frame.data : frame.data)
+    // O3: output that set modes (bracketed paste, the alternate screen) may have been dropped.
+    const modes = frame.truncated ? restoreModes(frame.modes) : ""
+    await this.print((again && frame.reset ? WIPE : "") + modes + frame.data)
   }
 
   print(data: string): Promise<void> {

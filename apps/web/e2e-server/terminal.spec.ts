@@ -1,13 +1,13 @@
 /**
  * O2 on the real thing: the built interface under the server's own Content-Security-Policy, a
- * real C3Code server and a real ptyd, in Chromium and WebKit. Until O3 agents run in chat, so
- * the tests open a terminal as the simulated worker's themselves.
+ * real C3Code server and a real ptyd, in Chromium and WebKit. Most tests open a terminal as the
+ * simulated worker's themselves; the last one (O3) has the server start the worker's CLI in one.
  */
 import { expect, test, type Page } from "@playwright/test"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { plan, task, World } from "../../server/test/harness.ts"
-import { openTerminal, startTestPtyd, type TestPtyd } from "../../server/test/terminalWorld.ts"
+import { openTerminal, startTestPtyd, stopWorldPtyd, type TestPtyd } from "../../server/test/terminalWorld.ts"
 import { errorsOf, focused } from "../e2e/helpers.ts"
 
 const DIST = resolve(import.meta.dirname, "../dist")
@@ -18,6 +18,7 @@ let worker = ""
 test.afterEach(async () => {
   await ptyd?.stop()
   ptyd = null
+  if (world !== null) await stopWorldPtyd(world)
   await world?.cleanup()
   world = null
 })
@@ -263,4 +264,48 @@ test("the terminal outlives a server restart, and nothing is opened again after 
   expect(await focused(page)).toBe("终端输入")
   await page.keyboard.press("Escape")
   await expect(page.locator(".panel")).toHaveCount(0)
+})
+
+test("O3: a chat lead with a worker in a terminal: the worker's own CLI shows in its tab and takes typing", async ({
+  page,
+}) => {
+  const fake = {
+    command: process.execPath,
+    args: [resolve(import.meta.dirname, "../../server/test/fixtures/fake-terminal-cli.mjs")],
+  }
+  const terminalTask = {
+    taskId: "api",
+    goal: "goal of api",
+    scope: ["src/api"],
+    doneWhen: "api works",
+    provider: "claude" as const,
+  }
+  const w = (world = new World({ plan: plan([terminalTask]), lifetimeMs: 120_000 }))
+  const log = join(w.dir, "cli.jsonl")
+  await w.start({
+    webDir: DIST,
+    extraProviders: { claude: fake },
+    terminal: { workers: { claude: fake } },
+    providerEnv: { claude: { FAKE_CLI_LOG: log } },
+  })
+  await w.begin()
+  const team = await w.untilTeam("the worker to run", (t) => t.agents["w-api"]?.process === "running")
+  expect(team.agents["w-api"]?.runtime).toBe("terminal")
+  expect(team.agents.lead?.runtime).toBe("chat")
+  await openTab(page, w)
+  await expect(page.locator("[data-terminal=live]")).toBeVisible()
+  await expect(rows(page)).toContainText("thinking")
+  await input(page).focus()
+  await page.keyboard.type("hello")
+  const typed = () =>
+    existsSync(log)
+      ? readFileSync(log, "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map((l) => JSON.parse(l) as { event: string; data?: string })
+          .filter((e) => e.event === "input")
+          .map((e) => e.data)
+          .join("")
+      : ""
+  await expect.poll(typed).toBe("hello")
 })

@@ -21,6 +21,7 @@ import {
   PTYD_PROTOCOL_VERSION,
   PtydRequest,
   type PtydMessage,
+  type PtydMessageV1,
   type PtySignal,
   StrictParse,
   type TerminalInfo,
@@ -28,6 +29,7 @@ import {
 import { OutputBuffer } from "./buffer.ts"
 import { publish, type Published } from "./endpoint.ts"
 import { readLines, writeLine } from "./lines.ts"
+import { Screen } from "./screen.ts"
 
 export interface DaemonOptions {
   readonly socket: string
@@ -49,8 +51,11 @@ export const DEFAULTS = {
 const SPOKEN = [PTYD_PROTOCOL_VERSION, ...PTYD_PREVIOUS_VERSIONS]
 
 interface Terminal {
-  info: TerminalInfo
+  /** Without `modes`, which `infoOf` adds as they are now. */
+  info: Omit<TerminalInfo, "modes">
   readonly pty: pty.IPty
+  /** O3: answers the program's questions and remembers its modes (screen.ts). */
+  readonly screen: Screen
   readonly output: OutputBuffer
   readonly attached: Set<Connection>
   exitedAt: number | null
@@ -149,7 +154,11 @@ export class Daemon {
       connection.socket.destroy()
       return
     }
-    writeLine(connection.socket, message)
+    writeLine(connection.socket, connection.version === 1 ? toVersion1(message) : message)
+  }
+
+  private infoOf(terminal: Terminal): TerminalInfo {
+    return { ...terminal.info, modes: terminal.screen.current() }
   }
 
   private handle(connection: Connection, request: Exclude<PtydRequest, { _tag: "Hello" }>) {
@@ -157,7 +166,8 @@ export class Daemon {
     const failed = (reason: string) => this.send(connection, { _tag: "Failed", id, reason })
     const ok = () => this.send(connection, { _tag: "Ok", id })
     if (request._tag === "List") {
-      return this.send(connection, { _tag: "Listed", id, terminals: [...this.terminals.values()].map((t) => t.info) })
+      const terminals = [...this.terminals.values()].map((t) => this.infoOf(t))
+      return this.send(connection, { _tag: "Listed", id, terminals })
     }
     if (request._tag === "Shutdown") {
       const running = [...this.terminals.values()].some((t) => t.info.state === "running")
@@ -203,6 +213,9 @@ export class Daemon {
           end: 0,
         },
         pty: child,
+        screen: new Screen(request.cols, request.rows, (reply) => {
+          if (terminal.info.state === "running") terminal.pty.write(reply)
+        }),
         output: new OutputBuffer(this.limits.bufferChars),
         attached: new Set(),
         exitedAt: null,
@@ -211,6 +224,7 @@ export class Daemon {
       child.onData((data) => {
         const offset = terminal.output.end
         terminal.output.append(data)
+        terminal.screen.write(data)
         terminal.info = { ...terminal.info, end: terminal.output.end }
         for (const c of terminal.attached)
           this.send(c, { _tag: "Output", terminalId: terminal.info.terminalId, offset, data })
@@ -219,6 +233,7 @@ export class Daemon {
         const sig = signal === undefined || signal === 0 ? null : signal
         terminal.info = { ...terminal.info, state: "exited", exitCode: sig === null ? exitCode : null, signal: sig }
         terminal.exitedAt = Date.now()
+        terminal.screen.stopAnswering()
         for (const c of terminal.attached) {
           this.send(c, {
             _tag: "Exited",
@@ -231,7 +246,7 @@ export class Daemon {
         this.trimExited()
       })
       this.log(`terminal ${request.terminalId} started: ${request.file} (pid ${child.pid})`)
-      return this.send(connection, { _tag: "Opened", id, terminal: terminal.info })
+      return this.send(connection, { _tag: "Opened", id, terminal: this.infoOf(terminal) })
     }
     const terminal = this.terminals.get(request.terminalId)
     if (terminal === undefined) return failed(`no terminal ${request.terminalId}`)
@@ -239,7 +254,7 @@ export class Daemon {
       case "Attach": {
         const kept = terminal.output.since(request.from)
         terminal.attached.add(connection)
-        return this.send(connection, { _tag: "Attached", id, terminal: terminal.info, ...kept })
+        return this.send(connection, { _tag: "Attached", id, terminal: this.infoOf(terminal), ...kept })
       }
       case "Detach":
         terminal.attached.delete(connection)
@@ -251,6 +266,7 @@ export class Daemon {
       case "Resize":
         if (terminal.info.state !== "running") return failed(`terminal ${request.terminalId} has exited`)
         terminal.pty.resize(request.cols, request.rows)
+        terminal.screen.resize(request.cols, request.rows)
         terminal.info = { ...terminal.info, cols: request.cols, rows: request.rows }
         return ok()
       case "Signal":
@@ -260,6 +276,7 @@ export class Daemon {
       case "Forget":
         if (terminal.info.state === "running") return failed(`terminal ${request.terminalId} is still running`)
         this.terminals.delete(request.terminalId)
+        terminal.screen.dispose()
         return ok()
     }
   }
@@ -271,6 +288,7 @@ export class Daemon {
       .toSorted((a, b) => a.exitedAt! - b.exitedAt!)
     for (const old of exited.slice(0, Math.max(0, exited.length - this.limits.maxExited))) {
       this.terminals.delete(old.info.terminalId)
+      old.screen.dispose()
     }
   }
 
@@ -289,6 +307,25 @@ export class Daemon {
     // Not deleted on purpose (endpoint.ts): the next ptyd proves this one dead and replaces it.
     await new Promise<void>((done) => this.server.close(() => done()))
     this.resolveStopped()
+  }
+}
+
+/** The same message as version 1 had it: terminals without `modes`. */
+const strip = (info: TerminalInfo): Omit<TerminalInfo, "modes"> => {
+  const { modes, ...rest } = info
+  void modes
+  return rest
+}
+
+const toVersion1 = (message: PtydMessage): PtydMessageV1 => {
+  switch (message._tag) {
+    case "Opened":
+    case "Attached":
+      return { ...message, terminal: strip(message.terminal) }
+    case "Listed":
+      return { ...message, terminals: message.terminals.map(strip) }
+    default:
+      return message
   }
 }
 

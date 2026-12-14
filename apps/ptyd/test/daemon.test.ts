@@ -5,7 +5,9 @@
  */
 import { connect } from "node:net"
 import { afterEach, describe, expect, it } from "vitest"
-import { PTYD_PROTOCOL_VERSION } from "@c3code/contracts"
+import { join } from "node:path"
+import * as Schema from "effect/Schema"
+import { PTYD_PREVIOUS_VERSIONS, PTYD_PROTOCOL_VERSION, ptydMessageSchema, StrictParse } from "@c3code/contracts"
 import { PtydFailed, type PtydClient } from "../src/client.ts"
 import { baseEnv, collect, FAKE_AGENT, type Started, startPtyd, until } from "./helpers.ts"
 
@@ -163,7 +165,10 @@ describe("protocol versions", () => {
       s.on("close", () => done(text))
       s.on("connect", () => s.write(`${JSON.stringify({ _tag: "Hello", versions: [999] })}\n`))
     })
-    expect(JSON.parse(answer)).toMatchObject({ _tag: "Refused", versions: [PTYD_PROTOCOL_VERSION] })
+    expect(JSON.parse(answer)).toMatchObject({
+      _tag: "Refused",
+      versions: [PTYD_PROTOCOL_VERSION, ...PTYD_PREVIOUS_VERSIONS],
+    })
     expect(await started.client.list()).toEqual([])
   })
 
@@ -175,5 +180,74 @@ describe("protocol versions", () => {
       s.on("connect", () => s.write("not json\n"))
     })
     expect(await started.client.list()).toEqual([])
+  })
+})
+
+const ASKER = join(import.meta.dirname, "fixtures", "asker.mjs")
+
+/** Lines sent and received on a raw connection, for speaking an older version. */
+const raw = (socket: string) => {
+  const s = connect(socket)
+  const lines: Array<unknown> = []
+  let buffer = ""
+  s.on("data", (d) => {
+    buffer += d.toString()
+    for (let i = buffer.indexOf("\n"); i >= 0; i = buffer.indexOf("\n")) {
+      lines.push(JSON.parse(buffer.slice(0, i)))
+      buffer = buffer.slice(i + 1)
+    }
+  })
+  return { lines, send: (message: unknown) => s.write(`${JSON.stringify(message)}\n`), close: () => s.end() }
+}
+
+describe("O3: ptyd answers for the terminal and keeps its modes", () => {
+  it("answers a program's questions once, with no client watching, and reports the modes it set", async () => {
+    started = await startPtyd()
+    const { client, dir } = started
+    await client.open({
+      terminalId: "ask",
+      file: process.execPath,
+      args: [ASKER],
+      cwd: dir,
+      env: baseEnv(),
+      cols: 80,
+      rows: 24,
+    })
+    // Nobody is attached while it asks.
+    let kept = ""
+    await until(
+      () => {
+        void client.attach("ask").then((a) => (kept = a.data))
+        return kept.includes("answers=")
+      },
+      10_000,
+      "the answers",
+    )
+    const answers = JSON.parse(/answers=(".*?")\r/.exec(kept)![1]!) as string
+    // One answer to each question, from ptyd: what kind of terminal, and the cursor at row 3, column 5.
+    expect(answers).toBe("\x1b[?1;2c\x1b[3;5R")
+    const [info] = await client.list()
+    expect(info!.modes).toEqual({
+      privateModes: { "1049": true, "2004": true, "1006": true, "1000": false },
+      keypad: true,
+    })
+    await client.write("ask", "q")
+  })
+
+  it("speaks version 1 as released: the same messages without modes", async () => {
+    started = await startPtyd()
+    const { client, dir } = started
+    await sh(client, "old", dir)
+    const v1 = raw(started.socket)
+    v1.send({ _tag: "Hello", versions: [1] })
+    await until(() => v1.lines.length === 1, 5000, "Welcome")
+    expect(v1.lines[0]).toMatchObject({ _tag: "Welcome", version: 1 })
+    v1.send({ _tag: "List", id: 0 })
+    v1.send({ _tag: "Attach", id: 1, terminalId: "old", from: null })
+    await until(() => v1.lines.length >= 3, 5000, "the answers")
+    const decode = Schema.decodeUnknownSync(ptydMessageSchema(1))
+    for (const line of v1.lines.slice(1, 3)) expect(() => decode(line, StrictParse)).not.toThrow()
+    expect(JSON.stringify(v1.lines)).not.toContain("modes")
+    v1.close()
   })
 })

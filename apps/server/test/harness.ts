@@ -68,6 +68,12 @@ export interface ServerOptions {
   readonly exchange?: boolean
   /** M7: the built interface to serve at /. */
   readonly webDir?: string
+  /** O3: workers of these providers run in a terminal. */
+  readonly terminal?: {
+    readonly workers: Readonly<Record<string, { readonly command: string; readonly args?: ReadonlyArray<string> }>>
+    readonly access?: "full" | "ask" | undefined
+    readonly maxFirstTurn?: number
+  }
 }
 
 export class World {
@@ -131,6 +137,7 @@ export class World {
       capabilityOverrides: options.capabilityOverrides,
       launchCredentialTtlMs: options.launchCredentialTtlMs,
       webDir: options.webDir,
+      terminal: options.terminal,
     }
     writeFileSync(join(this.dir, "config.json"), JSON.stringify(config))
     rmSync(this.tokenPath, { force: true })

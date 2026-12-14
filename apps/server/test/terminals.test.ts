@@ -40,6 +40,7 @@ const standIn = (daemonId = "d1") => {
     signal: null,
     startedAt: "",
     end: state.start + state.kept.length,
+    modes: null,
   })
   let beforeAnswer: (() => void) | null = null
   const connection = {

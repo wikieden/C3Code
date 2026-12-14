@@ -9,7 +9,7 @@ import * as Schema from "effect/Schema"
 import { CommitId, Event, Id, Rejected, RepoPath, StrictParse, TaskId, UserRequest } from "./base.ts"
 import { ProviderInfo } from "./capabilities.ts"
 import { NoFields } from "./primitives.ts"
-import { TerminalSize } from "./ptyd.ts"
+import { TerminalModes, TerminalSize } from "./ptyd.ts"
 import { TeamView } from "./view.ts"
 
 export const TeamSnapshot = Schema.Struct({
@@ -75,6 +75,11 @@ export const TerminalFrame = Schema.Union([
     rows: Schema.Int,
     offset: Schema.Int,
     data: Schema.String,
+    /**
+     * O3: the modes the program has set, as ptyd keeps them (null from an older ptyd). When
+     * `truncated`, the screen sets them before `data`: the output that set them was dropped.
+     */
+    modes: Schema.NullOr(TerminalModes),
     /**
      * Output before this offset was printed before the watch began, and the rest is live. A page must not answer
      * questions in it (such as "what is the cursor position?"): the program asked them long

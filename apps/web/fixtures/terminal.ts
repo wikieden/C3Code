@@ -3,7 +3,7 @@
  * answers like the server (apps/server/src/app/terminals.ts), one frame at a time, and the
  * tests can drop connections, lose old output, stop ptyd and end the program.
  */
-import type { TerminalFrame, TerminalPosition } from "@c3code/contracts"
+import type { TerminalFrame, TerminalModes, TerminalPosition } from "@c3code/contracts"
 import type { CommandOutcome, WatchEnd } from "../src/data/backend.ts"
 
 interface Watcher {
@@ -23,6 +23,8 @@ export class MockTerminal {
   echo = true
   /** Makes the next write fail, as when the connection is lost in the middle. */
   failWrites = 0
+  /** The modes ptyd says the program set (O3); null as from an older ptyd. */
+  modes: TerminalModes | null = null
   private kept = ""
   private start = 0
   private exit: { readonly exitCode: number | null; readonly signal: number | null } | null = null
@@ -102,7 +104,7 @@ export class MockTerminal {
       const { daemonId, launchId, cols, rows } = this
       const opened = { daemonId, launchId, cols, rows, truncated, reset: wanted === null || truncated }
       at += data.length
-      await onFrame({ _tag: "Opened", ...opened, offset: at - data.length, data, liveFrom: at })
+      await onFrame({ _tag: "Opened", ...opened, offset: at - data.length, data, modes: this.modes, liveFrom: at })
       while (watcher.open && watcher.end === null) {
         const end = this.start + this.kept.length
         if (end > at) {

@@ -4,6 +4,7 @@
  * 2.1 rule 4).
  */
 import type { Capabilities } from "@c3code/contracts"
+import { type TerminalProgram, withTask } from "../terminal/program.ts"
 
 /**
  * Claude asks C3Code before each tool its settings send to the permission callback, and the
@@ -17,4 +18,16 @@ export const CLAUDE_CAPABILITIES: Capabilities = {
   denyNoteInReply: true,
   gateStrength: "full",
   roles: ["lead", "worker", "reviewer"],
+}
+
+/**
+ * O3: Claude Code in a terminal, with the user's own login. Full access is its
+ * `bypassPermissions` mode; the first time, Claude asks the user once in the terminal to
+ * accept it, and it asks whether to trust each new folder (C3Code writes nothing into
+ * Claude's own settings for it).
+ */
+export const CLAUDE_TERMINAL: TerminalProgram = {
+  args: ({ access, text }) => withTask(access === "full" ? ["--permission-mode", "bypassPermissions"] : [], text),
+  typedLead: "Read the messages from C3Code I paste below and act on them: ",
+  extraEnterMs: null,
 }

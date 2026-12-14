@@ -738,6 +738,13 @@
               },
               "tokenHash": {
                 "type": "string"
+              },
+              "runtime": {
+                "type": "string",
+                "enum": [
+                  "chat",
+                  "terminal"
+                ]
               }
             },
             "required": [
@@ -3224,6 +3231,13 @@
                   },
                   "tokenHash": {
                     "type": "string"
+                  },
+                  "runtime": {
+                    "type": "string",
+                    "enum": [
+                      "chat",
+                      "terminal"
+                    ]
                   }
                 },
                 "required": [
@@ -5825,6 +5839,13 @@
                         }
                       ]
                     },
+                    "runtime": {
+                      "type": "string",
+                      "enum": [
+                        "chat",
+                        "terminal"
+                      ]
+                    },
                     "pid": {
                       "anyOf": [
                         {
@@ -5993,6 +6014,7 @@
                     "taskId",
                     "process",
                     "launchId",
+                    "runtime",
                     "pid",
                     "startTime",
                     "ready",
@@ -7542,7 +7564,8 @@
                 "network-not-sandboxed",
                 "every-action-asks",
                 "content-to-deepseek",
-                "own-subagents-not-managed"
+                "own-subagents-not-managed",
+                "terminal-workers"
               ]
             }
           },
