@@ -14,7 +14,7 @@
  *
  * The page opens in your browser. Answer the program's questions yourself, in the worker's
  * Terminal tab. The program uses your own login; no API key is passed. Ctrl+C here ends the
- * run early. It ends by itself after --minutes (at most 10).
+ * run early. It ends by itself after --minutes (at most 30).
  *
  *   --check-only  checks everything that needs no program run, and starts nothing
  *   --stand-in    runs the fake CLI (test/fixtures/fake-terminal-cli.mjs) instead of the real
@@ -98,7 +98,7 @@ if (accessOption !== "ask" && accessOption !== "full")
   fail("use --access ask | full (full skips the program's approvals)")
 const access = accessOption as "ask" | "full"
 const minutes = Number(option("minutes") ?? "5")
-if (!Number.isFinite(minutes) || minutes < 1 || minutes > 10) fail("--minutes must be 1 to 10")
+if (!Number.isFinite(minutes) || minutes < 1 || minutes > 30) fail("--minutes must be 1 to 30")
 const checkOnly = argv.includes("--check-only")
 const replay = option("stand-in-replay")
 const standIn = argv.includes("--stand-in") || replay !== undefined
