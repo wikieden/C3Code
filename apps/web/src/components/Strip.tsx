@@ -9,6 +9,7 @@ import { useApp } from "../app/App.tsx"
 import { agentName, stripRows } from "../model/team.ts"
 import { STATUS, STATUS_ICON, T } from "../text/zh.ts"
 import { ConfirmStop } from "./Dialog.tsx"
+import { activityText } from "./TerminalState.tsx"
 
 const roomy = "(min-width: 821px) and (min-height: 700px)"
 const useRoomy = () =>
@@ -22,12 +23,12 @@ const useRoomy = () =>
   )
 
 export function Strip({ pendingCount }: { readonly pendingCount: number }) {
-  const { team, openPanel, act } = useApp()
+  const { team, openPanel, act, now } = useApp()
   const announce = useAnnounce()
   const wide = useRoomy()
   const [choice, setChoice] = useState<boolean | null>(null)
   const [confirming, setConfirming] = useState(false)
-  const rows = team === null ? [] : stripRows(team.team, team.entries)
+  const rows = team === null ? [] : stripRows(team.team, team.entries, now)
   const statuses = rows.map((r) => `${r.agent.id}:${r.status}`).join(",")
   const [last, setLast] = useState(statuses)
 
@@ -69,6 +70,7 @@ export function Strip({ pendingCount }: { readonly pendingCount: number }) {
               >
                 <span className="grow">
                   <span className="clip block">{agentName(team.team, row.agent)}</span>
+                  {row.terminal !== null && <span className="small clip block">{activityText(row.terminal)}</span>}
                   {row.detail !== null && <span className="small clip block">{T.processDetail(row.detail)}</span>}
                   {row.lastAt !== null && <span className="small">{T.strip.lastUpdate(T.time(row.lastAt))}</span>}
                 </span>

@@ -23,6 +23,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
+import { HOOK_PATH } from "../infra/hooks/script.ts"
 
 export const SESSION_COOKIE = "c3code_session"
 export const LAUNCH_CREDENTIAL_TTL_MS = 5 * 60_000
@@ -41,11 +42,13 @@ export const LAUNCH_SCRIPT_PATH = "/auth/launch.js"
  *   agent              a launch's own credential (Bearer), checked by the MCP route
  *   launch-credential  the one-time launch credential, exchanged for a session
  *   anyone             a fixed page or script with no data; only Host and Origin are checked
- * The Orca route adds "hook" (the hook token) for the hook endpoint.
+ *   hook               O4: a terminal launch's hook token (Bearer), checked by the hook route;
+ *                      it can report what its own CLI does, and nothing else
  */
-export type Caller = "user" | "agent" | "launch-credential" | "anyone"
+export type Caller = "user" | "agent" | "hook" | "launch-credential" | "anyone"
 export const ROUTE_CALLERS: Readonly<Record<string, Caller>> = {
   [AGENT_PATH]: "agent",
+  [HOOK_PATH]: "hook",
   [EXCHANGE_PATH]: "launch-credential",
   [LAUNCH_PATH]: "anyone",
   [LAUNCH_SCRIPT_PATH]: "anyone",

@@ -12,11 +12,11 @@ export function Sidebar({
   readonly current: string | null
   readonly onClose: () => void
 }) {
-  const { state, openTeam, team } = useApp()
+  const { state, openTeam, team, now } = useApp()
   const rows = [...state.teams.values()]
     .filter((t) => t.team.exists)
     .map((t) => {
-      const waiting = pendingItems(t.team, t.entries).length
+      const waiting = pendingItems(t.team, t.entries, now).length
       const active = t.team.status === "active" || t.team.status === "stopping"
       const finished =
         t.team.git?.save?.status === "saved" ||

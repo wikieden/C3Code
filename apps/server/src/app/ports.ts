@@ -225,6 +225,8 @@ export interface AgentRuntime {
   readonly adopt: (
     saved: ReadonlyArray<{ readonly teamId: string; readonly agent: Agent }>,
   ) => Effect.Effect<ReadonlyArray<string>>
+  /** O4, after a restart: every saved team was looked at, so what ended launches left can go. */
+  readonly recovered: Effect.Effect<void>
 }
 
 /**

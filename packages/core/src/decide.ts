@@ -19,6 +19,7 @@ import {
   type Team,
   toolsForRole,
 } from "@c3code/contracts"
+import { mayType, observeHook } from "./activity.ts"
 import { evolve } from "./evolve.ts"
 import { allMerged, MAX_REWORKS, reviewCurrent, taskGit, workerOf } from "./git.ts"
 import { intentsFor } from "./intents.ts"
@@ -545,6 +546,29 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context
       draft.add({ _tag: "AgentContinued", agentId: agent.id })
       return accept(draft.message(agent.id, "continue", continueBody(team, agent, false)).events)
     }
+    case "MarkIdle": {
+      const agent = own(team.agents, command.agentId)
+      if (agent === undefined || !isCurrentAgent(team, agent.id, command.launchId) || agent.runtime !== "terminal") {
+        return reject("this agent is not running in a terminal")
+      }
+      const launch = { agentId: agent.id, launchId: command.launchId }
+      if (agent.draft) draft.add({ _tag: "DraftObserved", ...launch, draft: false })
+      if (agent.activity?.state !== "idle") {
+        const { session = null, prompt = null } = agent.activity ?? {}
+        draft.add({
+          _tag: "ActivityObserved",
+          ...launch,
+          activity: { state: "idle", waitingFor: null, tool: null, source: "user", at: null, session, prompt },
+        })
+      }
+      if (agent.turn !== null) {
+        // Typed, but never seen to be taken: it may or may not have arrived.
+        const ids = team.messages.filter((m) => m.to === agent.id && m.delivery === "sending").map((m) => m.id)
+        if (ids.length > 0) draft.add({ _tag: "MessagesHeld", messageIds: ids, delivery: "unknown" })
+        draft.add({ _tag: "TurnEnded", ...launch, turnId: agent.turn.id, outcome: "interrupted" })
+      }
+      return accept(draft.events)
+    }
     case "DecideApproval": {
       if (team.status !== "active") return reject("the team is not active")
       const approval = team.approvals.find((a) => a.id === command.approvalId)
@@ -598,6 +622,9 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context
   }
 }
 
+/** O4: a terminal launch that may still report. Its first reports can come before its process is saved. */
+const watched = (a: Agent) => a.runtime === "terminal" && (a.process === "starting" || a.process === "running")
+
 /** An agent with a launch asked for, starting or running. */
 const atWork = (a: Agent) => a.process === "requested" || a.process === "starting" || a.process === "running"
 
@@ -643,7 +670,7 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
   const gitDecision = decideGitSystem(team, command)
   if (gitDecision !== null) return gitDecision
   // Only the user may continue an agent.
-  if (command._tag === "ContinueAgent") return reject("not a system command")
+  if (command._tag === "ContinueAgent" || command._tag === "MarkIdle") return reject("not a system command")
   if (!("launchId" in command) && command._tag !== "RecordWorktree") return reject("not a system command")
   if (!("agentId" in command)) return reject("not a system command")
   const agent = own(team.agents, command.agentId)
@@ -663,6 +690,7 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
       launchId: command.launchId,
       tokenHash: command.tokenHash,
       ...(command.runtime === "terminal" ? { runtime: "terminal" as const } : {}),
+      ...(command.hooks === undefined ? {} : { hooks: command.hooks }),
     })
     return accept(draft.events)
   }
@@ -748,6 +776,9 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
       if (!first && !agent.ready) return reject("this agent's tools have not been checked")
       if (agent.paused !== null) return reject("this agent is waiting for the user")
       if (agent.turn !== null) return reject("this agent is still working")
+      if (!first && agent.runtime === "terminal" && !mayType(agent)) {
+        return reject("this agent's terminal is not at an empty prompt")
+      }
       const queued = team.messages.filter((m) => m.to === agent.id && m.delivery === "queued")
       if (queued.length === 0) return reject("there is nothing to send")
       draft.add({
@@ -757,6 +788,15 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
         turnId: command.turnId,
         messageIds: queued.map((m) => m.id),
       })
+      // The user's word covers this one moment: with no hooks, nothing will say what comes next.
+      if (agent.activity?.source === "user") {
+        draft.add({
+          _tag: "ActivityObserved",
+          agentId: agent.id,
+          launchId: command.launchId,
+          activity: { ...agent.activity, state: "unknown" },
+        })
+      }
       return accept(
         draft.events,
         queued.map((m) => ({ id: m.id, kind: m.kind, body: m.body })),
@@ -791,6 +831,22 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
         }
       }
       return accept(draft.add({ _tag: "TurnEnded", ...launch, turnId, outcome }).events)
+    }
+    case "RecordHook": {
+      if (!watched(agent)) return reject("this agent is not running in a terminal")
+      return accept(observeHook(agent, command.launchId, command.fact, command.at))
+    }
+    case "RecordDraft":
+      if (!watched(agent)) return reject("this agent is not running in a terminal")
+      if (agent.draft) return accept([])
+      return accept(
+        draft.add({ _tag: "DraftObserved", agentId: agent.id, launchId: command.launchId, draft: true }).events,
+      )
+    case "RecordProgramStatus": {
+      if (!watched(agent)) return reject("this agent is not running in a terminal")
+      const { status, launchId } = command
+      if (agent.programStatus?.state === status.state && agent.programStatus.kind === status.kind) return accept([])
+      return accept(draft.add({ _tag: "ProgramStatusObserved", agentId: agent.id, launchId, status }).events)
     }
     case "RecordEnd":
       if (!mayBeAlive(agent.process)) return accept([])

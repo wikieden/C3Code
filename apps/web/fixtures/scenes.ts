@@ -4,6 +4,7 @@
  * playing commands through the server's own rules (world.ts), so no scene is a state the
  * server could not be in.
  */
+import type { HookSetup } from "@c3code/contracts"
 import { MockTerminal } from "./terminal.ts"
 import { DEFAULT_SCRIPT, type FileChange, GOAL, MockWorld, NO_PROCESSES, type Script } from "./world.ts"
 
@@ -83,6 +84,21 @@ const decideAll = (world: MockWorld) => {
     })
   }
   world.runUntilIdle()
+}
+
+/** O4: w-backend runs in a terminal, in the middle of its first turn. Returns its launch. */
+const inTerminal = (w: MockWorld, hooks: HookSetup): string => {
+  create(w)
+  w.terminalAgents.set(`${TEAM}/w-backend`, hooks)
+  holdWorkers(w)
+  approve(w)
+  w.runUntilIdle()
+  const launchId = w.snapshot(TEAM).team.agents["w-backend"]?.launchId
+  if (launchId == null) throw new Error("w-backend has no launch")
+  const terminal = new MockTerminal(launchId)
+  terminal.print("\u001b[1mreading\u001b[0m src/auth/login.ts\r\n\u001b[32mok\u001b[0m 3 files\r\n$ ")
+  w.terminals.set(`${TEAM}/w-backend`, terminal)
+  return launchId
 }
 
 /** The stop of each agent waits, so the team stays "stopping". */
@@ -401,16 +417,19 @@ export const SCENES = {
   terminal: {
     label: "在终端里运行的 agent",
     build: (w) => {
-      create(w)
-      w.hold(TEAM, "w-backend")
-      approve(w)
-      w.runUntilIdle()
-      const launchId = w.snapshot(TEAM).team.agents["w-backend"]?.launchId
-      if (launchId == null) throw new Error("w-backend has no launch")
-      const terminal = new MockTerminal(launchId)
-      terminal.print("\u001b[1mreading\u001b[0m src/auth/login.ts\r\n\u001b[32mok\u001b[0m 3 files\r\n$ ")
-      w.terminals.set(`${TEAM}/w-backend`, terminal)
+      const launchId = inTerminal(w, "installed")
+      w.system(TEAM, {
+        _tag: "RecordHook",
+        agentId: "w-backend",
+        launchId,
+        at: w.clock(),
+        fact: { _tag: "Prompt", session: "s1", prompt: "p1" },
+      })
     },
+  },
+  "terminal-no-hooks": {
+    label: "在终端里运行、没有装 hook 的 agent",
+    build: (w) => void inTerminal(w, "not-installed"),
   },
   unapproved: {
     label: "没有审批的操作（dsh）",

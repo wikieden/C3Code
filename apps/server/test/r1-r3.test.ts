@@ -226,7 +226,8 @@ describe("R2: migrating keeps the history, after a copy", () => {
       ALTER TABLE outbox DROP COLUMN attempt_count;
       ALTER TABLE outbox DROP COLUMN last_error;
       ALTER TABLE outbox DROP COLUMN available_at;
-      UPDATE projections SET team = json_remove(team, '$.effects');
+      UPDATE projections SET team = json_remove(team, '$.effects', '$.agents.lead.hooks',
+        '$.agents.lead.activity', '$.agents.lead.draft', '$.agents.lead.programStatus');
       PRAGMA user_version = 2;`)
     const events = (db.prepare("SELECT count(*) AS n FROM events").get() as { n: number }).n
     db.close()
@@ -247,6 +248,8 @@ describe("R2: migrating keeps the history, after a copy", () => {
     expect(loaded.unreadable).toEqual([])
     expect(loaded.events).toBe(events)
     expect(loaded.team.effects).toEqual([])
+    // O4 (version 4): an agent from before it reported nothing.
+    expect(loaded.team.agents.lead).toMatchObject({ hooks: null, activity: null, draft: false, programStatus: null })
     expect(loaded.outbox.map((e) => [e.intent._tag, e.status, e.attempts, e.lastError, e.availableAt])).toEqual([
       ["StartLaunch", "pending", 0, null, null],
     ])

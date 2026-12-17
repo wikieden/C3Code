@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect"
 import * as HttpRouter from "effect/http/HttpRouter"
 import * as Layer from "effect/Layer"
 import { type Caller, exchangeRoute, guard, ROUTE_CALLERS } from "./Security.ts"
+import { hookRoutes } from "./hook.ts"
 import { mcpRoutes } from "./mcp.ts"
 import { httpUserRoutes, rpcRoutes } from "./user.ts"
 import { webRoutes } from "./web.ts"
@@ -61,7 +62,12 @@ const recording = Layer.effect(HttpRouter.HttpRouter)(
   }),
 )
 
-export const routes = Layer.mergeAll(mcpRoutes, httpUserRoutes, rpcRoutes, exchangeRoute, webRoutes, guard).pipe(
-  Layer.provide(recording),
-  Layer.provideMerge(Layer.sync(RouteTable, () => [])),
-)
+export const routes = Layer.mergeAll(
+  mcpRoutes,
+  hookRoutes,
+  httpUserRoutes,
+  rpcRoutes,
+  exchangeRoute,
+  webRoutes,
+  guard,
+).pipe(Layer.provide(recording), Layer.provideMerge(Layer.sync(RouteTable, () => [])))

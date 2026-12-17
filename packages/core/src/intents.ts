@@ -1,6 +1,7 @@
 /**
  * The side effects (outbox intents) a state asks for. No I/O.
  */
+import { mayType } from "./activity.ts"
 import type { Agent, Intent, Team } from "@c3code/contracts"
 import { allMerged, taskGit, wantedMerge } from "./git.ts"
 import { hasEnded, own } from "./team.ts"
@@ -145,6 +146,8 @@ const wanted = (team: Team): ReadonlyArray<readonly [string, Intent]> => {
         agent.ready &&
         agent.paused === null &&
         agent.turn === null &&
+        // O4: into a terminal, only while the program is at an empty prompt.
+        (agent.runtime !== "terminal" || mayType(agent)) &&
         team.messages.some((m) => m.to === agent.id && m.delivery === "queued")
       ) {
         out.push([

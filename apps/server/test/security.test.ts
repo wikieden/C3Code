@@ -151,6 +151,7 @@ describe("C1, C6: every route", () => {
       const notUser = Object.fromEntries(t.table.filter((r) => r.caller !== "user").map((r) => [r.path, r.caller]))
       expect(notUser).toEqual({
         "/mcp": "agent",
+        "/hook": "hook",
         [EXCHANGE_PATH]: "launch-credential",
         [LAUNCH_PATH]: "anyone",
         [LAUNCH_SCRIPT_PATH]: "anyone",

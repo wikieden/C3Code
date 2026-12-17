@@ -11,18 +11,19 @@ import { useApp } from "../app/App.tsx"
 import { agentName, agentStatus, diffFiles, diffPartEnd, taskTitle } from "../model/team.ts"
 import { PROVIDER_NAME, ROLE_NAME, STATUS, STATUS_ICON, T } from "../text/zh.ts"
 import { ConfirmStopAgent } from "./Dialog.tsx"
+import { TerminalState } from "./TerminalState.tsx"
 import { TerminalTab } from "./TerminalTab.tsx"
 
 export type PanelView =
   | { readonly kind: "messages" }
-  | { readonly kind: "agent"; readonly agentId: string }
+  | { readonly kind: "agent"; readonly agentId: string; readonly tab?: "terminal" }
   | { readonly kind: "conflict" }
   | { readonly kind: "merged" }
 
 export function Panel({ view }: { readonly view: PanelView }) {
   const { team, closePanel } = useApp()
   const heading = useRef<HTMLHeadingElement>(null)
-  const key = view.kind === "agent" ? `agent:${view.agentId}` : view.kind
+  const key = view.kind === "agent" ? `agent:${view.agentId}:${view.tab ?? ""}` : view.kind
   useEffect(() => {
     heading.current?.focus()
   }, [key])
@@ -49,7 +50,9 @@ export function Panel({ view }: { readonly view: PanelView }) {
         </button>
       </header>
       {view.kind === "messages" && <Messages team={team.team} />}
-      {view.kind === "agent" && agent !== undefined && <AgentView team={team.team} agent={agent} />}
+      {view.kind === "agent" && agent !== undefined && (
+        <AgentView key={key} team={team.team} agent={agent} first={view.tab ?? "task"} />
+      )}
       {view.kind === "conflict" && <ConflictView />}
       {view.kind === "merged" && <Changes key={team.changes?.commit ?? ""} changes={team.changes} team={team.team} />}
     </aside>
@@ -95,12 +98,12 @@ function Messages({ team, only }: { readonly team: Team; readonly only?: string 
 const TABS = ["task", "messages", "changes", "terminal", "process"] as const
 type Tab = (typeof TABS)[number]
 
-function AgentView({ team, agent }: { readonly team: Team; readonly agent: Agent }) {
-  const { act } = useApp()
-  const [tab, setTab] = useState<Tab>("task")
+function AgentView({ team, agent, first }: { readonly team: Team; readonly agent: Agent; readonly first: Tab }) {
+  const { act, now } = useApp()
+  const [tab, setTab] = useState<Tab>(first)
   const [confirming, setConfirming] = useState(false)
   const refs = useRef<Record<string, HTMLButtonElement | null>>({})
-  const status = agentStatus(team, agent)
+  const status = agentStatus(team, agent, now)
   const task = team.approved?.plan.tasks.find((t) => t.taskId === agent.taskId)
   const stoppable =
     agent.role !== "lead" &&
@@ -175,16 +178,20 @@ function AgentView({ team, agent }: { readonly team: Team; readonly agent: Agent
         {tab === "messages" && (
           <>
             <Messages team={team} only={agent.id} />
+            <TerminalState team={team} agent={agent} />
             {agent.role !== "lead" && team.status === "active" && <SendToAgent team={team} agent={agent} />}
           </>
         )}
         {tab === "changes" && <AgentChanges team={team} agent={agent} />}
         {tab === "terminal" && (
-          <TerminalTab
-            key={`${agent.id}:${agent.launchId ?? ""}`}
-            agent={agent}
-            onLeave={() => refs.current.terminal?.focus()}
-          />
+          <>
+            <TerminalState team={team} agent={agent} />
+            <TerminalTab
+              key={`${agent.id}:${agent.launchId ?? ""}`}
+              agent={agent}
+              onLeave={() => refs.current.terminal?.focus()}
+            />
+          </>
         )}
         {tab === "process" && (
           <>

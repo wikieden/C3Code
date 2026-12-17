@@ -3,7 +3,10 @@
  * runtime/chat/realAdapters.ts. Only what Claude really does is declared (ARCHITECTURE-PLAN.md
  * 2.1 rule 4).
  */
-import type { Capabilities } from "@c3code/contracts"
+import type { Capabilities, HookFact } from "@c3code/contracts"
+import { homedir } from "node:os"
+import { join } from "node:path"
+import { field, type HookDefinition } from "../terminal/hooks.ts"
 import { type TerminalProgram, withTask } from "../terminal/program.ts"
 
 /**
@@ -20,6 +23,92 @@ export const CLAUDE_CAPABILITIES: Capabilities = {
   roles: ["lead", "worker", "reviewer"],
 }
 
+/** Claude's tools that ask the user something; their permission question is that question. */
+const ASKING_TOOLS: ReadonlySet<string> = new Set(["AskUserQuestion", "ExitPlanMode"])
+
+/**
+ * O4: what one call of Claude Code's hook means (its hooks reference, 2.1.337). A call with an
+ * `agent_id` is from a subagent: its questions open in this terminal, but its work is not the
+ * turn. `Interrupt` is the only call after Esc, and needs 2.1.335.
+ */
+export const claudeHookFact = (payload: unknown): HookFact | null => {
+  const session = field(payload, "session_id")
+  if (session === null) return null
+  const prompt = field(payload, "prompt_id")
+  const tool = field(payload, "tool_name")
+  const subagent = field(payload, "agent_id") !== null
+  const asks = tool !== null && ASKING_TOOLS.has(tool)
+  switch (field(payload, "hook_event_name")) {
+    case "SessionStart": {
+      const source = field(payload, "source")
+      return { _tag: "Session", session, switched: source !== "startup" && source !== "compact" }
+    }
+    case "SessionEnd":
+      return { _tag: "SessionEnd", session }
+    case "UserPromptSubmit":
+      return subagent ? null : { _tag: "Prompt", session, prompt }
+    case "PreToolUse":
+      if (asks) return { _tag: "Ask", session, waitingFor: "question", tool }
+      return subagent ? null : { _tag: "ToolStart", session, closes: false }
+    case "PermissionRequest":
+      return { _tag: "Ask", session, waitingFor: asks ? "question" : "permission", tool }
+    case "PostToolUse":
+    case "PostToolUseFailure":
+      return { _tag: "ToolEnd", session, tool }
+    case "PostToolBatch":
+      return subagent ? null : { _tag: "ToolEnd", session, tool: null }
+    case "Elicitation":
+      return { _tag: "Ask", session, waitingFor: "question", tool: null }
+    case "ElicitationResult":
+      return { _tag: "ToolEnd", session, tool: null }
+    case "Stop":
+      return subagent ? null : { _tag: "TurnEnd", session, prompt, outcome: "completed" }
+    case "StopFailure":
+      return subagent ? null : { _tag: "TurnEnd", session, prompt, outcome: "failed" }
+    case "Interrupt":
+      return { _tag: "TurnEnd", session, prompt, outcome: "interrupted" }
+    case "Notification":
+      // Said a minute after Claude went idle: if the turn is still open here, its end was missed.
+      return field(payload, "notification_type") === "idle_prompt"
+        ? { _tag: "TurnEnd", session, prompt: null, outcome: "interrupted" }
+        : null
+    default:
+      return null
+  }
+}
+
+/** O4: Claude Code's hooks, in the user's own settings file. */
+export const CLAUDE_HOOKS: HookDefinition = {
+  minVersion: "2.1.335",
+  fact: claudeHookFact,
+  plan: (env) => ({
+    provider: "claude",
+    label: "Claude Code",
+    file: join(env.CLAUDE_CONFIG_DIR || join(env.HOME ?? homedir(), ".claude"), "settings.json"),
+    onlyKeys: null,
+    disabled: (settings) => settings.disableAllHooks === true,
+    events: [
+      ...[
+        "SessionStart",
+        "SessionEnd",
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PermissionRequest",
+        "PostToolUse",
+        "PostToolUseFailure",
+        "PostToolBatch",
+        "Elicitation",
+        "ElicitationResult",
+        "Stop",
+        "StopFailure",
+        "Interrupt",
+      ].map((name) => ({ name, timeout: 5 })),
+      { name: "Notification", matcher: "idle_prompt", timeout: 5 },
+    ],
+    approvals: null,
+  }),
+}
+
 /**
  * O3: Claude Code in a terminal, with the user's own login. Full access is its
  * `bypassPermissions` mode; the first time, Claude asks the user once in the terminal to
@@ -29,6 +118,7 @@ export const CLAUDE_CAPABILITIES: Capabilities = {
  * start, run 1).
  */
 export const CLAUDE_TERMINAL: TerminalProgram = {
+  hooks: CLAUDE_HOOKS,
   args: ({ access, text }) => withTask(["--permission-mode", access === "full" ? "bypassPermissions" : "manual"], text),
   typedLead: "Read the messages from C3Code I paste below and act on them: ",
   extraEnterMs: null,

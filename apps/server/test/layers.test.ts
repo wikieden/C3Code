@@ -8,7 +8,7 @@
  *   L5 transport/  RPC, HTTP, MCP, security checks
  *
  * A file may import its own layer and the layers below it, never above. main.ts (the
- * assembly root), cli.ts and init.ts may import anything; nothing may import them.
+ * assembly root), cli.ts, hooksCli.ts and init.ts may import anything; nothing may import them.
  * Every layer may import @c3code/core (L1).
  *
  * KNOWN listed the violations that existed when the rules were added (step A1); steps
@@ -24,7 +24,7 @@ const SRC = join(SERVER, "src")
 const CORE = resolve(SERVER, "../../packages/core/src")
 
 const LAYERS: Record<string, number> = { app: 2, infra: 3, runtime: 4, transport: 5 }
-const ROOT_FILES = new Set(["main.ts", "cli.ts", "init.ts"])
+const ROOT_FILES = new Set(["main.ts", "cli.ts", "hooksCli.ts", "init.ts"])
 const PROVIDER_NAMES = ["claude", "codex", "dsh", "antigravity"]
 
 /** Violations still allowed; see the header. Empty since step A5. */

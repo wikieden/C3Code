@@ -5,8 +5,12 @@
  * request, so the gate is "full"; the terminal runtime (Orca route) cannot hold Codex's
  * approvals and must not declare this.
  */
-import type { Capabilities } from "@c3code/contracts"
+import type { Capabilities, HookFact } from "@c3code/contracts"
+import { createHash } from "node:crypto"
 import { realpathSync } from "node:fs"
+import { homedir } from "node:os"
+import { join } from "node:path"
+import { field, type HookDefinition } from "../terminal/hooks.ts"
 import { type TerminalProgram, withTask } from "../terminal/program.ts"
 
 /** Codex asks by item; its `decline` has no field for a note, so the note is the next message. */
@@ -25,6 +29,123 @@ export const CODEX_OWN_SERVER = "codex"
 /** Codex's own MCP tools that only list the connected servers' resources. */
 export const CODEX_LISTINGS: ReadonlySet<string> = new Set(["list_mcp_resources", "list_mcp_resource_templates"])
 
+const realOrSame = (path: string) => {
+  try {
+    return realpathSync(path)
+  } catch {
+    return path
+  }
+}
+
+/**
+ * O4: what one call of Codex's hook means (its hook schemas, 0.174.0). Codex names its turns,
+ * so `turn_id` is the prompt. It starts no tool while it waits for a permission, so the next
+ * tool shows the question is closed. With full access it asks nothing.
+ */
+export const codexHookFact = (payload: unknown): HookFact | null => {
+  const session = field(payload, "session_id")
+  if (session === null) return null
+  const prompt = field(payload, "turn_id")
+  const tool = field(payload, "tool_name")
+  const subagent = field(payload, "agent_id") !== null
+  switch (field(payload, "hook_event_name")) {
+    case "SessionStart": {
+      const source = field(payload, "source")
+      return subagent ? null : { _tag: "Session", session, switched: source !== "startup" && source !== "compact" }
+    }
+    case "SessionEnd":
+      return subagent ? null : { _tag: "SessionEnd", session }
+    case "UserPromptSubmit":
+      return subagent ? null : { _tag: "Prompt", session, prompt }
+    case "PreToolUse":
+      return subagent ? null : { _tag: "ToolStart", session, closes: true }
+    case "PermissionRequest":
+      return field(payload, "permission_mode") === "bypassPermissions"
+        ? null
+        : { _tag: "Ask", session, waitingFor: "permission", tool }
+    case "PostToolUse":
+      return { _tag: "ToolEnd", session, tool }
+    case "Stop":
+      return subagent ? null : { _tag: "TurnEnd", session, prompt, outcome: "completed" }
+    case "Interrupt":
+      return subagent ? null : { _tag: "TurnEnd", session, prompt, outcome: "interrupted" }
+    default:
+      return null
+  }
+}
+
+const CODEX_EVENTS = [
+  { name: "SessionStart", timeout: 5 },
+  { name: "SessionEnd", timeout: 3 },
+  { name: "UserPromptSubmit", timeout: 5 },
+  { name: "PreToolUse", timeout: 5 },
+  { name: "PermissionRequest", timeout: 5 },
+  { name: "PostToolUse", timeout: 5 },
+  { name: "Stop", timeout: 5 },
+  // Codex allows these two at most 3 seconds.
+  { name: "Interrupt", timeout: 3 },
+] as const
+
+/** Codex's `event_name` in an approval: `PreToolUse` is `pre_tool_use`. */
+const snake = (event: string) => event.replace(/(?!^)([A-Z])/g, "_$1").toLowerCase()
+
+const sorted = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(sorted)
+    : typeof value === "object" && value !== null
+      ? Object.fromEntries(
+          Object.entries(value)
+            .toSorted(([a], [b]) => (a < b ? -1 : 1))
+            .map(([k, v]) => [k, sorted(v)]),
+        )
+      : value
+
+/**
+ * Codex's own hash of a hook it was told to trust (codex-rs hooks/src/engine/discovery.rs
+ * `hook_hash`, config/src/fingerprint.rs; checked against codex-cli 0.174.0): the SHA-256 of
+ * the hook as JSON with sorted keys.
+ */
+export const codexHookHash = (event: string, hook: { readonly command: string; readonly timeout: number }) =>
+  `sha256:${createHash("sha256")
+    .update(
+      JSON.stringify(
+        sorted({
+          event_name: snake(event),
+          hooks: [{ type: "command", command: hook.command, timeout: hook.timeout, async: false }],
+        }),
+      ),
+    )
+    .digest("hex")}`
+
+/**
+ * O4: Codex's hooks, in the user's own hooks file, and Codex's approval of each in its
+ * config.toml, as its own `/hooks` screen would write it when the user trusts them there.
+ */
+export const CODEX_HOOKS: HookDefinition = {
+  minVersion: "0.174.0",
+  fact: codexHookFact,
+  plan: (env) => {
+    const home = env.CODEX_HOME ? realOrSame(env.CODEX_HOME) : join(env.HOME ?? homedir(), ".codex")
+    const file = join(home, "hooks.json")
+    return {
+      provider: "codex",
+      label: "Codex",
+      file,
+      onlyKeys: ["description", "hooks"],
+      disabled: () => false,
+      events: CODEX_EVENTS,
+      approvals: {
+        file: join(home, "config.toml"),
+        table: ["hooks", "state"],
+        entry: (event, group, handler, hook) => ({
+          key: `${file}:${snake(event)}:${group}:${handler}`,
+          hash: codexHookHash(event, hook),
+        }),
+      },
+    }
+  },
+}
+
 /**
  * O3: Codex in a terminal, with the user's own login. Full access is its flag that skips
  * approvals and its sandbox. Ask access names Codex's asking policy and its worktree sandbox
@@ -34,6 +155,7 @@ export const CODEX_LISTINGS: ReadonlySet<string> = new Set(["list_mcp_resources"
  * ask whether to trust it.
  */
 export const CODEX_TERMINAL: TerminalProgram = {
+  hooks: CODEX_HOOKS,
   args: ({ access, cwd, text }) =>
     withTask(
       [
@@ -42,18 +164,11 @@ export const CODEX_TERMINAL: TerminalProgram = {
         `projects={${[...new Set([cwd, realOrSame(cwd)])].map((f) => `${JSON.stringify(f)}={trust_level="trusted"}`).join(",")}}`,
         ...(access === "full"
           ? ["--dangerously-bypass-approvals-and-sandbox"]
-          : ["--ask-for-approval", "on-request", "--sandbox", "workspace-write"]),
+          : // The user, not Codex's automatic reviewer, answers what it asks.
+            ["--ask-for-approval", "on-request", "--sandbox", "workspace-write", "-c", 'approvals_reviewer="user"']),
       ],
       text,
     ),
   typedLead: null,
   extraEnterMs: 1200,
-}
-
-const realOrSame = (path: string) => {
-  try {
-    return realpathSync(path)
-  } catch {
-    return path
-  }
 }

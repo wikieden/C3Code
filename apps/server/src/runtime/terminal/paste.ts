@@ -23,7 +23,10 @@ export const pasteSafe = (text: string): string =>
     // eslint-disable-next-line no-control-regex
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "")
 
-/** What is written to the terminal, in order, with the wait before each piece. */
+/**
+ * What is written to the terminal, in order, with the wait before each piece. A CLI's extra
+ * Enter (`extraEnterMs`) is not here: whether it may still be typed is decided then (runtime.ts).
+ */
 export const pasteSteps = (
   program: TerminalProgram,
   text: string,
@@ -33,7 +36,6 @@ export const pasteSteps = (
     data: `${program.typedLead === null ? "" : pasteSafe(program.typedLead)}${PASTE_START}${pasteSafe(text)}${PASTE_END}`,
   },
   { afterMs: ENTER_AFTER_MS, data: "\r" },
-  ...(program.extraEnterMs === null ? [] : [{ afterMs: program.extraEnterMs, data: "\r" }]),
 ]
 
 /** The part of a ptyd connection pasting needs. */
@@ -61,10 +63,9 @@ export const pasteReady = async (to: PasteTarget, launchId: string, withinMs: nu
 export const typePaste = async (
   to: PasteTarget,
   launchId: string,
-  program: TerminalProgram,
-  text: string,
+  steps: ReturnType<typeof pasteSteps>,
 ): Promise<boolean> => {
-  for (const step of pasteSteps(program, text)) {
+  for (const step of steps) {
     if (step.afterMs > 0) await new Promise((done) => setTimeout(done, step.afterMs))
     try {
       await to.write(launchId, step.data)

@@ -66,6 +66,10 @@ export const evolve = (team: Team, event: Event): Team => {
             detail: "",
             capabilities: event.capabilities,
             stopRequested: false,
+            hooks: null,
+            activity: null,
+            draft: false,
+            programStatus: null,
           },
         },
       }
@@ -83,6 +87,10 @@ export const evolve = (team: Team, event: Event): Team => {
         paused: null,
         detail: "",
         stopRequested: false,
+        hooks: null,
+        activity: null,
+        draft: false,
+        programStatus: null,
       })
     case "AgentStopRequested":
       return patchAgent(team, event.agentId, { stopRequested: true })
@@ -91,7 +99,14 @@ export const evolve = (team: Team, event: Event): Team => {
         process: "starting",
         launchId: event.launchId,
         runtime: event.runtime ?? "chat",
+        hooks: event.hooks ?? null,
       })
+    case "ActivityObserved":
+      return patchAgent(team, event.agentId, { activity: event.activity })
+    case "DraftObserved":
+      return patchAgent(team, event.agentId, { draft: event.draft })
+    case "ProgramStatusObserved":
+      return patchAgent(team, event.agentId, { programStatus: event.status })
     case "LaunchRunning": {
       // O3: a terminal launch has no MCP check to pass; its program running is all it can show.
       const terminal = own(team.agents, event.agentId)?.runtime === "terminal"

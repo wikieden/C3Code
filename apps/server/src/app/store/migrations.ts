@@ -47,6 +47,11 @@ const MIGRATIONS: ReadonlyArray<(sql: SqlClient.SqlClient) => Effect.Effect<unkn
       sql`ALTER TABLE outbox ADD COLUMN available_at TEXT`,
       sql`UPDATE projections SET team = json_set(team, '$.effects', json('[]'))`,
     ]),
+  // 4 (O4): what each terminal agent's hooks and terminal last reported. Older ones reported nothing.
+  (sql) => sql`UPDATE projections SET team = json_set(team, '$.agents', json((
+    SELECT json_group_object(key, json_set(value, '$.hooks', NULL, '$.activity', NULL,
+      '$.draft', json('false'), '$.programStatus', NULL))
+    FROM json_each(projections.team, '$.agents'))))`,
 ]
 
 export const LATEST_VERSION = MIGRATIONS.length

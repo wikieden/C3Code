@@ -152,7 +152,7 @@ describe("M7 step 8: the web data layer against the real M5 server, simulated ag
       () => {
         const state = team()
         if (state === undefined) return null
-        for (const item of pendingItems(state.team, state.entries)) {
+        for (const item of pendingItems(state.team, state.entries, Date.now())) {
           if (decided.has(item.id)) continue
           decided.add(item.id)
           if (item.kind === "approval") {

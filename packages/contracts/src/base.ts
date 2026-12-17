@@ -3,6 +3,7 @@
  * unknown field (such as a made-up `agentId` or `approved`) is rejected, never ignored.
  */
 import * as Schema from "effect/Schema"
+import { AgentActivity, type HookFact, HookSetup, ProgramStatus } from "./activity.ts"
 import { Capabilities } from "./capabilities.ts"
 import {
   ApprovalKind,
@@ -141,6 +142,11 @@ export const UserCommand = Schema.Union([
   Schema.TaggedStruct("StopAgent", { agentId: Id }),
   /** Continues one agent after a failed or interrupted turn. */
   Schema.TaggedStruct("ContinueAgent", { agentId: Id }),
+  /**
+   * O4: the user looked at a terminal agent and says it is at an empty prompt. Typing the
+   * next message is then allowed. A turn still open ends as interrupted.
+   */
+  Schema.TaggedStruct("MarkIdle", { agentId: Id, launchId: Schema.String }),
   /** Approves or declines one waiting request, once. There is no "for the session" (M3 plan 3.2). */
   Schema.TaggedStruct("DecideApproval", { approvalId: Id, approve: Schema.Boolean, note: Schema.NullOr(Text) }),
   Schema.TaggedStruct("StopTeam", {}),
@@ -212,6 +218,25 @@ export type SystemCommand =
       readonly tokenHash: string
       /** O3: absent means "chat". */
       readonly runtime?: AgentRuntimeKind | undefined
+      /** O4: whether its CLI's hooks were installed; terminal launches only. */
+      readonly hooks?: HookSetup | undefined
+    }
+  /** O4: a terminal agent's CLI called C3Code's hook. */
+  | {
+      readonly _tag: "RecordHook"
+      readonly agentId: string
+      readonly launchId: string
+      readonly at: string
+      readonly fact: HookFact
+    }
+  /** O4: keys went to a terminal agent's program, so its input box may hold text. */
+  | { readonly _tag: "RecordDraft"; readonly agentId: string; readonly launchId: string }
+  /** O4: the program's own status report (OSC 7501) changed. */
+  | {
+      readonly _tag: "RecordProgramStatus"
+      readonly agentId: string
+      readonly launchId: string
+      readonly status: ProgramStatus
     }
   | {
       readonly _tag: "RecordProcess"
@@ -482,7 +507,15 @@ export const Event = Schema.Union([
     tokenHash: Schema.String,
     /** O3: absent in events saved before it, which were all "chat". */
     runtime: Schema.optionalKey(AgentRuntimeKind),
+    /** O4: terminal launches since O4. */
+    hooks: Schema.optionalKey(HookSetup),
   }),
+  /** O4: a terminal agent's state changed, with who said so. Calls that change nothing are not saved. */
+  Schema.TaggedStruct("ActivityObserved", { ...launch, activity: AgentActivity }),
+  /** O4: its input box may hold text the user typed (true), or is empty again (false). */
+  Schema.TaggedStruct("DraftObserved", { ...launch, draft: Schema.Boolean }),
+  /** O4: the program's own status report changed. Shown, never acted on. */
+  Schema.TaggedStruct("ProgramStatusObserved", { ...launch, status: ProgramStatus }),
   Schema.TaggedStruct("LaunchRunning", { ...launch, pid: Schema.Int, startTime: Schema.String }),
   Schema.TaggedStruct("AgentEnded", {
     agentId: Id,

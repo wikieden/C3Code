@@ -7,6 +7,10 @@
  *     (M8) finds Claude Code, Codex and dsh, checks their versions and writes <folder>/config.json
  *     (default ~/.c3code). See src/init.ts.
  *
+ *   pnpm c3code hooks status|install|uninstall [claude|codex] [--dir <folder>] [--yes]
+ *     (O4) shows, adds or removes C3Code's hook in the user's global Claude Code and Codex
+ *     settings. It says what changes and asks first. See src/hooksCli.ts.
+ *
  *   pnpm c3code open <config.json>
  *     (M7 plan 3.1) opens the interface of a running server in the system browser. It reads the
  *     launch credential from the server's data directory (a file only this user can read) and
@@ -19,6 +23,9 @@ import { execFileSync, spawn } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { delimiter, join, resolve } from "node:path"
+import { hooksCommand } from "./hooksCli.ts"
+import { CLAUDE_HOOKS } from "./runtime/providers/claude.ts"
+import { CODEX_HOOKS } from "./runtime/providers/codex.ts"
 import { findDsh } from "./runtime/providers/dsh.ts"
 import { checkVersion, makeGit } from "./infra/git/runner.ts"
 import { buildConfig, CLAUDE_AUTHS, CLAUDE_KEY_ENV, type ClaudeAuth, type Found } from "./init.ts"
@@ -35,22 +42,69 @@ const fail = (message: string): never => {
 const USAGE = [
   "usage: pnpm c3code init --repo <path> [--claude-model <id>] [--codex-model <id>] [--dir <folder>] [--port <n>]",
   "                        [--claude-cli <path>] [--codex-cli <path>] [--claude-auth api-key|subscription] [--force]",
+  "       pnpm c3code hooks status|install|uninstall [claude|codex] [--dir <folder>] [--yes]",
   "       pnpm c3code open <config.json>",
 ].join("\n")
 
 const [command, ...rest] = process.argv.slice(2)
 
-if (command === "init") {
-  const option = (name: string) => {
-    const at = rest.indexOf(`--${name}`)
-    return at === -1 ? undefined : rest[at + 1]
+const option = (name: string) => {
+  const at = rest.indexOf(`--${name}`)
+  return at === -1 ? undefined : rest[at + 1]
+}
+const c3Home = () => resolve(option("dir") ?? join(homedir(), ".c3code"))
+
+/** Looks for a CLI where its installer puts it, then on the login shell's PATH. */
+const finder = (path: string) => {
+  const home = homedir()
+  const onPath = (name: string) =>
+    path
+      .split(delimiter)
+      .filter((d) => d !== "")
+      .map((d) => join(d, name))
+      .find((p) => existsSync(p)) ?? null
+  const find = (name: "claude" | "codex"): Found => {
+    const given = option(`${name}-cli`)
+    const at =
+      given !== undefined ? resolve(given) : existsSync(CLI_PLACES(home)[name]) ? CLI_PLACES(home)[name] : onPath(name)
+    if (at === null || !existsSync(at)) return { path: null, version: null }
+    try {
+      const version = execFileSync(realpathSync(at), ["--version"], {
+        encoding: "utf8",
+        timeout: 20_000,
+        env: { PATH: path, HOME: home },
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim()
+      return { path: at, version }
+    } catch {
+      return { path: at, version: null }
+    }
   }
+  return { onPath, find }
+}
+
+if (command === "hooks") {
+  const [action, name] = rest
+  if (action !== "status" && action !== "install" && action !== "uninstall") fail(USAGE)
+  // The user's login shell says where the CLIs keep their settings (CLAUDE_CONFIG_DIR, CODEX_HOME).
+  const { env } = await captureShellEnv()
+  const { find } = finder(env.PATH ?? "")
+  const all = [
+    { name: "claude", definition: CLAUDE_HOOKS, version: () => find("claude").version },
+    { name: "codex", definition: CODEX_HOOKS, version: () => find("codex").version },
+  ]
+  const wanted = name === undefined || name.startsWith("--") ? all : all.filter((c) => c.name === name)
+  if (wanted.length === 0) fail(USAGE)
+  process.exit(await hooksCommand(action, wanted, { dir: c3Home(), env, yes: rest.includes("--yes") }))
+}
+
+if (command === "init") {
   if (!nodeSupported(process.version)) fail(`C3Code needs Node ${MIN_NODE} or later, not ${process.version}.`)
   const repoArg = option("repo")
   if (repoArg === undefined) fail(USAGE)
   const repo = resolve(repoArg!)
   const home = homedir()
-  const dir = resolve(option("dir") ?? join(home, ".c3code"))
+  const dir = c3Home()
   // Through C3Code's git runner, as every git call (M6 2.3).
   const git = makeGit({ workRoot: join(dir, "agents") })
   const tooOld = await checkVersion(git, repo)
@@ -76,29 +130,7 @@ if (command === "init") {
   // The user's login shell, as the agents will see it: its PATH finds the CLIs.
   const shell = await captureShellEnv()
   const path = shell.env.PATH ?? ""
-  const onPath = (name: string) =>
-    path
-      .split(delimiter)
-      .filter((d) => d !== "")
-      .map((d) => join(d, name))
-      .find((p) => existsSync(p)) ?? null
-  const find = (name: "claude" | "codex"): Found => {
-    const given = option(`${name}-cli`)
-    const at =
-      given !== undefined ? resolve(given) : existsSync(CLI_PLACES(home)[name]) ? CLI_PLACES(home)[name] : onPath(name)
-    if (at === null || !existsSync(at)) return { path: null, version: null }
-    try {
-      const version = execFileSync(realpathSync(at), ["--version"], {
-        encoding: "utf8",
-        timeout: 20_000,
-        env: { PATH: path, HOME: home },
-        stdio: ["ignore", "pipe", "ignore"],
-      }).trim()
-      return { path: at, version }
-    } catch {
-      return { path: at, version: null }
-    }
-  }
+  const { onPath, find } = finder(path)
 
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const dsh = onPath("dsh") === null ? null : findDsh(path, dir)
