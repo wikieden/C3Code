@@ -39,7 +39,7 @@ const sameState = (a: AgentActivity | null, b: AgentActivity) =>
  * The events one hook call leads to; none if it changes nothing or does not count.
  *
  * A launch belongs to the first session that reports. An agent that runs another agent
- * (`claude -p`, `codex exec`) passes its environment on, so that agent's hooks arrive here
+ * passes its environment on, so that agent's hooks arrive here
  * too, with another session: they must not end this agent's turn. The launch follows the
  * program to a new session only when the program itself moved there while nothing ran.
  *
