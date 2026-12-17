@@ -203,22 +203,34 @@ function AgentView({ team, agent }: { readonly team: Team; readonly agent: Agent
               )}
             </dl>
             <h3>{T.panel.capabilities}</h3>
-            <dl className="facts">
-              <dt>{T.capability.gate}</dt>
-              <dd data-gate={caps.gateStrength}>
-                <code>{caps.gateStrength}</code> · {T.gate[caps.gateStrength]}
-              </dd>
-              <dt>{T.capability.resume}</dt>
-              <dd>{caps.resumesSession ? T.capability.resumeYes : T.capability.resumeNo}</dd>
-              <dt>{T.capability.midTurn}</dt>
-              <dd>{T.capability.midTurnNo}</dd>
-              <dt>{T.capability.approvals}</dt>
-              <dd>{caps.approvalKinds.map((k) => T.approvalKind[k]).join("、")}</dd>
-              <dt>{T.capability.denyNote}</dt>
-              <dd>{caps.denyNoteInReply ? T.capability.denyNoteInReply : T.capability.denyNoteNext}</dd>
-              <dt>{T.capability.roles}</dt>
-              <dd>{caps.roles.map((r) => ROLE_NAME[r]).join("、")}</dd>
-            </dl>
+            {agent.runtime === "terminal" ? (
+              // O3: what the adapter declares is for the chat runtime; in a terminal C3Code approves nothing.
+              <dl className="facts">
+                <dt>{T.capability.gate}</dt>
+                <dd data-gate="terminal">{T.terminalAgent.gate}</dd>
+                <dt>{T.capability.resume}</dt>
+                <dd>{T.terminalAgent.resume}</dd>
+                <dt>{T.capability.midTurn}</dt>
+                <dd>{T.terminalAgent.midTurn}</dd>
+              </dl>
+            ) : (
+              <dl className="facts">
+                <dt>{T.capability.gate}</dt>
+                <dd data-gate={caps.gateStrength}>
+                  <code>{caps.gateStrength}</code> · {T.gate[caps.gateStrength]}
+                </dd>
+                <dt>{T.capability.resume}</dt>
+                <dd>{caps.resumesSession ? T.capability.resumeYes : T.capability.resumeNo}</dd>
+                <dt>{T.capability.midTurn}</dt>
+                <dd>{T.capability.midTurnNo}</dd>
+                <dt>{T.capability.approvals}</dt>
+                <dd>{caps.approvalKinds.map((k) => T.approvalKind[k]).join("、")}</dd>
+                <dt>{T.capability.denyNote}</dt>
+                <dd>{caps.denyNoteInReply ? T.capability.denyNoteInReply : T.capability.denyNoteNext}</dd>
+                <dt>{T.capability.roles}</dt>
+                <dd>{caps.roles.map((r) => ROLE_NAME[r]).join("、")}</dd>
+              </dl>
+            )}
             {agent.role !== "lead" && (
               <>
                 <p className="small">{agent.stopRequested ? T.panel.stopRequested : T.panel.stopOneNote}</p>

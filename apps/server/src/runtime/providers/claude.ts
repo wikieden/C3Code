@@ -29,8 +29,7 @@ export const CLAUDE_CAPABILITIES: Capabilities = {
  * start, run 1).
  */
 export const CLAUDE_TERMINAL: TerminalProgram = {
-  args: ({ access, text }) =>
-    withTask(["--permission-mode", access === "full" ? "bypassPermissions" : "manual"], text),
+  args: ({ access, text }) => withTask(["--permission-mode", access === "full" ? "bypassPermissions" : "manual"], text),
   typedLead: "Read the messages from C3Code I paste below and act on them: ",
   extraEnterMs: null,
 }

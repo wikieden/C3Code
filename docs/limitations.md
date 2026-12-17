@@ -56,7 +56,6 @@
 - **第一次用完全访问时，Claude 还会再显示一次警告**，默认也是「No, exit」。你接受后，Claude 自己在 `~/.claude/settings.json` 里写入 `skipDangerousModePermissionPrompt`，以后在任何项目里都不再显示；删掉这一行就会恢复。Codex 没有这个警告，直接以完全访问开始。
 - **程序会加载你自己的设置**，包括你装的 MCP server 和插件（真实运行时 Codex 启动了你的 MCP server），完全访问下它们也能用。程序运行时会更新自己在 `~/.claude`、`~/.codex` 里的历史、缓存和状态文件。
 - **ask 模式下，选「Yes, and switch to accept edits」后，Claude 在这次会话里改文件就不再问。** 想每次都问，就选单独的「Yes」。Codex 的 ask 模式还没有真实运行过。
-- **「进程」标签里显示的能力是对话运行方式的**，对终端里的执行 agent 不准确，以终端里显示的模式为准。
 - **C3Code 还看不到终端 agent 做了什么**：不解析它的输出，收不到它的消息和结果（O4 的 hook、O5 的 `c3code` 命令才做）。它的回合一直显示为进行中，之后的消息留在队列里不发；程序退出时，C3Code 记为已中断。所以目前用终端 agent 的团队**不能自己走完流程**，只用于试用和测试。
 - 程序问终端的颜色（OSC 10/11）、版本（XTVERSION）和 kitty 键盘协议时没有回答，程序会用它的默认值。光标位置、设备属性等常见询问由 ptyd 回答，页面不回答。
 - server 重启后，仍在运行的终端 agent 继续运行，C3Code 接着看它；团队里其他 agent（例如对话里的主 agent）随 server 结束时，团队仍然变为已中断，由你决定。ptyd 停止时，终端里的程序都会结束，C3Code 记为已中断，**不自动重新启动**。

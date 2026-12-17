@@ -192,6 +192,7 @@ test("stop one agent from its panel; the team goes on; then continue it", async 
     .getByRole("button", { name: /在登录接口加上速率限制（Claude）/ })
     .click()
   await page.getByRole("tab", { name: "进程" }).click()
+  await expect(page.locator("[data-gate=full]")).toContainText("每条命令和改动都先问你")
   // From the keyboard: Safari does not focus a button on a click, so focus would have nowhere to return.
   await page.getByRole("button", { name: "停止这个 agent" }).focus()
   await page.keyboard.press("Enter")

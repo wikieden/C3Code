@@ -184,6 +184,12 @@ export const T = {
     denyNoteInReply: "放在回复里",
     denyNoteNext: "作为下一条消息发给它",
   },
+  /** The same rows for a worker that runs its own CLI in a terminal (O3). */
+  terminalAgent: {
+    gate: "C3Code 不审批它的命令和改动。默认是完全访问，它不会先问；配置成 ask 时，由它自己在「终端」里问你。",
+    resume: "C3Code 重启时，它会继续运行。停止后再继续，会开新会话，并带上团队的状态。",
+    midTurn: "现在还不会发给它，消息留在队列里。可以直接在「终端」里输入。",
+  },
   approvalKind: { command: "运行命令", "file-change": "修改文件", tool: "使用工具" } satisfies Record<
     ApprovalKind,
     string
