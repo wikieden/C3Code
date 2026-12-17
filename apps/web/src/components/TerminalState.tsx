@@ -2,7 +2,7 @@
  * O4: what the program in an agent's terminal is doing and who said so, why messages for it
  * wait, and what is missing when C3Code's hook does not report (ORCA-ROUTE-PLAN section 9).
  */
-import type { Agent, Team } from "@c3code/contracts"
+import type { Agent, Team, UserCommand } from "@c3code/contracts"
 import { useState } from "react"
 import { useApp } from "../app/App.tsx"
 import { canMarkIdle, holding, queuedFor, terminalState, type TerminalState as State } from "../model/activity.ts"
@@ -26,13 +26,13 @@ export function TerminalState({ team, agent }: { readonly team: Team; readonly a
   const { launchId } = agent
   const queued = queuedFor(team, agent)
   const why = holding(agent, state)
-  const held = why !== null && (queued > 0 || why === "draft")
+  const held = why !== null && (queued > 0 || why === "draft" || why === "paused")
   const offer = held && launchId !== null && team.status === "active" && canMarkIdle(agent, state, now)
   const missing = agent.hooks === null || agent.hooks === "installed" ? null : T.activity.setup[agent.hooks]
-  const markIdle = async () => {
-    if (launchId === null || busy) return
+  const run = async (command: UserCommand) => {
+    if (busy) return
     setBusy(true)
-    await act({ _tag: "MarkIdle", agentId: agent.id, launchId })
+    await act(command)
     setBusy(false)
   }
   return (
@@ -51,8 +51,21 @@ export function TerminalState({ team, agent }: { readonly team: Team; readonly a
         </p>
       )}
       {offer && (
-        <button className="btn sm self-start" disabled={busy} onClick={() => void markIdle()}>
+        <button
+          className="btn sm self-start"
+          disabled={busy}
+          onClick={() => void run({ _tag: "MarkIdle", agentId: agent.id, launchId })}
+        >
           {T.activity.markIdle}
+        </button>
+      )}
+      {why === "paused" && team.status === "active" && (
+        <button
+          className="btn sm self-start"
+          disabled={busy}
+          onClick={() => void run({ _tag: "ContinueAgent", agentId: agent.id })}
+        >
+          {T.tray.continueAgent}
         </button>
       )}
     </div>

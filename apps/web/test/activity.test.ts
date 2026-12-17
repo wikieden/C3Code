@@ -86,6 +86,15 @@ describe("an agent in a terminal (O4)", () => {
     expect(offered(2000)).toBe(true)
   })
 
+  it("after an interruption, waits until the user goes on with it, here or in the terminal", () => {
+    const t = terminal()
+    t.hook({ ...stop, outcome: "interrupted" })
+    expect(holding(t.agent(), t.state(0))).toBe("paused")
+    expect(canMarkIdle(t.agent(), t.state(0), AT)).toBe(false)
+    t.hook({ _tag: "Prompt", session: "s1", prompt: "p2" })
+    expect([t.agent().paused, holding(t.agent(), t.state(0))]).toEqual([null, "working"])
+  })
+
   it("without hooks, shows the terminal's own report as that, and never types by itself", () => {
     const t = terminal("terminal-no-hooks")
     expect(t.state(0)).toMatchObject({ state: "unknown", source: "none", at: null })

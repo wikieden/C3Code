@@ -157,6 +157,16 @@ describe("O4: nothing is typed over the user's own text", () => {
   })
 })
 
+describe("O4: after an interruption", () => {
+  it("the user going on with it in the terminal ends the pause; a nested session's prompt does not", () => {
+    const stopped = hook(say(working()), end("p1", "interrupted"))
+    expect(hook(stopped, { _tag: "Prompt", session: "nested", prompt: "x" }).agents.lead?.paused).toBe("interrupted")
+    const on = hook(stopped, prompt("p2"))
+    expect(on.agents.lead).toMatchObject({ paused: null, activity: { state: "working" } })
+    expect(sends(on, system, { _tag: "RecordHook", ...lead, at: AT, fact: end("p2") })).toBe(true)
+  })
+})
+
 describe("O4: reports that must not count", () => {
   it("an agent run inside the terminal cannot end this agent's turn or change its state", () => {
     const team = working()
@@ -205,9 +215,9 @@ describe("O4: without hooks", () => {
   it("nothing is typed by itself; the user's word ends the turn and allows one message", () => {
     const team = say(launched("not-installed"))
     expect(team.agents.lead).toMatchObject({ turn: { id: "t1" }, activity: null, hooks: "not-installed" })
-    let idled = apply(team, user, { _tag: "MarkIdle", ...lead })
-    expect(idled.agents.lead).toMatchObject({ turn: null, paused: "interrupted", activity: { source: "user" } })
-    idled = apply(idled, user, { _tag: "ContinueAgent", agentId: "lead" })
+    expect(sends(team, user, { _tag: "MarkIdle", ...lead })).toBe(true)
+    const idled = apply(team, user, { _tag: "MarkIdle", ...lead })
+    expect(idled.agents.lead).toMatchObject({ turn: null, paused: null, activity: { source: "user" } })
     const sent = apply(idled, system, { _tag: "BeginTurn", ...lead, turnId: "t2" })
     expect(sent.agents.lead?.activity).toMatchObject({ state: "unknown" })
   })

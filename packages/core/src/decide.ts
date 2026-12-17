@@ -565,7 +565,8 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context
         // Typed, but never seen to be taken: it may or may not have arrived.
         const ids = team.messages.filter((m) => m.to === agent.id && m.delivery === "sending").map((m) => m.id)
         if (ids.length > 0) draft.add({ _tag: "MessagesHeld", messageIds: ids, delivery: "unknown" })
-        draft.add({ _tag: "TurnEnded", ...launch, turnId: agent.turn.id, outcome: "interrupted" })
+        // At its prompt, it is done with the turn. "Interrupted" would hold the next messages back.
+        draft.add({ _tag: "TurnEnded", ...launch, turnId: agent.turn.id, outcome: "completed" })
       }
       return accept(draft.events)
     }

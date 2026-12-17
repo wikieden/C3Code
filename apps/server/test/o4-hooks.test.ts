@@ -141,6 +141,14 @@ describe.each(["claude", "codex"] as const)("O4: %s's hooks", (provider) => {
     await t.hook("Interrupt", { source: "user", reason: "stop" })
     const team = await t.w.untilTeam("the turn to end", (x) => t.worker(x).turn === null)
     expect(t.worker(team)).toMatchObject({ paused: "interrupted", activity: { state: "idle" } })
+    await t.say("after the interruption")
+    await typedByNow()
+    expect(t.input()).toBe("")
+    // The user goes on with it in the terminal, so C3Code may too.
+    await t.type("go on\r")
+    expect(t.worker(await activity(t, "working")).paused).toBe(null)
+    await t.hook("Stop")
+    await t.w.untilTeam("the message", (x) => delivery(x, "after the interruption") === "delivered")
   })
 
   it("an agent it runs itself cannot end its turn", async () => {
@@ -312,7 +320,10 @@ describe("O4: without hooks", () => {
   it("says they are not installed, shows the terminal's own report, and types nothing by itself", async () => {
     const t = await setup("claude", { install: false })
     await t.w.begin()
-    const team = await t.w.untilTeam("the program's report", (x) => t.worker(x)?.programStatus != null)
+    const team = await t.w.untilTeam(
+      "the turn and the program's report",
+      (x) => t.worker(x)?.programStatus != null && t.worker(x).turn?.phase === "active",
+    )
     expect(t.worker(team)).toMatchObject({
       hooks: "not-installed",
       activity: null,
@@ -325,8 +336,17 @@ describe("O4: without hooks", () => {
     await t.w.untilTeam("the last report", (x) => t.worker(x).programStatus?.state === "idle")
     await t.say("not by itself")
     await typedByNow()
-    expect(t.worker(await t.w.team()).turn?.phase).toBe("active")
+    const open = t.worker(await t.w.team())
+    expect(open.turn?.phase).toBe("active")
     expect(t.input()).toBe("")
+    // The user's word is enough for one message, and only one.
+    const markIdle = { _tag: "MarkIdle", agentId: "w-api", launchId: open.launchId! } as const
+    expect((await t.w.user(markIdle)).status).toBe(200)
+    await t.w.untilTeam("the message", (x) => delivery(x, "not by itself") === "delivered")
+    expect(t.input()).toContain("not by itself")
+    await t.say("another one")
+    await typedByNow()
+    expect(delivery(await t.w.team(), "another one")).toBe("queued")
   })
 })
 

@@ -49,8 +49,10 @@ export const nextActivityChange = (teams: ReadonlyArray<Team>, now: number): num
 }
 
 /** Why C3Code types nothing into this terminal now; null if it may. */
-export type Holding = "question" | "draft" | "working" | "not-known"
+export type Holding = "paused" | "question" | "draft" | "working" | "not-known"
 export const holding = (agent: Agent, state: TerminalState): Holding | null => {
+  // Its turn was interrupted or failed: it goes on when the user says so, here or in the terminal.
+  if (agent.paused !== null) return "paused"
   if (mayType(agent)) return null
   if (agent.activity?.state === "waiting") return "question"
   if (agent.activity?.state === "idle") return "draft"

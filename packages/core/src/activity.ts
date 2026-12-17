@@ -89,6 +89,8 @@ export const observeHook = (agent: Agent, launchId: string, fact: HookFact, at: 
       })
       // Submitting empties the input box.
       if (agent.draft) events.push({ _tag: "DraftObserved", ...launch, draft: false })
+      // The user stopped it, and now goes on with it in the terminal: no need to ask them again.
+      if (agent.paused !== null && agent.turn === null) events.push({ _tag: "AgentContinued", agentId: agent.id })
       // The message C3Code typed is the one submitted: the user's keys wait while it types.
       if (agent.turn?.phase === "sending") {
         const { id } = agent.turn

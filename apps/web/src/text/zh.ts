@@ -232,6 +232,7 @@ export const T = {
       "所以 C3Code 不知道它什么时候做完一轮，不会自动把消息打进终端。在 C3Code 文件夹里运行 pnpm c3code hooks install，之后启动的 agent 就会报告。",
     queued: (n: number) => `有 ${n} 条消息在排队。`,
     holding: {
+      paused: "它的上一轮被打断或失败了，所以 C3Code 先不发。在终端里接着对它说，或者按「让它继续」。",
       question: "终端里有问题等你回答。回答之前，C3Code 不会在那里输入。",
       draft: "你在终端的输入框里输入过内容。发送它，或者清空输入框再按下面的按钮，C3Code 才会输入。",
       working: "等它这一轮结束后再发。",
