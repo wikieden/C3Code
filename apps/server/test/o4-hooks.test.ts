@@ -295,16 +295,21 @@ describe("O4: the hook's files", () => {
     worlds.push(w)
     const script = join(w.dir, "agent-hooks", "hook.sh")
     mkdirSync(join(w.dir, "agent-hooks"))
-    const run = (env: Record<string, string>) => {
-      const ran = spawnSync("/bin/sh", ["-c", hookCommand(script, "claude")], {
-        // More than a pipe holds: a hook that did not read it would break the program's write.
-        input: "x".repeat(300_000),
+    const run = (env: Record<string, string>, command = hookCommand(script, "claude")) => {
+      // More than a pipe holds: a hook that did not read it would break the program's write, and
+      // pipefail reports that. The system writes it, not spawnSync's `input`: Node 24.22.3 once
+      // stopped in the middle of that and waited for ever, with the hook waiting for the rest.
+      const feed = 'set -o pipefail; head -c 300000 /dev/zero | /bin/sh -c "$1"'
+      const ran = spawnSync("/bin/bash", ["-c", feed, "feed", command], {
         env: { PATH: "/usr/bin:/bin", ...env },
         encoding: "utf8",
+        timeout: 20_000,
       })
       return [ran.status, ran.stdout, ran.stderr, ran.error]
     }
     const nothing = [0, "", "", undefined]
+    // This test does notice a hook that leaves its input unread.
+    expect(run({}, "exit 0")).not.toEqual(nothing)
     // The script is gone: for example C3Code's folder was deleted.
     expect(run({})).toEqual(nothing)
     expect(run({ C3_HOOK_CONFIG: join(w.dir, "x.curl") })).toEqual(nothing)
