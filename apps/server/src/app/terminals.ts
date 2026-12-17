@@ -8,7 +8,8 @@
  * without end: past MAX_WAITING the waiting output is dropped here and read again from ptyd,
  * which keeps a fixed amount per terminal (resource budget, COMBINED-DESIGN 1.3).
  *
- * Neither output nor typed text is written to the event store or a log.
+ * Neither output nor typed text is written to the event store or a log; O4 saves only that
+ * something was typed (terminalWatch.ts).
  *
  * O3: a launch's id is saved before its terminal opens (every step is saved before it is
  * done), so a page may ask for a terminal that does not exist yet, or before ptyd runs. While
@@ -24,6 +25,7 @@ import { own } from "@c3code/core"
 import { type TerminalConnection, TerminalHost } from "./ports.ts"
 import { Terminals } from "./services.ts"
 import { TeamStore } from "./store/TeamStore.ts"
+import { TerminalWatch } from "./terminalWatch.ts"
 
 /** Output waiting for one page, in characters, before it is dropped and read again from ptyd. */
 export const MAX_WAITING = 1024 * 1024
@@ -211,14 +213,15 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const store = yield* TeamStore
     const host = yield* TerminalHost
+    const terminalWatch = yield* TerminalWatch
 
-    const launchOfAgent = Effect.fnUntraced(function* (teamId: string, agentId: string) {
+    const agentOf = Effect.fnUntraced(function* (teamId: string, agentId: string) {
       const { team } = yield* store
         .snapshot(teamId)
         .pipe(Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die }))
       const agent = own(team.agents, agentId)
       if (agent === undefined) return yield* new Rejected({ reason: "no such agent" })
-      return agent.launchId
+      return agent
     })
 
     // One connection for typing and resizing, made when first needed.
@@ -247,10 +250,12 @@ export const layer = Layer.effect(
       agentId: string,
       launchId: string,
       request: (to: TerminalConnection) => Promise<void>,
+      /** What the user typed, if this is typing. */
+      keys: string | null = null,
     ) {
-      if ((yield* launchOfAgent(teamId, agentId)) !== launchId) {
-        return yield* new Rejected({ reason: "that launch has ended" })
-      }
+      const agent = yield* agentOf(teamId, agentId)
+      if (agent.launchId !== launchId) return yield* new Rejected({ reason: "that launch has ended" })
+      if (keys !== null) yield* terminalWatch.keys(teamId, agent, launchId, keys)
       yield* Effect.tryPromise({
         try: async () => {
           const to = await connection()
@@ -313,12 +318,17 @@ export const layer = Layer.effect(
       watch: (teamId, agentId, from) =>
         Stream.unwrap(
           Effect.gen(function* () {
-            const launchId = yield* launchOfAgent(teamId, agentId)
+            const { launchId } = yield* agentOf(teamId, agentId)
             if (launchId === null) return Stream.succeed<TerminalFrame>({ _tag: "Absent", reason: "no-terminal" })
             return readOrWait(teamId, agentId, launchId, from)
           }),
         ),
-      write: (teamId, agentId, launchId, data) => ask(teamId, agentId, launchId, (to) => to.write(launchId, data)),
+      // O4: never in the middle of a message C3Code types.
+      write: (teamId, agentId, launchId, data) =>
+        terminalWatch.typing(
+          launchId,
+          ask(teamId, agentId, launchId, (to) => to.write(launchId, data), data),
+        ),
       resize: (teamId, agentId, launchId, cols, rows) =>
         ask(teamId, agentId, launchId, (to) => to.resize(launchId, cols, rows)),
     } satisfies Context.Service.Shape<typeof Terminals>

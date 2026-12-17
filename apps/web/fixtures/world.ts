@@ -16,6 +16,7 @@ import {
   type Command,
   type Event,
   type GitWarning,
+  type HookSetup,
   type Intent,
   type Plan,
   type Provider,
@@ -140,6 +141,8 @@ export class MockWorld {
   onWork: (() => void) | null = null
   /** O2: simulated terminals, by "team/agent". */
   readonly terminals = new Map<string, MockTerminal>()
+  /** O4: the agents that start in a terminal, by "team/agent", and whether their hooks are installed. */
+  readonly terminalAgents = new Map<string, HookSetup>()
   clock: () => string
 
   constructor(clock: () => string = isoClock(Date.UTC(2026, 11, 6, 1, 0, 0), 7_000)) {
@@ -479,7 +482,20 @@ export class MockWorld {
     const agent = record.team.agents[agentId]
     if (agent?.process !== "requested" || record.team.status !== "active") return
     const launchId = `l${++record.launches}`
-    this.system(teamId, { _tag: "BeginLaunch", agentId, launchId, tokenHash: "simulated" })
+    const hooks = this.terminalAgents.get(`${teamId}/${agentId}`)
+    this.system(teamId, {
+      _tag: "BeginLaunch",
+      agentId,
+      launchId,
+      tokenHash: "simulated",
+      ...(hooks === undefined ? {} : { runtime: "terminal" as const, hooks }),
+    })
+    // A terminal's first turn is on its command line, so it is begun before the program starts.
+    const turnId = `t${record.turns + 1}`
+    if (hooks !== undefined) {
+      record.turns++
+      this.system(teamId, { _tag: "BeginTurn", agentId, launchId, turnId })
+    }
     this.system(teamId, {
       _tag: "RecordProcess",
       agentId,
@@ -495,6 +511,10 @@ export class MockWorld {
         branch: `c3code/${agentId}`,
         base: record.team.git?.base ?? "",
       })
+    }
+    if (hooks !== undefined) {
+      this.system(teamId, { _tag: "TurnStarted", agentId, launchId, turnId, providerTurnId: turnId })
+      return
     }
     this.system(teamId, {
       _tag: "RecordReady",

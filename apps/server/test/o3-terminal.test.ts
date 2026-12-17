@@ -202,7 +202,9 @@ describe("O3: a worker in a terminal", () => {
     const claude = starts.find((s) => s.argv[0] === "--permission-mode")!
     expect(claude.argv.slice(0, 3)).toEqual(["--permission-mode", "manual", "--"])
     const codex = starts.find((s) => s.argv[0] === "-c")!
-    expect(codex.argv.slice(2, 7)).toEqual(["--ask-for-approval", "on-request", "--sandbox", "workspace-write", "--"])
+    expect(codex.argv.slice(2, 7)).toEqual(["--ask-for-approval", "on-request", "--sandbox", "workspace-write", "-c"])
+    // The user answers what it asks, whatever the user's own settings say (O4).
+    expect(codex.argv.slice(7, 9)).toEqual(['approvals_reviewer="user"', "--"])
     for (const start of starts) {
       expect(start.argv).not.toContain("bypassPermissions")
       expect(start.argv).not.toContain("--dangerously-bypass-approvals-and-sandbox")

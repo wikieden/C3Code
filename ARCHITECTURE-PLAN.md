@@ -264,6 +264,23 @@ A1–A6 只搬代码、换导入，不改行为；R1–R3 是改行为的加固�
   2. **输入框里有文字时不能输入。** 第 2 次运行中，一次 Tab 接受了 Claude 的灰色建议「commit the new file」，C3Code 的消息接在它后面一起发了出去，Claude 就做了一次没人要求的提交（只在那次运行的临时仓库里）。
 - 已修：执行 agent 在终端里运行时，「进程」标签原来显示对话运行方式的能力（「每条命令和改动都先问你」），现在写明 C3Code 不审批它的命令和改动。
 
+**O4 hook 和状态已完成（2026-12-16）**（Orca 路线 O4；还没有装进你的 `~/.claude` 和 `~/.codex`，也没有用真实 agent 跑过）：
+- **hook 脚本**（`infra/hooks/script.ts`）：Claude Code 14 个事件、Codex 8 个事件都运行同一个 `hook.sh`。没有 `C3_HOOK_CONFIG` 时只把输入读完；总是以 0 退出，什么都不输出，所以不会影响程序。有时，把调用发到本机 server 的 `POST /hook`；server 不在时写进 `<dataDir>/hooks/<launch>.spool/`，server 启动后读取，所以重启期间结束的回合也知道。
+- **端点**：`/hook` 只认 hook 的 token。每次启动一个 token，只能报告自己那次启动，打不开别的路径（有测试）；server 重启后换新的。
+- **事实**：每个 provider 的 `HookDefinition` 把调用变成带来源和时间的事实，提示词、命令和输出都不存（有测试在数据目录里搜）。一次启动只认第一个报告的会话：agent 自己再启动的 `claude -p`、`codex exec` 不能结束它的回合。过期的「做完」按 R1 拒绝并记录。
+- **回合**：hook 的「做完」结束回合，然后把排队的消息打进终端；程序报告收到提示词，才记为已送达。Codex 的第二次回车只在还没收到时才按。
+- **O3 留下的两点都解决了**：有问题开着、或输入框里有用户输入过的内容时，不打字；C3Code 打字时，用户的按键等着。没有 hook、hook 漏报时，用户可以说「它在等输入，输入框是空的」（`MarkIdle`），只管一次。被打断后，用户在终端里接着说，暂停就解除。
+- **OSC 7501 后备**：ptyd 回答程序「读状态报告吗」，server 从输出里读。只用来显示：没有 hook，或 hook 静默 2 分钟而终端报告的状态不同。由 core 的 `shownActivity` 一处决定。
+- **安装**：`pnpm c3code hooks status|install|uninstall`（`src/hooksCli.ts`、`infra/hooks/install.ts`）。先列出改哪些文件再问；备份；只加自己的条目；卸载后逐字节恢复；读不懂就不改；不打开登录文件（用文件访问记录测试）。Codex 的信任记录用 Codex 自己的算法算出，并用真实的 codex-cli 0.174.0 在临时 `CODEX_HOME` 里核对过：8 条都显示为已信任，原有的用户 hook 仍是已信任。
+- **界面**：状态、来源、时间；新状态「空闲」；终端里的问题满 3 秒才进「需要你处理」，按钮打开终端；hook 没装、变了、被关掉、读不懂时写明原因；消息为什么在等。
+- **和 Orca、计划不同的地方**：
+  1. Orca 把 hook 的端口和 token 放进 agent 的环境变量，它启动的每个程序都读得到。这里每次启动一个只有你能读的文件，环境里只有路径，server 重启后还能换 token。
+  2. 计划写的是「输入框里有文字时不能输入」，没有写怎么判断。这里按用户按过的键判断，不读屏幕：不依赖各版本的界面，宁可多等，用户可以说它是空的。
+- 测试：`o4-rules`、`o4-hooks`（真实 server、真实 ptyd、假 CLI 运行安装器写进设置文件的 hook）、`o4-install`、web 的 `activity`（Chromium、WebKit）。
+- 顺便修了：桌面 app 的测试每次都会在你的浏览器里打开 example.com，现在只记录链接，不打开。
+- Node 26.13.1 和 24.22.3 上，`pnpm check`（ptyd 23、server 476 通过 4 跳过、web 87、contracts 18、core 10）和 `pnpm e2e`（模拟数据 287 通过、3 跳过；真实 server 18；桌面 app 5）都通过。Node 24 的锁文件一起更新了。Node 24 第一次卡在一个 O4 测试上：`spawnSync` 送大量输入时停住（用普通的 `cat` 也能重现），改了测试后重跑通过；Node 26 的完整检查是在改这个测试之前跑的，之后只重跑了这个测试文件。
+- **O5 要处理的**：终端 agent 还交不了结果，所以团队还走不完流程。Claude 还有后台任务时也报告「做完」。
+
 A1–A5 在 O1 之前做（决定 B）；R1–R3 建议也放在 O1 之前，最晚 R1 要在 O4 之前；A6 可以和 O5 一起做。之后 Orca 路线的 O1–O7 直接接在这些端口上：O1 ptyd 是新进程（2.1 第 5 条），O3–O4 是「终端运行」（第 4、6 条，O4 依赖 R1），O5 是 mailbox + agent 命令端点，O6 走 approvals。
 
 ## 7. 和 T3 Code、Orca 的对比

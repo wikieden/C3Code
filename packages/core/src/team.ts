@@ -1,6 +1,7 @@
 /**
  * The team's state and the small helpers every rule uses. No I/O.
  */
+import { lateHook } from "./activity.ts"
 import type { Actor, Agent, Capabilities, Command, Provider, Team } from "@c3code/contracts"
 
 /** What `decide` needs from outside: the capabilities each provider's adapter declares. */
@@ -69,5 +70,6 @@ export const lateReason = (team: Team, actor: Actor, command: Command): string |
   if ((command._tag === "TurnStarted" || command._tag === "TurnEnded") && agent.turn?.id !== command.turnId) {
     return "this is not the current turn"
   }
+  if (command._tag === "RecordHook" && lateHook(agent, command.fact)) return "this is the end of an earlier prompt"
   return null
 }

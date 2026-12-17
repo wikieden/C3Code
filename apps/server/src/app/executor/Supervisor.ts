@@ -224,6 +224,8 @@ export const layer = (options: ExecutorOptions) =>
         }
       }
 
+      yield* runtime.recovered
+
       // Intents saved but never begun are carried out now; each checks the state again first.
       for (const teamId of yield* Effect.orDie(store.teamIds)) Queue.offerUnsafe(work, { type: "changed", teamId })
       yield* Queue.take(store.changes).pipe(

@@ -17,6 +17,9 @@ import {
   withChoices,
 } from "../src/model/team.ts"
 
+/** Any time after the scenes' own. */
+const NOW = Date.UTC(2026, 11, 7)
+
 const at = (scene: Parameters<typeof buildScene>[0]) => {
   const world = buildScene(scene)
   return { team: world.snapshot(TEAM).team, entries: world.entries(TEAM) }
@@ -24,7 +27,7 @@ const at = (scene: Parameters<typeof buildScene>[0]) => {
 
 const row = (scene: Parameters<typeof at>[0], id: string) => {
   const s = at(scene)
-  return agentStatus(s.team, s.team.agents[id]!)
+  return agentStatus(s.team, s.team.agents[id]!, NOW)
 }
 
 describe("agent states (ui-design 4.2)", () => {
@@ -45,27 +48,27 @@ describe("agent states (ui-design 4.2)", () => {
 
   it("puts agents that need the user first in the strip", () => {
     const s = at("interrupted")
-    expect(stripRows(s.team, s.entries)[0]?.status).toBe("unknown")
+    expect(stripRows(s.team, s.entries, NOW)[0]?.status).toBe("unknown")
   })
 })
 
 describe("pending items (one at a time, ui-design 2 and 5)", () => {
   it("keeps the order they arrived in", () => {
     const s = at("needs")
-    expect(pendingItems(s.team, s.entries).map((i) => i.kind)).toEqual(["approval", "question"])
+    expect(pendingItems(s.team, s.entries, NOW).map((i) => i.kind)).toEqual(["approval", "question"])
   })
 
   it("puts an agent whose process state is unknown first", () => {
     const s = at("interrupted")
-    const items = pendingItems(s.team, s.entries)
+    const items = pendingItems(s.team, s.entries, NOW)
     expect(items[0]?.kind).toBe("unknown")
   })
 
   it("drops approvals of a stopped team (they were voided) and lists git items", () => {
-    expect(pendingItems(at("stopped").team, at("stopped").entries)).toEqual([])
+    expect(pendingItems(at("stopped").team, at("stopped").entries, NOW)).toEqual([])
     const kinds = (scene: Parameters<typeof at>[0]) => {
       const s = at(scene)
-      return pendingItems(s.team, s.entries).map((i) => i.kind)
+      return pendingItems(s.team, s.entries, NOW).map((i) => i.kind)
     }
     expect(kinds("conflict")).toEqual(["conflict"])
     expect(kinds("conflict-user")).toEqual(["conflict"])
@@ -74,7 +77,7 @@ describe("pending items (one at a time, ui-design 2 and 5)", () => {
     expect(kinds("blocked")).toEqual(["blocked"])
     // R2, R3: a held step, with what C3Code knows about it.
     expect(kinds("effect")).toEqual(["effect"])
-    const held = pendingItems(at("effect").team, at("effect").entries)[0]
+    const held = pendingItems(at("effect").team, at("effect").entries, NOW)[0]
     expect(held?.kind === "effect" && [held.id, held.effect.state, held.effect.attempts]).toEqual([
       "effect:41",
       "failed",
@@ -83,12 +86,12 @@ describe("pending items (one at a time, ui-design 2 and 5)", () => {
     expect(kinds("agent-stopped")).toEqual(["agent-stopped"])
     // M8: a process that ended on its own gets the same card, worded for it.
     const e = at("agent-exited")
-    expect(pendingItems(e.team, e.entries)).toMatchObject([
+    expect(pendingItems(e.team, e.entries, NOW)).toMatchObject([
       { kind: "agent-stopped", id: "exited:w-backend", byUser: false },
     ])
     expect(kinds("ready")).toEqual([])
     const o = at("outside")
-    const item = pendingItems(o.team, o.entries)[0]
+    const item = pendingItems(o.team, o.entries, NOW)[0]
     expect(item?.kind === "outside" && item.accept).toBe(true)
   })
 })

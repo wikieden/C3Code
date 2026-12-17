@@ -9,14 +9,18 @@ import * as Stream from "effect/Stream"
 import { ensurePtyd, findPtyd, type PtydClient } from "@c3code/ptyd/client"
 import { Rejected } from "@c3code/contracts"
 import { Terminals } from "../src/app/services.ts"
+import * as TerminalWatch from "../src/app/terminalWatch.ts"
 import type { World } from "./harness.ts"
 
-/** For tests that assemble the server without terminals. */
-export const noTerminals = Layer.succeed(Terminals, {
-  watch: () => Stream.succeed({ _tag: "Absent" as const, reason: "no-terminal" as const }),
-  write: () => Effect.fail(new Rejected({ reason: "no terminal" })),
-  resize: () => Effect.fail(new Rejected({ reason: "no terminal" })),
-})
+/** For tests that assemble the server without terminals. No launch is watched, so no hook token is known. */
+export const noTerminals = Layer.mergeAll(
+  TerminalWatch.layer,
+  Layer.succeed(Terminals, {
+    watch: () => Stream.succeed({ _tag: "Absent" as const, reason: "no-terminal" as const }),
+    write: () => Effect.fail(new Rejected({ reason: "no terminal" })),
+    resize: () => Effect.fail(new Rejected({ reason: "no terminal" })),
+  }),
+)
 
 export interface TestPtyd {
   readonly client: PtydClient

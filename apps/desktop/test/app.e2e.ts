@@ -83,8 +83,21 @@ const launch = async (configPath: string, packaged = false) => {
   expect(await app.evaluate(({ app: electronApp }) => electronApp.getPath("userData"))).toBe(
     join(dirname(configPath), "user-data"),
   )
+  // A test never opens the user's browser: links the app would hand to it are only noted.
+  await app.evaluate(({ shell }) => {
+    const opened: Array<string> = []
+    Object.assign(globalThis, { openedLinks: opened })
+    shell.openExternal = (url) => {
+      opened.push(url)
+      return Promise.resolve()
+    }
+  })
   return app
 }
+
+/** The links the app handed to the system browser. */
+const openedLinks = (app: ElectronApplication) =>
+  app.evaluate(() => (globalThis as unknown as { openedLinks: ReadonlyArray<string> }).openedLinks)
 
 const quit = async (app: ElectronApplication) => {
   const closed = new Promise<void>((done) => app.process().once("exit", () => done()))
@@ -114,10 +127,12 @@ describe("the desktop app", () => {
       }
     ).devEngines.runtime.version
     expect(log).toContain(`node v${pinned}`)
-    // Another site never opens in the window.
+    // Another site never opens in the window; the app hands it to the system browser.
+    expect(await openedLinks(app)).toEqual([])
     await page.evaluate(() => (location.href = "https://example.com/"))
     await page.waitForTimeout(500)
     expect(page.url()).toBe(`${t.base}/`)
+    expect(await openedLinks(app)).toEqual(["https://example.com/"])
     const config = readConfig(t.path)
     if ("problem" in config) throw new Error(config.problem)
     expect(await isUp(config)).toBe(true)

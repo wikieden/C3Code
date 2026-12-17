@@ -3,10 +3,11 @@
  * that ptyd holds (apps/ptyd), in its own worktree, with the user's own login. C3Code hands
  * it its first turn on its command line and later ones by bracketed paste (paste.ts).
  *
- * What C3Code knows about it comes only from ptyd (the program started, it exited), its
- * processes and git (ORCA-ROUTE-PLAN section 9, O3): its output is never read for meaning.
- * Hooks (O4) will say when a turn ends; until then a terminal agent's first turn stays open
- * until its program exits, and later messages wait.
+ * What C3Code knows about it comes from ptyd (the program started, it exited), its processes,
+ * git, and since O4 the CLI's own hooks, if the user installed C3Code's (app/terminalWatch.ts):
+ * they say when a turn ends and when a message was taken. Without them its first turn stays
+ * open until the user says it is done or its program exits, and later messages wait. Its output
+ * is read only for its own status reports, which are shown and nothing more.
  *
  * Its terminals outlive the server. After a restart, `adopt` takes back the launches whose
  * program still runs in ptyd, and they go on (Recover's `kept`); every other launch ended.
@@ -21,12 +22,16 @@ import type { RuntimeHost } from "../../app/executor/executor.ts"
 import type { AgentRuntime, Launch, TerminalConnection } from "../../app/ports.ts"
 import { TerminalHost } from "../../app/ports.ts"
 import { hashToken, TeamStore } from "../../app/store/TeamStore.ts"
+import { TerminalWatch } from "../../app/terminalWatch.ts"
 import { makeGit } from "../../infra/git/runner.ts"
+import { hookSetup } from "../../infra/hooks/install.ts"
+import type { HookFiles } from "../../infra/hooks/launchFiles.ts"
+import { HOOK_CONFIG_ENV } from "../../infra/hooks/script.ts"
 import { MARKER, startTimeOf, stopLaunch } from "../../infra/processes.ts"
 import { type Env, terminalBaseEnv } from "../../infra/shellEnv.ts"
 import { terminalFirstTurn, turnText } from "../prompts.ts"
 import { makeWorktree } from "../worktree.ts"
-import { pasteReady, typePaste } from "./paste.ts"
+import { pasteReady, pasteSteps, typePaste } from "./paste.ts"
 import type { TerminalAccess, TerminalProgram } from "./program.ts"
 
 export interface TerminalRuntimeOptions {
@@ -38,6 +43,10 @@ export interface TerminalRuntimeOptions {
   readonly definitions: (provider: Provider) => TerminalProgram | undefined
   /** Default "full" (ORCA-ROUTE-PLAN section 1). */
   readonly access?: TerminalAccess | undefined
+  /** O4: each launch's hook address and token (infra/hooks/launchFiles.ts). */
+  readonly hookFiles: HookFiles
+  /** O4: C3Code's own folder, where `hooks install` put the script. */
+  readonly home: string
   readonly workRoot: string
   readonly repo?: string | undefined
   readonly gitHome?: string | undefined
@@ -79,6 +88,7 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
   Effect.gen(function* () {
     const store = yield* TeamStore
     const terminals = yield* TerminalHost
+    const watch = yield* TerminalWatch
     const { scope, crash, system, recordEnd } = host
     const git = makeGit({ workRoot: options.workRoot, home: options.gitHome, log: options.gitLog })
     const access = options.access ?? "full"
@@ -90,11 +100,31 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
     /** Programs ptyd said exited, kept so an exit that comes before its launch is registered still counts. */
     const exits = new Set<string>()
 
+    /** Lets the launch's hooks reach this server, with a new token, and returns what they are told. */
+    const hook = (teamId: string, agent: Agent, launchId: string, definition: TerminalProgram) => {
+      const token = randomBytes(32).toString("base64url")
+      watch.watch({
+        teamId,
+        agentId: agent.id,
+        launchId,
+        token,
+        provider: agent.provider,
+        fact: definition.hooks.fact,
+        waiting: () => options.hookFiles.take(launchId),
+      })
+      return options.hookFiles.open(launchId, token)
+    }
+    const unhook = (launchId: string) => {
+      watch.forget(launchId)
+      options.hookFiles.close(launchId)
+    }
+
     const report = (launchId: string) => {
       const target = running.get(launchId)
       if (target === undefined || ended.has(launchId)) return
       ended.add(launchId)
       running.delete(launchId)
+      unhook(launchId)
       host.ended({ type: "ended", teamId: target.teamId, agentId: target.agentId, launch: target.launch })
     }
 
@@ -108,6 +138,7 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
       pending ??= (startIfNone ? terminals.connect() : terminals.find())
         .then((c) => {
           if (c === null) return null
+          c.onOutput((terminalId, _, data) => watch.output(terminalId, data))
           c.onExit((terminalId) => {
             exits.add(terminalId)
             report(terminalId)
@@ -124,17 +155,45 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
       // A look that found no ptyd was under way; this caller needs one started.
       return found === null && startIfNone ? connect(true) : found
     }
-    yield* Effect.addFinalizer(() => Effect.sync(() => current?.close()))
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        // The programs go on without this server, so their hook files stay for the next one.
+        running.clear()
+        current?.close()
+      }),
+    )
 
     const end = (teamId: string, agentId: string, launchId: string, detail: string) =>
-      system(teamId, { _tag: "RecordEnd", agentId, launchId, confirmed: true, detail })
+      Effect.andThen(
+        Effect.sync(() => unhook(launchId)),
+        system(teamId, { _tag: "RecordEnd", agentId, launchId, confirmed: true, detail }),
+      )
+
+    /** The environment a provider's CLI gets, before what belongs to one launch. */
+    const envFor = (provider: Provider, launchId: string) => {
+      const env: Record<string, string> = { ...terminalBaseEnv(options.baseEnv ?? process.env).env }
+      for (const [name, value] of Object.entries(options.providerEnv?.[provider] ?? {})) {
+        if (value === null) delete env[name]
+        else env[name] = value.replaceAll("{launch}", launchId)
+      }
+      return env
+    }
 
     const start = Effect.fnUntraced(function* (teamId: string, agent: Agent) {
       yield* crash("requested", agent)
       const launchId = randomUUID()
       // O3 gives a terminal agent no way to call C3Code, so its credential is one nobody holds.
       const tokenHash = hashToken(randomBytes(32).toString("base64url"))
-      yield* system(teamId, { _tag: "BeginLaunch", agentId: agent.id, launchId, tokenHash, runtime: "terminal" })
+      const env = envFor(agent.provider, launchId)
+      const found = options.definitions(agent.provider)
+      yield* system(teamId, {
+        _tag: "BeginLaunch",
+        agentId: agent.id,
+        launchId,
+        tokenHash,
+        runtime: "terminal",
+        hooks: found === undefined ? undefined : hookSetup(found.hooks.plan(env), options.home),
+      })
       const saved = own((yield* Effect.orDie(store.load(teamId))).agents, agent.id)
       if (saved?.launchId !== launchId) return
 
@@ -175,11 +234,7 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
         return yield* refuse(PROCESS_DETAIL.tooLong)
       yield* crash("before-spawn", agent)
 
-      const env: Record<string, string> = { ...terminalBaseEnv(options.baseEnv ?? process.env).env }
-      for (const [name, value] of Object.entries(options.providerEnv?.[agent.provider] ?? {})) {
-        if (value === null) delete env[name]
-        else env[name] = value.replaceAll("{launch}", launchId)
-      }
+      env[HOOK_CONFIG_ENV] = hook(teamId, agent, launchId, definition)
       env.TERM = "xterm-256color"
       env.COLORTERM = "truecolor"
       // How C3Code finds this launch's processes, even ones that leave its process group.
@@ -197,7 +252,7 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
             cols: COLS,
             rows: ROWS,
           })
-          // Attached, so its exit comes here. Its output is not read.
+          // Attached, so its exit and its status reports come here.
           return (await to.attach(launchId, info.end)).terminal
         } catch {
           return null
@@ -231,14 +286,40 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
         return false
       }
       const turnId = randomUUID()
-      const input = yield* system(teamId, { _tag: "BeginTurn", agentId: agent.id, launchId, turnId })
-      if (input === undefined) return false
-      yield* crash("before-send", agent)
-      // If writing fails, the program has exited, and its exit is handled separately.
-      if (!(yield* Effect.promise(() => typePaste(to, launchId, target.program, turnText(input))))) return true
-      yield* crash("after-send", agent)
-      yield* system(teamId, { _tag: "TurnStarted", agentId: agent.id, launchId, turnId, providerTurnId: turnId })
-      return true
+      const now = () => Effect.map(Effect.orDie(store.load(teamId)), (team) => own(team.agents, agent.id))
+      // The user's keys wait until this is typed, so the check in BeginTurn (an empty prompt, no
+      // open question) still holds when the first character is written.
+      return yield* watch.typing(
+        launchId,
+        Effect.gen(function* () {
+          const hooked = (yield* now())?.activity?.source === "hook"
+          const input = yield* system(teamId, { _tag: "BeginTurn", agentId: agent.id, launchId, turnId })
+          if (input === undefined) return false
+          yield* crash("before-send", agent)
+          const typed = yield* Effect.promise(() =>
+            typePaste(to, launchId, pasteSteps(target.program, turnText(input))),
+          )
+          // If writing fails, the program has exited, and its exit is handled separately.
+          if (!typed) return true
+          yield* crash("after-send", agent)
+          // With hooks, the CLI says when it took the message. Without, writing it is all there is.
+          if (!hooked) {
+            const started = { agentId: agent.id, launchId, turnId, providerTurnId: turnId }
+            yield* system(teamId, { _tag: "TurnStarted", ...started })
+          }
+          const { extraEnterMs } = target.program
+          if (extraEnterMs === null) return true
+          yield* Effect.sleep(extraEnterMs)
+          // Only if the message was not taken yet: this Enter could otherwise answer a question
+          // that opened since. Without hooks that cannot be known, so only where none is asked.
+          const later = yield* now()
+          const wanted = hooked
+            ? later?.turn?.id === turnId && later.turn.phase === "sending" && later.activity?.state === "idle"
+            : access === "full"
+          if (wanted) yield* Effect.promise(() => typePaste(to, launchId, [{ afterMs: 0, data: "\r" }]))
+          return true
+        }),
+      )
     })
 
     const stop = Effect.fnUntraced(function* (teamId: string, agent: Agent, launch: Launch) {
@@ -273,6 +354,7 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
             stopping.delete(launch.launchId)
             running.delete(launch.launchId)
             ended.add(launch.launchId)
+            unhook(launch.launchId)
           }),
         ),
         Effect.forkIn(scope),
@@ -302,6 +384,8 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
           try {
             await to.attach(launch.launchId, info.end)
             kept.push(launch.launchId)
+            // Its hooks read this file on every call, so they find this server from now on.
+            hook(teamId, agent, launch.launchId, definitionOf(agent)!)
           } catch {
             running.delete(launch.launchId)
           }
@@ -314,13 +398,14 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
       start,
       send,
       stop,
-      // C3Code gives a terminal agent no secret, and reads nothing from it.
+      // A terminal agent's hook token is only in its hook file, and nothing it prints is saved.
       secretsOf: (launchId) => (running.has(launchId) ? [] : null),
       stopping: (launchId) => stopping.has(launchId),
       decoderOf: () => null,
       write: () => Effect.void,
       answer: () => Effect.void,
       adopt,
+      recovered: Effect.sync(() => options.hookFiles.keepOnly([...running.keys()])),
     }
     return runtime
   })

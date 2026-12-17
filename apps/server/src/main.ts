@@ -9,6 +9,8 @@ import * as HttpRouter from "effect/http/HttpRouter"
 import * as Layer from "effect/Layer"
 import { readFileSync } from "node:fs"
 import { createServer } from "node:http"
+import { homedir } from "node:os"
+import { join } from "node:path"
 import type { Capabilities, Provider } from "@c3code/contracts"
 import { ADAPTERS, capabilitiesOf, unavailableReason } from "./runtime/providers/index.ts"
 import { checkVersion, makeGit } from "./infra/git/runner.ts"
@@ -19,6 +21,8 @@ import { newSecret, Security } from "./transport/Security.ts"
 import * as Supervisor from "./app/executor/Supervisor.ts"
 import { gitPort } from "./infra/git/port.ts"
 import * as Terminals from "./app/terminals.ts"
+import * as TerminalWatch from "./app/terminalWatch.ts"
+import { hookFiles } from "./infra/hooks/launchFiles.ts"
 import { defaultPtydSocket, terminalHost } from "./infra/ptyd/host.ts"
 import { processPort } from "./infra/processes.ts"
 import type { ChatRuntimeOptions } from "./runtime/chat/runtime.ts"
@@ -29,6 +33,8 @@ interface Config {
   readonly port: number
   /** Holds the database and the launch credential. Must be 0700, or it is created so. */
   readonly dataDir: string
+  /** O4: C3Code's own folder, where `pnpm c3code hooks install` put the hook script. Default ~/.c3code. */
+  readonly home?: string
   readonly providers: ChatRuntimeOptions["providers"]
   readonly workRoot: string
   readonly readyTimeoutMs?: number
@@ -134,6 +140,8 @@ const runtimes = agentRuntimes(
     programs: config.terminal?.workers ?? {},
     access: config.terminal?.access,
     maxFirstTurn: config.terminal?.maxFirstTurn,
+    hookFiles: hookFiles(join(config.dataDir, "hooks"), config.port),
+    home: config.home ?? join(homedir(), ".c3code"),
     workRoot: config.workRoot,
     repo: config.repo,
     gitHome: config.gitHome,
@@ -152,6 +160,7 @@ const server = HttpRouter.serve(routes, { disableLogger: true }).pipe(
   Layer.provide(
     gitPort({ workRoot: config.workRoot, home: config.gitHome, log: config.gitLog, timeout: config.gitTimeoutMs }),
   ),
+  Layer.provide(TerminalWatch.layer),
   Layer.provide(processPort),
   Layer.provide(terminalHost({ socket: config.ptydSocket ?? defaultPtydSocket(config.dataDir) })),
   Layer.provide(agentChannel),

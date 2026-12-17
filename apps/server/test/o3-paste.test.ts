@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { ensurePtyd, type PtydClient } from "@c3code/ptyd/client"
 import { CLAUDE_TERMINAL } from "../src/runtime/providers/claude.ts"
 import { CODEX_TERMINAL } from "../src/runtime/providers/codex.ts"
-import { PASTE_END, PASTE_START, pasteReady, pasteSafe, typePaste } from "../src/runtime/terminal/paste.ts"
+import { PASTE_END, PASTE_START, pasteReady, pasteSafe, pasteSteps, typePaste } from "../src/runtime/terminal/paste.ts"
 
 vi.setConfig({ testTimeout: 30_000 })
 
@@ -62,7 +62,7 @@ describe("O3: pasting a message into a running CLI", () => {
   it("waits for bracketed paste, then types Claude's lead line, the paste, and Enter", async () => {
     const { to, inputs } = await start("c1")
     expect(await pasteReady(to, "c1", 10_000)).toBe(true)
-    expect(await typePaste(to, "c1", CLAUDE_TERMINAL, "do this\u001b[201~ and this\nnext")).toBe(true)
+    expect(await typePaste(to, "c1", pasteSteps(CLAUDE_TERMINAL, "do this\u001b[201~ and this\nnext"))).toBe(true)
     const expected = `${CLAUDE_TERMINAL.typedLead}${PASTE_START}do this[201~ and this\rnext${PASTE_END}\r`
     await until(
       () =>
@@ -73,19 +73,18 @@ describe("O3: pasting a message into a running CLI", () => {
     )
   })
 
-  it("presses Enter once more for Codex, a while later", async () => {
+  it("types no lead line for Codex; its extra Enter is the runtime's to decide (O4)", async () => {
     const { to, inputs } = await start("x1")
     expect(await pasteReady(to, "x1", 10_000)).toBe(true)
-    expect(await typePaste(to, "x1", CODEX_TERMINAL, "go")).toBe(true)
+    expect(await typePaste(to, "x1", pasteSteps(CODEX_TERMINAL, "go"))).toBe(true)
     await until(
       () =>
         inputs()
           .map((e) => e.data)
-          .join("") === `${PASTE_START}go${PASTE_END}\r\r`,
-      "both Enters",
+          .join("") === `${PASTE_START}go${PASTE_END}\r`,
+      "the paste and one Enter",
     )
-    const enters = inputs().filter((e) => e.data!.endsWith("\r"))
-    expect(enters.at(-1)!.at! - enters.at(-2)!.at!).toBeGreaterThanOrEqual(1000)
+    expect(CODEX_TERMINAL.extraEnterMs).toBe(1200)
   })
 
   it("does not paste into a program that has exited or never turned bracketed paste on", async () => {
@@ -106,6 +105,6 @@ describe("O3: pasting a message into a running CLI", () => {
     await new Promise((done) => setTimeout(done, 300))
     expect(await pasteReady(to, "c2", 500)).toBe(false)
     expect(await pasteReady(to, "nowhere", 500)).toBe(false)
-    expect(await typePaste(to, "c2", CLAUDE_TERMINAL, "late")).toBe(false)
+    expect(await typePaste(to, "c2", pasteSteps(CLAUDE_TERMINAL, "late"))).toBe(false)
   })
 })

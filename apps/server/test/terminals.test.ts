@@ -16,6 +16,7 @@ import { type TerminalConnection, TerminalHost } from "../src/app/ports.ts"
 import { Terminals as TerminalsService } from "../src/app/services.ts"
 import { TeamStore } from "../src/app/store/TeamStore.ts"
 import * as Terminals from "../src/app/terminals.ts"
+import * as TerminalWatch from "../src/app/terminalWatch.ts"
 import { plan, task, World } from "./harness.ts"
 import { rpcClient } from "./rpcClient.ts"
 import { openTerminal, startTestPtyd, type TestPtyd } from "./terminalWorld.ts"
@@ -186,6 +187,7 @@ describe("a page that goes away", () => {
     const t = standIn()
     const store = { snapshot: () => Effect.succeed({ seq: 1, team: { agents: { lead: { launchId: "l1" } } } }) }
     const services = Terminals.layer.pipe(
+      Layer.provide(TerminalWatch.layer),
       Layer.provide(Layer.succeed(TeamStore, store as never)),
       Layer.provide(
         Layer.succeed(TerminalHost, {

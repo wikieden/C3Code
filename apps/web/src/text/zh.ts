@@ -8,10 +8,12 @@ import type {
   FaultReason,
   GitOperation,
   GitWarningKind,
+  HookSetup,
   Intent,
   NoticeId,
   Provider,
   Role,
+  ShownActivity,
   UnavailableReason,
 } from "@c3code/contracts"
 import { type ProcessDetailId, processDetailId } from "@c3code/contracts"
@@ -31,7 +33,7 @@ export const ROLE_NAME: Readonly<Record<Role, string>> = {
   reviewer: "审阅 agent",
 }
 
-/** The ten states of ui-design 4.2, plus "stopping". */
+/** The ten states of ui-design 4.2, plus "stopping" and, for a terminal agent, "idle" (O4). */
 export const STATUS = {
   queued: "排队中",
   working: "工作中",
@@ -44,6 +46,7 @@ export const STATUS = {
   stopped: "已停止",
   interrupted: "已中断",
   stopping: "正在停止",
+  idle: "空闲",
 } as const
 export type StatusKey = keyof typeof STATUS
 
@@ -60,6 +63,7 @@ export const STATUS_ICON: Readonly<Record<StatusKey, string>> = {
   stopped: "■",
   interrupted: "‖",
   stopping: "◌",
+  idle: "–",
 }
 
 /** ui-design 4.3.1: what a stop or an interruption can and cannot say. */
@@ -188,7 +192,53 @@ export const T = {
   terminalAgent: {
     gate: "C3Code 不审批它的命令和改动。默认是完全访问，它不会先问；配置成 ask 时，由它自己在「终端」里问你。",
     resume: "C3Code 重启时，它会继续运行。停止后再继续，会开新会话，并带上团队的状态。",
-    midTurn: "现在还不会发给它，消息留在队列里。可以直接在「终端」里输入。",
+    midTurn:
+      "不可用：消息排队。等它报告这一轮结束、没有问题等你回答、输入框里也没有你输入的内容时，C3Code 才把消息打进终端。",
+  },
+  /** What the program in a terminal is doing, and who said so (O4). */
+  activity: {
+    state: ({ state, waitingFor, source }: ShownActivity, tool: string | null): string => {
+      switch (state) {
+        case "working":
+          return "正在工作"
+        case "idle":
+          return "空闲，等待输入"
+        case "unknown":
+          // Only a hook says that a session ended; otherwise nothing has been said at all.
+          return source === "hook" ? "它的会话已结束，还没有新的会话" : "还没有收到它的状态报告"
+        case "waiting": {
+          const what =
+            waitingFor === "permission"
+              ? "在终端里等你允许一个操作"
+              : waitingFor === "sign-in"
+                ? "在终端里等你登录"
+                : "在终端里等你回答"
+          return tool === null ? what : `${what}（${tool}）`
+        }
+      }
+    },
+    source: {
+      hook: "来自它的 hook",
+      user: "来自你",
+      terminal: "来自终端里的状态报告",
+    } satisfies Record<Exclude<ShownActivity["source"], "none">, string>,
+    setup: {
+      "not-installed": "启动它的时候，C3Code 的 hook 没有安装。",
+      changed: "启动它的时候，C3Code 的 hook 和安装时不一样了。",
+      disabled: "启动它的时候，它的设置关掉了所有 hook。",
+      unreadable: "启动它的时候，C3Code 读不懂它的设置文件，不知道 hook 有没有安装。",
+    } satisfies Record<Exclude<HookSetup, "installed">, string>,
+    missing:
+      "所以 C3Code 不知道它什么时候做完一轮，不会自动把消息打进终端。在 C3Code 文件夹里运行 pnpm c3code hooks install，之后启动的 agent 就会报告。",
+    queued: (n: number) => `有 ${n} 条消息在排队。`,
+    holding: {
+      paused: "它的上一轮被打断或失败了，所以 C3Code 先不发。在终端里接着对它说，或者按「让它继续」。",
+      question: "终端里有问题等你回答。回答之前，C3Code 不会在那里输入。",
+      draft: "你在终端的输入框里输入过内容。发送它，或者清空输入框再按下面的按钮，C3Code 才会输入。",
+      working: "等它这一轮结束后再发。",
+      "not-known": "C3Code 不知道它是否在等输入。如果它在等，而且输入框是空的，按下面的按钮。",
+    },
+    markIdle: "它在等输入，输入框是空的",
   },
   approvalKind: { command: "运行命令", "file-change": "修改文件", tool: "使用工具" } satisfies Record<
     ApprovalKind,
@@ -215,6 +265,9 @@ export const T = {
     answer: "回答",
     answerSend: "发送回答",
     answerRequired: "请填写回答。",
+    inTerminalTitle: (who: string) => `${who} 在终端里等你`,
+    inTerminalBody: "这个问题是它自己的命令行程序提出的，只能在终端里回答。",
+    openTerminal: "打开终端",
     unknownTitle: (who: string) => `无法确认 ${who} 是否还在运行`,
     unknownBody: "确认之前，不能继续这个任务，也不能把当前文件当作最终改动。",
     recheck: "再次检查进程",

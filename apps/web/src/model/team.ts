@@ -17,6 +17,7 @@ import type {
 } from "@c3code/contracts"
 import type { Entry } from "../data/backend.ts"
 import { PROVIDER_NAME, ROLE_NAME, type StatusKey } from "../text/zh.ts"
+import { terminalState, type TerminalState } from "./activity.ts"
 
 const own = <A>(record: Readonly<Record<string, A>>, key: string): A | undefined =>
   Object.hasOwn(record, key) ? record[key] : undefined
@@ -26,7 +27,7 @@ const hasEnded = (process: Agent["process"]) =>
 
 // ---- agent status (ui-design 4.2) ------------------------------------------------
 
-export const agentStatus = (team: Team, agent: Agent): StatusKey => {
+export const agentStatus = (team: Team, agent: Agent, now: number): StatusKey => {
   const process = agent.process
   const conflictTask = team.git?.merge.conflict?.taskId ?? null
   const inConflict = agent.role === "worker" && agent.taskId !== null && agent.taskId === conflictTask
@@ -38,7 +39,9 @@ export const agentStatus = (team: Team, agent: Agent): StatusKey => {
   if (team.status === "stopping") return "stopping"
   if (agent.paused === "failed" || team.faults.some((f) => f.agentId === agent.id)) return "failed"
   if (agent.paused === "interrupted") return "interrupted"
+  const terminal = terminalState(agent, now)
   const waitsForUser =
+    terminal?.needsUser === true ||
     team.approvals.some((a) => a.agentId === agent.id && a.state === "pending") ||
     team.questions.some((q) => q.agentId === agent.id && q.status === "user")
   if (waitsForUser) return "needs-you"
@@ -49,6 +52,7 @@ export const agentStatus = (team: Team, agent: Agent): StatusKey => {
     (agent.role === "reviewer" && team.review !== null)
   if (delivered && agent.turn === null) return "delivered"
   if (process === "requested" || process === "starting") return "queued"
+  if (terminal?.state === "idle" && agent.turn === null) return "idle"
   return "working"
 }
 
@@ -61,15 +65,18 @@ export interface StripRow {
   /** The agent's last real progress line, never a guess from the time (ui-design 4.3). */
   readonly detail: string | null
   readonly lastAt: string | null
+  /** O4: for an agent in a terminal, what its program is doing and who said so. */
+  readonly terminal: TerminalState | null
 }
 
 /** The team strip: every agent but the lead, those needing the user first. */
-export const stripRows = (team: Team, entries: ReadonlyArray<Entry>): ReadonlyArray<StripRow> =>
+export const stripRows = (team: Team, entries: ReadonlyArray<Entry>, now: number): ReadonlyArray<StripRow> =>
   Object.values(team.agents)
     .filter((a) => a.role !== "lead")
     .map((agent) => ({
       agent,
-      status: agentStatus(team, agent),
+      status: agentStatus(team, agent, now),
+      terminal: terminalState(agent, now),
       // After the process ended, the team line says what the check found; only "unknown" keeps its detail.
       detail: agent.detail === "" || hasEnded(agent.process) ? null : agent.detail,
       lastAt: lastTouched(entries, agent.id),
@@ -92,6 +99,8 @@ export type PendingItem =
   | { readonly kind: "approval"; readonly id: string; readonly approval: Approval; readonly agent: Agent }
   | { readonly kind: "question"; readonly id: string; readonly question: Question; readonly agent: Agent }
   | { readonly kind: "failed"; readonly id: string; readonly agent: Agent }
+  /** O4: a question its own CLI asks in its terminal. C3Code cannot answer it from here. */
+  | { readonly kind: "in-terminal"; readonly id: string; readonly agent: Agent; readonly state: TerminalState }
   | { readonly kind: "unapproved"; readonly id: string; readonly agent: Agent; readonly count: number }
   /** Files outside the task's scope. With a repository the user accepts them before merging; without, it is a note. */
   | {
@@ -143,6 +152,7 @@ const arrival = (entries: ReadonlyArray<Entry>) => {
 export const pendingItems = (
   team: Team,
   entries: ReadonlyArray<Entry>,
+  now: number,
   dismissed: ReadonlySet<string> = new Set(),
 ): ReadonlyArray<PendingItem> => {
   const agent = (id: string) => own(team.agents, id)
@@ -165,6 +175,9 @@ export const pendingItems = (
     }
   }
   for (const a of Object.values(team.agents)) {
+    const state = terminalState(a, now)
+    if (state?.needsUser === true && team.status === "active")
+      rest.push({ kind: "in-terminal", id: `in-terminal:${a.id}:${state.at ?? ""}`, agent: a, state })
     if (a.paused === "failed" && a.process === "running" && team.status === "active") {
       rest.push({ kind: "failed", id: `failed:${a.id}`, agent: a })
     }

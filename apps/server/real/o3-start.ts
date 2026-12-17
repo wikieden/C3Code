@@ -45,7 +45,7 @@ import { turnText } from "../src/runtime/prompts.ts"
 import { CLAUDE_TERMINAL } from "../src/runtime/providers/claude.ts"
 import { CODEX_TERMINAL } from "../src/runtime/providers/codex.ts"
 import { CLI_PLACES, DEV_NODE, MIN_NODE, TESTED_CLIS } from "../src/runtime/providers/tested.ts"
-import { pasteReady, typePaste } from "../src/runtime/terminal/paste.ts"
+import { pasteReady, pasteSteps, typePaste } from "../src/runtime/terminal/paste.ts"
 import { plan, World } from "../test/harness.ts"
 import { ptydSocket, stopWorldPtyd } from "../test/terminalWorld.ts"
 
@@ -371,12 +371,12 @@ try {
     note("the program never turned bracketed paste on; no second message typed")
     await finish("not ready for a paste")
   }
-  const typed = await typePaste(
-    client,
-    id,
-    PROGRAMS[name],
-    turnText([{ kind: "message", body: { from: "lead", text: SECOND } }]),
-  )
+  const text = turnText([{ kind: "message", body: { from: "lead", text: SECOND } }])
+  const { extraEnterMs } = PROGRAMS[name]
+  const typed = await typePaste(client, id, [
+    ...pasteSteps(PROGRAMS[name], text),
+    ...(extraEnterMs === null ? [] : [{ afterMs: extraEnterMs, data: "\r" }]),
+  ])
   const how = [
     PROGRAMS[name].typedLead === null ? null : "lead line",
     "paste",

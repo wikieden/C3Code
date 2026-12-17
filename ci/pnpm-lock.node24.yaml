@@ -382,6 +382,9 @@ importers:
       '@c3code/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@c3code/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@xterm/addon-fit':
         specifier: 'catalog:'
         version: 0.11.0
@@ -401,9 +404,6 @@ importers:
       '@axe-core/playwright':
         specifier: 'catalog:'
         version: 4.14.1(playwright-core@1.65.2)
-      '@c3code/core':
-        specifier: workspace:*
-        version: link:../../packages/core
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.2

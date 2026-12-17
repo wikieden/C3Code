@@ -24,8 +24,10 @@ import { Stream } from "../components/Stream.tsx"
 import { Strip } from "../components/Strip.tsx"
 import { Tray } from "../components/Tray.tsx"
 import { Welcome } from "../components/Welcome.tsx"
+import { nextActivityChange } from "../model/activity.ts"
 import { leadOf, pendingItems } from "../model/team.ts"
 import { T } from "../text/zh.ts"
+import { useNow } from "./useNow.ts"
 
 export interface AppApi {
   readonly state: State
@@ -33,6 +35,8 @@ export interface AppApi {
   readonly backend: Backend
   readonly team: TeamState | null
   readonly providers: ReadonlyArray<ProviderInfo>
+  /** The time what is shown depends on (O4: how long a terminal's question has been open). */
+  readonly now: number
   /** Sends one user command for the open team. Announces a refusal. */
   readonly act: (
     command: UserCommand | { readonly _tag: "RecheckAgent"; readonly agentId: string },
@@ -68,6 +72,12 @@ export function App({ store, scenes }: { readonly store: Store; readonly scenes:
   const opener = useRef<HTMLElement | null>(null)
   const composerRef = useRef<HTMLTextAreaElement | null>(null)
   const team = teamId === null ? null : (state.teams.get(teamId) ?? null)
+  const now = useNow((at) =>
+    nextActivityChange(
+      [...state.teams.values()].map((t) => t.team),
+      at,
+    ),
+  )
 
   useEffect(() => {
     const onHash = () => setTeamId(teamFromHash())
@@ -98,6 +108,7 @@ export function App({ store, scenes }: { readonly store: Store; readonly scenes:
       backend: store.backend,
       team,
       providers: state.providers,
+      now,
       act: async (command) => {
         if (teamId === null) return { ok: false, reason: "no team" }
         const outcome = await store.command({ teamId, requestId: newRequestId(), command })
@@ -120,7 +131,7 @@ export function App({ store, scenes }: { readonly store: Store; readonly scenes:
       dismiss: (id) => setDismissed((d) => new Set([...d, id])),
       focusComposer: () => composerRef.current?.focus(),
     }),
-    [state, team, teamId, store, announce, openTeam, closePanel, dismissed],
+    [state, team, now, teamId, store, announce, openTeam, closePanel, dismissed],
   )
 
   // Esc closes a panel or the task list. It never stops an agent (ui-design section 5).
@@ -140,7 +151,7 @@ export function App({ store, scenes }: { readonly store: Store; readonly scenes:
     return () => removeEventListener("keydown", onKey)
   }, [panel, menuOpen, closePanel])
 
-  const pending = team === null ? [] : pendingItems(team.team, team.entries, dismissed)
+  const pending = team === null ? [] : pendingItems(team.team, team.entries, now, dismissed)
   const lead = team === null ? undefined : leadOf(team.team)
 
   return (

@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./activity": "./src/activity.ts",
     "./git": "./src/git.ts",
     "./decide": "./src/decide.ts"
   },

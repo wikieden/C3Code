@@ -144,6 +144,7 @@ export const makeChatRuntime = (host: RuntimeHost, options: ChatRuntimeOptions) 
         }),
       // A bridge never outlives the server that started it.
       adopt: () => Effect.succeed([]),
+      recovered: Effect.void,
     }
     return runtime
   })

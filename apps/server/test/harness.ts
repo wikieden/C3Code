@@ -138,6 +138,7 @@ export class World {
       launchCredentialTtlMs: options.launchCredentialTtlMs,
       webDir: options.webDir,
       terminal: options.terminal,
+      home: join(this.dir, "c3code"),
     }
     writeFileSync(join(this.dir, "config.json"), JSON.stringify(config))
     rmSync(this.tokenPath, { force: true })

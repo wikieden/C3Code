@@ -12,6 +12,7 @@ import { useAnnounce } from "../a11y/live.tsx"
 import { useApp } from "../app/App.tsx"
 import { agentName, blocked, taskTitle, type PendingItem } from "../model/team.ts"
 import { T } from "../text/zh.ts"
+import { activityText } from "./TerminalState.tsx"
 
 const describe = (team: Team, item: PendingItem): string => {
   switch (item.kind) {
@@ -19,6 +20,8 @@ const describe = (team: Team, item: PendingItem): string => {
       return T.tray.approvalTitle(agentName(team, item.agent), T.approvalKind[item.approval.request.kind])
     case "question":
       return T.tray.questionTitle(agentName(team, item.agent))
+    case "in-terminal":
+      return T.tray.inTerminalTitle(agentName(team, item.agent))
     case "unknown":
       return T.tray.unknownTitle(agentName(team, item.agent))
     case "interrupted":
@@ -120,7 +123,7 @@ function Body({
   readonly team: Team
   readonly onDone: () => void
 }) {
-  const { act, dismiss, focusComposer } = useApp()
+  const { act, dismiss, focusComposer, openPanel } = useApp()
   const [busy, setBusy] = useState(false)
   const run = async (f: () => Promise<{ ok: boolean }>) => {
     setBusy(true)
@@ -133,6 +136,24 @@ function Body({
       return <Approval item={item} team={team} onDone={onDone} />
     case "question":
       return <Question item={item} team={team} onDone={onDone} />
+    case "in-terminal":
+      // Nothing to mark as handled: it goes when the program reports that it went on.
+      return (
+        <>
+          <div className="body">
+            <p>{activityText(item.state)}</p>
+            <p className="small">{T.tray.inTerminalBody}</p>
+          </div>
+          <footer>
+            <button
+              className="btn primary"
+              onClick={(e) => openPanel({ kind: "agent", agentId: item.agent.id, tab: "terminal" }, e.currentTarget)}
+            >
+              {T.tray.openTerminal}
+            </button>
+          </footer>
+        </>
+      )
     case "unknown":
       return (
         <>

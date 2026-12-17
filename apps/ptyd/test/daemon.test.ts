@@ -5,6 +5,7 @@
  */
 import { connect } from "node:net"
 import { afterEach, describe, expect, it } from "vitest"
+import { STATUS_REPORTS } from "../src/screen.ts"
 import { join } from "node:path"
 import * as Schema from "effect/Schema"
 import { PTYD_PREVIOUS_VERSIONS, PTYD_PROTOCOL_VERSION, ptydMessageSchema, StrictParse } from "@c3code/contracts"
@@ -224,8 +225,9 @@ describe("O3: ptyd answers for the terminal and keeps its modes", () => {
       "the answers",
     )
     const answers = JSON.parse(/answers=(".*?")\r/.exec(kept)![1]!) as string
-    // One answer to each question, from ptyd: what kind of terminal, and the cursor at row 3, column 5.
-    expect(answers).toBe("\x1b[?1;2c\x1b[3;5R")
+    // One answer to each question, from ptyd: which status reports are read (O4), what kind
+    // of terminal, and the cursor at row 3, column 5.
+    expect(answers).toBe(STATUS_REPORTS + "\x1b[?1;2c\x1b[3;5R")
     const [info] = await client.list()
     expect(info!.modes).toEqual({
       privateModes: { "1049": true, "2004": true, "1006": true, "1000": false },

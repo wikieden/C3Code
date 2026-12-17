@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@c3code/contracts": "workspace:*",
+    "@c3code/core": "workspace:*",
     "@xterm/addon-fit": "catalog:",
     "@xterm/xterm": "catalog:",
     "effect": "catalog:",
@@ -21,7 +22,6 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "catalog:",
-    "@c3code/core": "workspace:*",
     "@playwright/test": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
