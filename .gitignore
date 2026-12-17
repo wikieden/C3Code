@@ -31,3 +31,4 @@ work/m8-e2e/runs/
 
 # The packaged desktop app (apps/desktop/scripts/package.ts).
 apps/desktop/out/
+work/o3-real/

@@ -190,15 +190,21 @@ describe("O3: a worker in a terminal", () => {
     expect(by["sim-a"]).not.toContain("terminal-workers")
   })
 
-  it('passes no flag that skips approvals when access is "ask"', async () => {
+  it('names each CLI\'s asking mode, and no flag that skips approvals, when access is "ask"', async () => {
     const { w, cli } = await setup({
       access: "ask",
       tasks: [terminalTask("api", "claude"), terminalTask("web", "codex")],
     })
     await w.begin()
     await w.until("both programs to start", () => cli().filter((e) => e.event === "start").length === 2)
-    for (const start of cli().filter((e) => e.event === "start")) {
-      expect(start.argv).not.toContain("--permission-mode")
+    const starts = cli().filter((e) => e.event === "start")
+    // Named on every start: with no mode, each CLI would use the user's own default.
+    const claude = starts.find((s) => s.argv[0] === "--permission-mode")!
+    expect(claude.argv.slice(0, 3)).toEqual(["--permission-mode", "manual", "--"])
+    const codex = starts.find((s) => s.argv[0] === "-c")!
+    expect(codex.argv.slice(2, 7)).toEqual(["--ask-for-approval", "on-request", "--sandbox", "workspace-write", "--"])
+    for (const start of starts) {
+      expect(start.argv).not.toContain("bypassPermissions")
       expect(start.argv).not.toContain("--dangerously-bypass-approvals-and-sandbox")
       expect(start.argv.at(-2)).toBe("--")
     }

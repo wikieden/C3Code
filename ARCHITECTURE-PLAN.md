@@ -237,7 +237,7 @@ A1–A6 只搬代码、换导入，不改行为；R1–R3 是改行为的加固�
 
 **O3 启动和交任务已完成（2026-12-13）**（Orca 路线 O3，你同意的三个选择：安装 `@xterm/headless`；终端模式默认关闭、只用于执行 agent；信任问题由你在终端里回答）：
 - 配置 `terminal.workers` 里给 `claude` 或 `codex` 指定程序后，这个 provider 的执行 agent 在 ptyd 的终端里运行它自己的命令行程序，工作目录是它的 worktree。默认关闭，打开时提供方列表带「terminal-workers」提示；主 agent 和审阅 agent 仍在对话里（O5 再说）。新的运行方式在 `runtime/terminal/`，由 `runtime/runtimes.ts` 按 agent 分到对话或终端：启动看 agent 的角色和 provider，之后的发送和停止看记录下来的 `runtime`。
-- 启动参数（`runtime/providers/claude.ts`、`codex.ts`）：第一条消息放在 `--` 后面作为一个参数，所以以 `-` 开头、带引号或换行的任务都原样送到。默认完全访问（Claude `--permission-mode bypassPermissions`，Codex `--dangerously-bypass-approvals-and-sandbox`），`terminal.access: "ask"` 时不加。Codex 只对这一次运行用 `-c projects=...` 信任 worktree；Claude 的信任问题由你回答，C3Code 不写 `~/.claude.json`。用你自己的登录：环境里去掉登录变量（`ANTHROPIC_API_KEY`、`OPENAI_API_KEY` 等）和 C3Code 自己的变量，保留 `CLAUDE_CONFIG_DIR`、`CODEX_HOME`。
+- 启动参数（`runtime/providers/claude.ts`、`codex.ts`）：第一条消息放在 `--` 后面作为一个参数，所以以 `-` 开头、带引号或换行的任务都原样送到。默认完全访问（Claude `--permission-mode bypassPermissions`，Codex `--dangerously-bypass-approvals-and-sandbox`），`terminal.access: "ask"` 时每次都写明程序自己的询问模式（Claude `--permission-mode manual`，Codex `--ask-for-approval on-request --sandbox workspace-write`）：不写的话程序用你自己的默认设置，可能完全不问（O3 真实启动第 1 次：Claude 的默认是 auto，写文件、跑命令都没问）。Codex 只对这一次运行用 `-c projects=...` 信任 worktree；Claude 的信任问题由你回答，C3Code 不写 `~/.claude.json`。用你自己的登录：环境里去掉登录变量（`ANTHROPIC_API_KEY`、`OPENAI_API_KEY` 等）和 C3Code 自己的变量，保留 `CLAUDE_CONFIG_DIR`、`CODEX_HOME`。
 - 先记录、后执行（2.1 第 3 条）：第一回合在程序启动前就开始（规则里只有这一个例外：终端启动中的第一回合），程序起来后记为已送达；还没启动就失败的，记为未发送，写明原因（「没能在终端里启动它的程序」「任务太长」）。程序启动后就算准备好（没有对话模式的检查）。
 - 之后的消息用括号粘贴：Claude 先输入一行引导语，再粘贴，50 毫秒后回车；Codex 1200 毫秒后再按一次回车。只在程序打开了括号粘贴模式时才发（ptyd 记得模式），粘贴内容去掉控制字符。这部分写好并测试了，但第一回合要等 O4 的 hook 才能结束，所以之后的消息目前留在队列里。
 - server 重启后，仍在运行的终端 agent 按启动编号、进程号和进程启动时间核对后接回来，照常运行，退出也照常记录；其他 agent 的规则不变（2.1 第 3 条的例外）。ptyd 停了，终端 agent 记为已中断，什么都不自动重新启动。停止：先挂断（SIGHUP），宽限 3 秒后再结束整个终端。
@@ -248,8 +248,21 @@ A1–A6 只搬代码、换导入，不改行为；R1–R3 是改行为的加固�
   4. 终端晚于启动编号打开：启动中的终端 agent，标签每 200 毫秒再找一次，打开后就连上。
 - 核心只依赖终端的启动和退出、进程和 git，不解析 agent 的输出（第 9 节 O3）：假 CLI 输出任意格式，流程照常。
 - 测试：`o3-terminal.test.ts`（真实 server、真实 ptyd、假 CLI：参数、worktree、环境、ask 模式、启动失败、任务太长、停止、server 重启后接回并记录退出、启动前崩溃、ptyd 停止、标签等终端）、`o3-paste.test.ts`、`o3-rules.test.ts`，ptyd 的回答和模式、第 1 版客户端，页面的模式恢复和「从不回答」，以及真实 server 上对话主 agent 加终端执行 agent 的浏览器测试（Chromium、WebKit）。
-- 还没有真实运行过：Claude 回答信任问题后是否保留第一条任务、它第一次用完全访问时的提示怎样显示，要各启动一次真实程序才知道（先问你）。
+- 真实启动用 `apps/server/real/o3-start.ts`：模拟主 agent 加一个在终端里运行真实 CLI 的执行 agent，任务是写 `notes/hello.txt`，之后按 O3 的方式再输入一条消息；记录写到 `work/o3-real/runs/`（Git 忽略），只记你家目录里哪些文件变了，不读内容。先 `--check-only`；`--stand-in` 用假 CLI 试运行器本身。
 - Node 26.13.1 和 24.22.3 上，`pnpm check`（ptyd 23、server 431 通过 4 跳过、web 80、contracts 18、core 10）和 `pnpm e2e`（模拟数据 275 通过、3 跳过；真实 server 18；桌面 app 5）都通过。Node 24 的锁文件一起更新了。
+
+**O3 真实启动已完成（2026-12-14 到 12-17，每次都先经你同意）**：Claude Code 2.1.337 的 ask 和 full、Codex 0.174.0 的 full，各有一次完整通过（先写第一行，收到后来输入的消息后再写第二行）。Codex 的 ask 没有真实运行过。
+
+| 次 | 结果 |
+|---|---|
+| 1 Claude ask | 回答信任问题后，第一条任务还在，照常执行。第一次完整运行发现 ask 没有问：没传模式时 Claude 显示「auto mode on」，直接写文件、跑命令。改为 `--permission-mode manual` 后重跑，写文件前问了。之前有几次因为信任问题没人及时回答而超时，所以运行器的时间上限从 10 分钟改为 30 分钟 |
+| 2 Claude full | 信任问题之后，另有一屏「Bypass Permissions mode」警告，默认选中「No, exit」。接受后 Claude 自己在 `~/.claude/settings.json` 写入 `skipDangerousModePermissionPrompt: true`，以后不再显示。任务还在，两行都写了，没有再问 |
+| 3 Codex full | 没有信任问题，也没有警告，直接开始（界面显示「YOLO mode」）。全程没人按键 |
+
+- **O4 要处理的**（现在之后的消息都留在队列里，所以还不会发生；O4 开始自动发消息前必须解决，并有测试）：
+  1. **审批问题开着时不能输入。** Claude 显示「Do you want to create…」时括号粘贴模式仍然开着，`pasteReady` 挡不住；那个回车可能替用户选了「Yes」。
+  2. **输入框里有文字时不能输入。** 第 2 次运行中，一次 Tab 接受了 Claude 的灰色建议「commit the new file」，C3Code 的消息接在它后面一起发了出去，Claude 就做了一次没人要求的提交（只在那次运行的临时仓库里）。
+- 已修：执行 agent 在终端里运行时，「进程」标签原来显示对话运行方式的能力（「每条命令和改动都先问你」），现在写明 C3Code 不审批它的命令和改动。
 
 A1–A5 在 O1 之前做（决定 B）；R1–R3 建议也放在 O1 之前，最晚 R1 要在 O4 之前；A6 可以和 O5 一起做。之后 Orca 路线的 O1–O7 直接接在这些端口上：O1 ptyd 是新进程（2.1 第 5 条），O3–O4 是「终端运行」（第 4、6 条，O4 依赖 R1），O5 是 mailbox + agent 命令端点，O6 走 approvals。
 

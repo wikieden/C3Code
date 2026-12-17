@@ -49,10 +49,13 @@
 
 在配置里给某个 provider 打开 `terminal.workers` 后，这个 provider 的**执行 agent** 不再在对话里运行，而是在 ptyd 的终端里运行它自己的命令行程序（`claude` 或 `codex`），在面板的「终端」标签里看得到、可以直接输入。主 agent 和审阅 agent 仍在对话里。默认关闭，界面上会提示已打开。打开后：
 
-- **默认是完全访问**：Claude 用 `--permission-mode bypassPermissions`，Codex 用 `--dangerously-bypass-approvals-and-sandbox`。**agent 写文件、运行命令前不再问你**，也能改它的 worktree 以外的文件。worktree、合并前的范围检查、diff 审阅和保存到新分支仍然有效。配置 `terminal.access: "ask"` 时不传这些参数，程序在终端里问你，C3Code 还看不到这些问题（O6 才做审批卡片）。
+- **默认是完全访问**：Claude 用 `--permission-mode bypassPermissions`，Codex 用 `--dangerously-bypass-approvals-and-sandbox`。**agent 写文件、运行命令前不再问你**，也能改它的 worktree 以外的文件。worktree、合并前的范围检查、diff 审阅和保存到新分支仍然有效。配置 `terminal.access: "ask"` 时改用程序自己的询问模式（Claude `--permission-mode manual`，Codex `--ask-for-approval on-request --sandbox workspace-write`），程序在终端里问你，C3Code 还看不到这些问题（O6 才做审批卡片）。Codex 的 on-request 由模型决定哪些命令要问，不是每条都问；它的沙箱仍只让它写自己的 worktree。
 - **任务文字在进程列表里看得到**：第一条消息作为命令行参数交给程序，本机能运行 `ps` 的用户和程序都能读到。不要在任务里写密钥。太长的任务（超过 10 万字符）不启动，会写明原因。
 - **用你自己的登录**：程序读你的 `~/.claude` 或 `~/.codex`（或 `CLAUDE_CONFIG_DIR`、`CODEX_HOME`），C3Code 不传 API key，并从它的环境里去掉 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY` 等登录变量。用订阅时消耗订阅额度。
-- **「信任这个文件夹吗？」由你在终端里回答。** Claude 第一次在某个 worktree 里启动时会问，C3Code 不替你写 `~/.claude.json`。Codex 只对这一次运行用 `-c projects=...` 信任它的 worktree，不改你的配置。**还没有真实运行过**：不知道 Claude 回答信任问题后是否还保留第一条任务，也不知道它第一次用完全访问时的提示怎样显示。
+- **「信任这个文件夹吗？」由你在终端里回答。** Claude 第一次在某个 worktree 里启动时会问，C3Code 不替你写 `~/.claude.json`。Codex 只对这一次运行用 `-c projects=...` 信任它的 worktree，不改你的配置。真实运行过（Claude Code 2.1.337）：选「Yes」后第一条任务还在，照常执行；默认选中的是「No, exit」，没有回答之前任务不会开始。
+- **第一次用完全访问时，Claude 还会再显示一次警告**，默认也是「No, exit」。你接受后，Claude 自己在 `~/.claude/settings.json` 里写入 `skipDangerousModePermissionPrompt`，以后在任何项目里都不再显示；删掉这一行就会恢复。Codex 没有这个警告，直接以完全访问开始。
+- **程序会加载你自己的设置**，包括你装的 MCP server 和插件（真实运行时 Codex 启动了你的 MCP server），完全访问下它们也能用。程序运行时会更新自己在 `~/.claude`、`~/.codex` 里的历史、缓存和状态文件。
+- **ask 模式下，选「Yes, and switch to accept edits」后，Claude 在这次会话里改文件就不再问。** 想每次都问，就选单独的「Yes」。Codex 的 ask 模式还没有真实运行过。
 - **C3Code 还看不到终端 agent 做了什么**：不解析它的输出，收不到它的消息和结果（O4 的 hook、O5 的 `c3code` 命令才做）。它的回合一直显示为进行中，之后的消息留在队列里不发；程序退出时，C3Code 记为已中断。所以目前用终端 agent 的团队**不能自己走完流程**，只用于试用和测试。
 - 程序问终端的颜色（OSC 10/11）、版本（XTVERSION）和 kitty 键盘协议时没有回答，程序会用它的默认值。光标位置、设备属性等常见询问由 ptyd 回答，页面不回答。
 - server 重启后，仍在运行的终端 agent 继续运行，C3Code 接着看它；团队里其他 agent（例如对话里的主 agent）随 server 结束时，团队仍然变为已中断，由你决定。ptyd 停止时，终端里的程序都会结束，C3Code 记为已中断，**不自动重新启动**。
