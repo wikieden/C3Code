@@ -10,12 +10,12 @@ A file may import its own layer and the layers below it, never one above.
 | --- | --- | --- |
 | L0 | `packages/contracts` | Schemas, RPC, events, capabilities, protocols. No logic, no I/O |
 | L1 | `packages/core` (`@c3code/core`) | Collaboration rules (`decide`, `evolve`). Imports only `@c3code/contracts`, `effect` and itself. No I/O, clock or randomness, and no agent names |
-| L2 | `src/app/` | Team store, executor, approvals, git flow. Defines the ports in `ports.ts` (`AgentRuntimes`, `GitPort`, `ProcessPort`, `TerminalHost`) and `services.ts` (`AgentChannel`, and `Recheck`, `Changes`, `Providers`, `Terminals` for the transports) |
-| L3 | `src/infra/` | Git runner, processes, shell environment, secrets, security files. Knows nothing about teams or tasks. Serves `GitPort` (`git/port.ts`), `ProcessPort` (`processes.ts`) and `TerminalHost` (`ptyd/host.ts`, a client of `apps/ptyd`) |
-| L4 | `src/runtime/` | Running agents. `chat/` is the chat runtime (adapters, launches). `terminal/` (O3) runs a worker's own CLI in a ptyd terminal: start, paste, stop, take back after a restart. `runtimes.ts` serves `AgentRuntimes` and sends each agent to one of them. `providers/` holds each agent's definition: adapter, capabilities, checks, terminal start arguments |
+| L2 | `src/app/` | Team store, executor, approvals, git flow. Defines the ports in `ports.ts` (`AgentRuntimes`, `GitPort`, `ProcessPort`, `TerminalHost`), `terminalWatch.ts` (O4: what a terminal launch reports and what is typed into it) and `services.ts` (`AgentChannel`, and `Recheck`, `Changes`, `Providers`, `Terminals` for the transports) |
+| L3 | `src/infra/` | Git runner, processes, shell environment, secrets, security files. Knows nothing about teams or tasks. Serves `GitPort` (`git/port.ts`), `ProcessPort` (`processes.ts`) and `TerminalHost` (`ptyd/host.ts`, a client of `apps/ptyd`). `hooks/` (O4) holds the hook script, each launch's hook files, and the installer |
+| L4 | `src/runtime/` | Running agents. `chat/` is the chat runtime (adapters, launches). `terminal/` (O3) runs a worker's own CLI in a ptyd terminal: start, paste, stop, take back after a restart. `runtimes.ts` serves `AgentRuntimes` and sends each agent to one of them. `providers/` holds each agent's definition: adapter, capabilities, checks, terminal start arguments, and what its hook calls mean (`HookDefinition`) |
 | L5 | `src/transport/` | RPC, HTTP, MCP, security checks. Decodes, authenticates and hands over to L2; makes no business decisions. MCP serves `AgentChannel` |
 
-- `src/main.ts` is the assembly root. It, `src/cli.ts` and `src/init.ts` may import anything; nothing imports them.
+- `src/main.ts` is the assembly root. It, `src/cli.ts`, `src/hooksCli.ts` and `src/init.ts` may import anything; nothing imports them.
 - The executor (`app/executor/Supervisor.ts`) gets every port from its environment; `main.ts` provides them.
 - Replays (the player and the file format) are test tooling, in `test/replays/`.
 - Agent names (`"claude"`, `"codex"`, `"dsh"`, `"antigravity"`) appear only in `src/runtime/providers/` and the root files. Rules go by declared capabilities, not by name.
@@ -32,13 +32,22 @@ A file may import its own layer and the layers below it, never one above.
 - Checkpoint budget: a task's record has a required part (the commit) and an optional part (the ignored files' fingerprint, `CHECKPOINT_BUDGET_MS`). Past the budget the optional part is skipped and a `CheckpointSkipped` fact is recorded; the flow goes on. A git timeout in the required part blocks with that reason and is never retried by itself. Any new costly check of a worktree gets a budget the same way.
 - Every change to the database layout is a new migration in `app/store/migrations.ts`, with a test that migrates an older database. The database is copied next to itself before it is migrated.
 
+## Hook and terminal rules (O4)
+
+- A hook call becomes a `HookFact` in the provider's definition and nothing else of it is kept: no prompt, command or output in the database, the events or the log (`o4-hooks.test.ts` searches for them).
+- Only a hook call or the user (`MarkIdle`) ends a terminal agent's turn or allows typing. Status reports in the output (OSC 7501) are shown, never acted on. `shownActivity` in core is the only place that picks the state to show.
+- C3Code types into a terminal only where `mayType` holds, and only through `TerminalWatch.typing`, which makes the user's keys wait until it has finished. Record the draft before the user's keys are written.
+- A launch belongs to the first session that reports. A call from any other session (an agent the agent started) changes nothing.
+- The hook script always exits 0, prints nothing, and does nothing without `C3_HOOK_CONFIG`. Anything it printed could change what the CLI does.
+- The installer changes only C3Code's own entries. It refuses a file it does not understand, and never opens a CLI's login file. Tests use temporary `CLAUDE_CONFIG_DIR` and `CODEX_HOME` folders, never the user's. The hash for Codex's approval follows codex-cli 0.174.0: check it again with each new tested version.
+
 ## Module conventions (for new code)
 
 - One capability is one method of one service. Transport decodes, calls one method, and maps errors.
 - A service module goes in this order: errors and schemas, then the `Context.Service` tag (the interface lives in it), then `make`, then `layer`. Take dependencies from the environment with `yield*`, not as parameters. Import service modules as `import * as Foo`.
 - Reusable functions use `Effect.fn("Service.op")`. `runPromise` and `runPromiseExit` appear only at the edges: `main.ts`, the CLI and the bridges.
 - Errors are `Schema.TaggedError` with structured fields. Don't splice `cause` into the message, and never put raw payloads, command arguments or credentials in the fields.
-- Each route says who calls it in `ROUTE_CALLERS` (`src/transport/Security.ts`): the user (session), an agent (its launch credential), the launch credential exchange, or anyone (a fixed page with no data). The Orca route adds the hook (hook token). A route accepts exactly one kind of caller, and the server does not start if a route has none. Only user routes may have parameters.
+- Each route says who calls it in `ROUTE_CALLERS` (`src/transport/Security.ts`): the user (session), an agent (its launch credential), the launch credential exchange, or anyone (a fixed page with no data). The hook (`/hook`, O4) has a token per launch that opens nothing else. A route accepts exactly one kind of caller, and the server does not start if a route has none. Only user routes may have parameters.
 
 ## Checks
 

@@ -41,7 +41,7 @@
 | **O1 PTY daemon** | `apps/ptyd`：开、写、改大小、关终端；保留最近的输出供重新连接；server 和 app 重启后终端还在 | 用 `/bin/sh` 和假 agent 脚本：重启 server 后输出连续、进程还在 |
 | **O2 终端视图** | Web 界面用 xterm.js 显示每个 agent 的终端；可以直接输入；键盘可达，同 M7 | Playwright：输入、滚动、重新连接；axe 无违规 |
 | **O3 启动和交任务** | 在 agent 的 worktree 里启动 `claude` / `codex`；第一条用参数，之后用 bracketed paste | 假 CLI 记录收到的参数和输入 |
-| **O4 hook 和状态** | hook 脚本、本机 hook server（token）、安装/备份/卸载、OSC 7501 后备；状态标明来源（hook 还是终端输出） | 假 CLI 调 hook；不在 C3Code 终端里时 hook 什么都不做；已有的用户 hook 保持不变 |
+| **O4 hook 和状态**（2026-12-16 完成，还没有真实安装） | hook 脚本、本机 hook server（token）、安装/备份/卸载、OSC 7501 后备；状态标明来源（hook 还是终端输出） | 假 CLI 调 hook；不在 C3Code 终端里时 hook 什么都不做；已有的用户 hook 保持不变 |
 | **O5 协作** | `c3code` 命令（发消息、查信箱、提交结果、请求审阅）+ skill 文档 + 信箱；空闲时投递提示行 | 假 agent 完成主导 → 执行 → 审阅的完整流程 |
 | **O6 审批（询问模式）** | Claude 的 PermissionRequest hook 挂起 → C3Code 卡片 → 回答 | 假 Claude：允许、拒绝、超时 |
 | **O7 桌面 app** | app 启动并管理 ptyd；退出时问是否停止 agent（同 Orca） | 打包后的 app e2e |
@@ -92,6 +92,12 @@
   - 默认聊天视图（现有的 bridge）；终端视图可选，每个 agent 能单独切换；
   - O1、O2 仍在 v0.1 里（决定 B 不变），只是不再是默认界面；
   - O8 的检查项「终端视图里看得到全过程」改为「默认的聊天视图里看得到全过程，切到终端视图也看得到」。
+
+**2026-12-16 更新**（见 [AFTER-O4-PLAN.md](AFTER-O4-PLAN.md) 第 5 节，以那里为准）：
+- **D 改了**：MCP 协作工具不删除。对话里的 agent 继续用 MCP，终端里的用 `c3code` 命令，规则只有一套。
+- **默认视图改了**：每个 agent 在启动前选对话或终端，v0.1 里运行中不能切换。O8 分别检查两种运行方式，不再检查切换。
+- **守护命令**：默认清单是推送到 main 或 master、强制推送、`terraform apply`、`terraform destroy`，你可以增减。Codex 0.174.0 的源码里 `PreToolUse` hook 能阻止命令，所以第 9 节 O6 的「Codex 挡不住」要在真实的 Codex 上重新确认。
+- O5 之前先做 O4 的真实检查。
 
 ## 9. 结合 T3 Code 和 Orca 后加的要求（2026-12-08 批准）
 

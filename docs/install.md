@@ -87,6 +87,43 @@ corepack pnpm --filter @c3code/desktop package
 
 server 的输出写在 `~/.c3code/logs/desktop-server.log`（只有你能读），菜单「Server」里可以打开它，也可以改用浏览器打开界面。
 
+## 6. 终端 agent 的 hook（可选）
+
+只有在配置里打开了 `terminal.workers`（默认关闭，见 [limitations.md](limitations.md)）才需要。装上后，在终端里运行的 Claude Code 和 Codex 会告诉 C3Code：开始了一轮、做完了、在等你回答。没有它，C3Code 不知道它们什么时候做完，不会自动把下一条消息打进终端。
+
+```bash
+pnpm c3code hooks status
+```
+
+```bash
+pnpm c3code hooks install
+```
+
+`install` 先列出要改的每个文件，等你回答 `y` 才改。只装一个时加上名字：`pnpm c3code hooks install claude`（或 `codex`）。需要 Claude Code 2.1.335、Codex 0.174.0 或更新的版本；太旧或没找到的会跳过。
+
+**会改这些全局文件**（设置了 `CLAUDE_CONFIG_DIR` 或 `CODEX_HOME` 时，是那个文件夹里的）：
+
+| 文件 | 改什么 |
+| --- | --- |
+| `~/.claude/settings.json` | 在 `hooks` 里，每个事件的最后加一条 C3Code 的 hook |
+| `~/.codex/hooks.json` | 同上 |
+| `~/.codex/config.toml` | 在末尾加上对这几条 hook 的信任记录（`[hooks.state."…"]`）；没有它，Codex 不运行新的 hook |
+| `~/.c3code/agent-hooks/` | hook 运行的脚本 `hook.sh`，和安装记录 |
+
+- 你自己的设置和 hook 不变，也还在原来的位置。改之前，原文件会复制到旁边：`*.pre-c3code`。
+- 读不懂的设置文件（例如带注释的 JSON）不会改，会写明原因。
+- **在 C3Code 的终端以外，这个 hook 什么都不做**：脚本读完输入就正常退出，不联网，也不写文件。
+- C3Code 不打开 `~/.claude.json`、`~/.codex/auth.json` 等登录文件。
+- 新的 hook 只对之后启动的 agent 有效。移动了 `~/.c3code` 或 `~/.codex` 后，要重新安装。
+
+**卸载：**
+
+```bash
+pnpm c3code hooks uninstall
+```
+
+安装后没有别的改动时，文件恢复成和安装前完全一样，副本也删掉；原来没有的文件会删掉。安装后你又改过设置的，只去掉 C3Code 自己的条目，并告诉你副本在哪里。删除 C3Code 之前，先卸载 hook。
+
 ## 运行时会用到什么
 
 - 每个 agent 用你自己的 key、订阅或账号，按各自的规则计费。Claude 用 API key 时按 Anthropic API 的 token 计费，dsh 按 DeepSeek API 的 token 计费。

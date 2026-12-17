@@ -32,7 +32,7 @@
    - 原来的 v0.7 终端 agent 并入 v0.1；v0.1 等这条路线做完再发布；
    - 默认聊天视图（现有的 bridge），终端视图可选，每个 agent 单独切换；
    - 默认完全访问，守护命令仍要批准（能不能挡住按 agent 照实显示）；
-   - 协作改用 `c3code` 命令 + skill + 信箱，取代 MCP 协作工具；
+   - 终端里的 agent 用 `c3code` 命令 + 信箱协作，对话里的 agent 继续用 MCP 协作工具（2026-12-16）；
    - 桌面 app（Electron）进入 v0.1；
    - 第一版终端 agent 只做 Claude 和 Codex，dsh 的终端模式排在后面。
 
@@ -224,7 +224,7 @@ T3 Code 也把 Grok Bot 当作外部 MCP 客户端。所以 C3Code 不能把它�
 | 委派任务给其他 agent | ✅ `delegate_task` | ✅ 编排 CLI | **v0.1**，单层，最多 3 个 agent（不包括主 agent） |
 | agent 之间的持久化消息 | ◐ 子任务完成后唤醒父线程；完整信箱：？ | ✅ 消息、提问和回复 | **v0.1**，都经过 C3Code |
 | 有依赖关系的任务 | ◐ 可以用 Workflows（Labs）编排 | ✅ | v1.0 后 |
-| agent 操作宿主 | ✅ MCP | ✅ CLI 和 skills | v0.1：`c3code` 命令 + skill（Orca 路线 O5，取代 MCP 协作工具）；v0.6 支持对外 MCP |
+| agent 操作宿主 | ✅ MCP | ✅ CLI 和 skills | v0.1：`c3code` 命令 + skill（Orca 路线 O5，给终端里的 agent；对话里的继续用 MCP）；v0.6 支持对外 MCP |
 | 局域网和 Tailscale | ✅ | ✅ 远程 server 为 beta | v0.3 |
 | 按 scope 授权 | ✅ 每个 RPC 都检查 | ◐ 已配对的手机可以读文件、操作终端和 agent，官方说明这不是按仓库隔离的只读沙箱 | v0.3 |
 | 手机访问 | ✅ 原生 App | ✅ 原生 App（beta） | v0.3，PWA |

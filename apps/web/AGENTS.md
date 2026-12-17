@@ -7,6 +7,7 @@ The "Terminal" tab of an agent's panel shows the terminal that agent runs in. It
 | File | Holds |
 | --- | --- |
 | `src/components/TerminalTab.tsx` | The tab: its words, and when xterm.js is loaded (only when there is a terminal to show) |
+| `src/components/TerminalState.tsx`, `src/model/activity.ts` | O4: what the agent is doing and who reported it, why messages wait, and what the user can do about it |
 | `src/terminal/feed.ts` | Watching, continuing after a lost connection, sizes. No browser code |
 | `src/terminal/input.ts` | Typed and pasted text on its way to the server |
 | `src/terminal/xtermScreen.ts` | xterm.js itself |
@@ -23,9 +24,12 @@ The "Terminal" tab of an agent's panel shows the terminal that agent runs in. It
 - **Pasted text loses its control characters**, so it cannot end a bracketed paste and run the rest.
 - **Keys.** Esc, Tab and Shift+Tab go to the program. Shift+Esc leaves the terminal, and the hint under it says so. xterm.js sends Shift+Tab but also lets the browser move focus, so `xtermScreen.ts` stops that. Cmd shortcuts stay the system's.
 
+- **A state always names its source** (O4): the agent's hook, the terminal's report, or the user. A question in the terminal counts as "needs you" only after `ASK_SETTLES_MS`, because a CLI that approves an action by itself also reports a question for a moment. `useNow` draws the page again at that time.
+
 ## Tests
 
 - `test/terminal.test.ts`: typing, paste, following, the build step.
+- `test/activity.test.ts`, `e2e/activity.spec.ts`: the state, its source, questions, and messages held back (scenes `terminal`, `terminal-no-hooks`).
 - `e2e/terminal.spec.ts`: the tab on a simulated terminal (`fixtures/terminal.ts`, scene `terminal`).
 - `e2e-server/terminal.spec.ts`: the built page, a real server and a real ptyd: colours under the policy, `vi`, `less`, Korean and Japanese input, a flood, a server restart.
 - `apps/desktop/test/app.e2e.ts`: Cmd+Q with the cursor in the terminal.
