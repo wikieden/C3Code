@@ -294,6 +294,29 @@
                   "_tag": {
                     "type": "string",
                     "enum": [
+                      "MarkIdle"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "launchId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId",
+                  "launchId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
                       "DecideApproval"
                     ]
                   },
@@ -745,6 +768,16 @@
                   "chat",
                   "terminal"
                 ]
+              },
+              "hooks": {
+                "type": "string",
+                "enum": [
+                  "installed",
+                  "not-installed",
+                  "changed",
+                  "disabled",
+                  "unreadable"
+                ]
               }
             },
             "required": [
@@ -752,6 +785,205 @@
               "agentId",
               "launchId",
               "tokenHash"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "ActivityObserved"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "launchId": {
+                "type": "string"
+              },
+              "activity": {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "working",
+                      "waiting",
+                      "idle",
+                      "unknown"
+                    ]
+                  },
+                  "waitingFor": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "permission",
+                          "question"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "tool": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "hook",
+                      "user"
+                    ]
+                  },
+                  "at": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "session": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "prompt": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "state",
+                  "waitingFor",
+                  "tool",
+                  "source",
+                  "at",
+                  "session",
+                  "prompt"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId",
+              "launchId",
+              "activity"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "DraftObserved"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "launchId": {
+                "type": "string"
+              },
+              "draft": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId",
+              "launchId",
+              "draft"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "ProgramStatusObserved"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "launchId": {
+                "type": "string"
+              },
+              "status": {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "idle",
+                      "working",
+                      "blocked",
+                      "done",
+                      "error"
+                    ]
+                  },
+                  "kind": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "permission",
+                          "question",
+                          "auth"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "at": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "state",
+                  "kind",
+                  "at"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId",
+              "launchId",
+              "status"
             ],
             "additionalProperties": false
           },
@@ -3238,6 +3470,16 @@
                       "chat",
                       "terminal"
                     ]
+                  },
+                  "hooks": {
+                    "type": "string",
+                    "enum": [
+                      "installed",
+                      "not-installed",
+                      "changed",
+                      "disabled",
+                      "unreadable"
+                    ]
                   }
                 },
                 "required": [
@@ -3245,6 +3487,205 @@
                   "agentId",
                   "launchId",
                   "tokenHash"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ActivityObserved"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "launchId": {
+                    "type": "string"
+                  },
+                  "activity": {
+                    "type": "object",
+                    "properties": {
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "working",
+                          "waiting",
+                          "idle",
+                          "unknown"
+                        ]
+                      },
+                      "waitingFor": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "permission",
+                              "question"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "tool": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "hook",
+                          "user"
+                        ]
+                      },
+                      "at": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "session": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "prompt": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "state",
+                      "waitingFor",
+                      "tool",
+                      "source",
+                      "at",
+                      "session",
+                      "prompt"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId",
+                  "launchId",
+                  "activity"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "DraftObserved"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "launchId": {
+                    "type": "string"
+                  },
+                  "draft": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId",
+                  "launchId",
+                  "draft"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "ProgramStatusObserved"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "launchId": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "object",
+                    "properties": {
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "idle",
+                          "working",
+                          "blocked",
+                          "done",
+                          "error"
+                        ]
+                      },
+                      "kind": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "permission",
+                              "question",
+                              "auth"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "at": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "state",
+                      "kind",
+                      "at"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId",
+                  "launchId",
+                  "status"
                 ],
                 "additionalProperties": false
               },
@@ -6005,6 +6446,164 @@
                     },
                     "stopRequested": {
                       "type": "boolean"
+                    },
+                    "hooks": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "installed",
+                            "not-installed",
+                            "changed",
+                            "disabled",
+                            "unreadable"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "activity": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "working",
+                                "waiting",
+                                "idle",
+                                "unknown"
+                              ]
+                            },
+                            "waitingFor": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "permission",
+                                    "question"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "tool": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "source": {
+                              "type": "string",
+                              "enum": [
+                                "hook",
+                                "user"
+                              ]
+                            },
+                            "at": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "session": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "prompt": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "waitingFor",
+                            "tool",
+                            "source",
+                            "at",
+                            "session",
+                            "prompt"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "draft": {
+                      "type": "boolean"
+                    },
+                    "programStatus": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "idle",
+                                "working",
+                                "blocked",
+                                "done",
+                                "error"
+                              ]
+                            },
+                            "kind": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "permission",
+                                    "question",
+                                    "auth"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "at": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "kind",
+                            "at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -6024,7 +6623,11 @@
                     "paused",
                     "detail",
                     "capabilities",
-                    "stopRequested"
+                    "stopRequested",
+                    "hooks",
+                    "activity",
+                    "draft",
+                    "programStatus"
                   ],
                   "additionalProperties": false
                 }
