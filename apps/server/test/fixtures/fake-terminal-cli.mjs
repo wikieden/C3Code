@@ -96,13 +96,14 @@ process.stdin.on("data", (chunk) => {
   log("input", { data, at: Date.now() })
   typed += data
   if (typed.includes("EXIT")) process.exit(0)
+  const pasted = typed.includes("\x1b[201~\r")
   if (kind !== undefined && typed.endsWith("\r")) {
     const text = typed
     typed = ""
     // A question takes the keys; only an input box submits them.
     if (process.env.FAKE_CLI_NO_SUBMIT !== "1" && text !== "\r") submit(text)
   }
-  if (process.env.FAKE_CLI_HELLO === "1" && typed.includes("\x1b[201~\r")) {
+  if (process.env.FAKE_CLI_HELLO === "1" && pasted) {
     typed = ""
     appendFileSync("notes/hello.txt", "the second message arrived\n")
   }

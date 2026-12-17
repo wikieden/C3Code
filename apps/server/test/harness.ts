@@ -74,6 +74,8 @@ export interface ServerOptions {
     readonly access?: "full" | "ask" | undefined
     readonly maxFirstTurn?: number
   }
+  /** O4: the folder the hooks were installed from, when not this World's own. */
+  readonly home?: string
 }
 
 export class World {
@@ -138,7 +140,7 @@ export class World {
       launchCredentialTtlMs: options.launchCredentialTtlMs,
       webDir: options.webDir,
       terminal: options.terminal,
-      home: join(this.dir, "c3code"),
+      home: options.home ?? join(this.dir, "c3code"),
     }
     writeFileSync(join(this.dir, "config.json"), JSON.stringify(config))
     rmSync(this.tokenPath, { force: true })
