@@ -87,6 +87,13 @@ export const T = {
   welcomeTitle: "要让团队做什么？",
   welcomeHint: "说一次目标。主 agent 会先提出计划，你确认后团队才开始工作。",
   leadLabel: "主 agent",
+  /** O5-3: chat or terminal, chosen for each agent before it starts. */
+  runtime: {
+    label: "运行方式",
+    chat: "对话",
+    terminal: "终端",
+    of: (who: string) => `运行方式：${who}`,
+  },
   leadFixed: "开始后不能更换主 agent",
   permission: "权限",
   permissionAsk: "每次询问",
@@ -162,7 +169,7 @@ export const T = {
     "content-to-deepseek": (name: string) => `${name} 发出的内容会发到 DeepSeek。`,
     "own-subagents-not-managed": (name: string) => `${name} 自带的子 agent 或委派关不掉，C3Code 的数量限制管不到它们。`,
     "terminal-workers": (name: string) =>
-      `${name} 的执行 agent 在终端里运行它自己的命令行程序：C3Code 看不到、也不批准它运行的命令和改的文件，现在也还收不到它的结果。`,
+      `你选了让 ${name} 在终端里运行它自己的命令行程序：C3Code 看不到、也不批准它运行的命令和改的文件。它用 c3code 命令和团队往来。`,
     "no-resume": (name: string) => `${name} 重启后恢复：不可用。继续时开新会话，并带上团队的状态。`,
   } satisfies Record<NoticeId | "no-resume", (name: string) => string>,
   gate: {

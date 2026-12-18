@@ -52,13 +52,15 @@ interface Config {
   readonly ptydSocket?: string
   readonly access?: ChatRuntimeOptions["access"]
   /**
-   * O3: workers of these providers run as their own CLI in a terminal (ptyd), with the
-   * user's own login. Off unless set: chat is the default (ORCA-ROUTE-PLAN decision D).
+   * O3, O5-3: these providers' own CLIs can run in a terminal (ptyd), with the user's own
+   * login. The user chooses, for each agent before it starts, chat (the default) or a terminal.
+   * `workers` is the name before O5-3; it no longer sends workers to a terminal by itself.
    * `access`: "full" (default) passes the CLI's flag that skips its approvals; "ask" lets it
    * ask in its own terminal. Either way C3Code does not see or approve what it does.
    */
   readonly terminal?: {
-    readonly workers: TerminalConfig["programs"]
+    readonly programs?: TerminalConfig["programs"]
+    readonly workers?: TerminalConfig["programs"]
     readonly access?: TerminalConfig["access"]
     /** Tests only: the longest first turn, in characters. */
     readonly maxFirstTurn?: number
@@ -129,7 +131,12 @@ const supervisor = Supervisor.layer({
   checkpointBudgetMs: config.checkpointBudgetMs,
 })
 
-/** Step A5, O3: the agent runtimes the executor can use: chat, and terminal for the workers named. */
+/** O5-3: the providers whose own CLI can run in a terminal here: a program is set, and C3Code knows how to start it. */
+const terminalPrograms = config.terminal?.programs ?? config.terminal?.workers ?? {}
+const canRunInTerminal = (provider: Provider) =>
+  terminalPrograms[provider] !== undefined && ADAPTERS[provider].terminal !== undefined
+
+/** Step A5, O3: the agent runtimes the executor can use: chat, and terminal for the agents the user chose. */
 const runtimes = agentRuntimes(
   {
     mcpUrl: `http://127.0.0.1:${config.port}/mcp`,
@@ -144,7 +151,8 @@ const runtimes = agentRuntimes(
     secrets,
   },
   {
-    programs: config.terminal?.workers ?? {},
+    programs: terminalPrograms,
+    planProviders: Object.keys(config.providers),
     access: config.terminal?.access,
     maxFirstTurn: config.terminal?.maxFirstTurn,
     hookFiles: hookFiles(join(config.dataDir, "hooks"), config.port),
@@ -180,13 +188,12 @@ const server = HttpRouter.serve(routes, { disableLogger: true }).pipe(
       all: Object.keys(ADAPTERS) as ReadonlyArray<Provider>,
       configured: Object.keys(config.providers),
       capabilities,
-      // O3: workers in a terminal are not seen or approved by C3Code; the user is told.
+      // O3: agents in a terminal are not seen or approved by C3Code; the user is told.
       notices: (provider) => [
         ...ADAPTERS[provider].notices,
-        ...(config.terminal?.workers[provider] !== undefined && ADAPTERS[provider].terminal !== undefined
-          ? (["terminal-workers"] as const)
-          : []),
+        ...(canRunInTerminal(provider) ? (["terminal-workers"] as const) : []),
       ],
+      terminal: canRunInTerminal,
       unavailable: (provider) => unavailableReason(provider, config.providers[provider]),
     }),
   ),
@@ -200,7 +207,7 @@ const server = HttpRouter.serve(routes, { disableLogger: true }).pipe(
       renew: (next) => writeSecretFile(paths.launchCredentialPath, next),
     }),
   ),
-  Layer.provide(TeamStore.layerSqlite(paths.dbPath, { capabilities, git: gitMode })),
+  Layer.provide(TeamStore.layerSqlite(paths.dbPath, { capabilities, git: gitMode, terminals: canRunInTerminal })),
   Layer.provide(NodeHttpServer.layer(createServer, { host: "127.0.0.1", port: config.port })),
 )
 

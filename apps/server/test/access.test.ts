@@ -56,6 +56,7 @@ const setup = Effect.fnUntraced(function* (version: string = "2025-06-18") {
         capabilities: capabilitiesOf(),
         notices: () => [],
         unavailable: () => null,
+        terminal: () => false,
       }),
     ),
     Layer.provideMerge(Security.layer({ port, launchCredential })),

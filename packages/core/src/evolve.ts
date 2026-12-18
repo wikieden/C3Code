@@ -55,7 +55,8 @@ export const evolve = (team: Team, event: Event): Team => {
             taskId: event.taskId,
             process: "requested",
             launchId: null,
-            runtime: "chat",
+            // O5-3: as the user chose; each launch then records how it really runs.
+            runtime: event.runtime ?? "chat",
             pid: null,
             startTime: null,
             ready: false,
@@ -132,6 +133,7 @@ export const evolve = (team: Team, event: Event): Team => {
                 ...team.pending.plan,
                 tasks: team.pending.plan.tasks.map((t) => ({ ...t, provider: own(chosen, t.taskId) ?? t.provider })),
               },
+              ...(event.inTerminal === undefined ? {} : { inTerminal: event.inTerminal }),
             }
           : team.approved
       return { ...team, pending: null, approved }

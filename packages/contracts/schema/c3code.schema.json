@@ -37,6 +37,13 @@
                       "codex",
                       "dsh"
                     ]
+                  },
+                  "leadRuntime": {
+                    "type": "string",
+                    "enum": [
+                      "chat",
+                      "terminal"
+                    ]
                   }
                 },
                 "required": [
@@ -106,6 +113,25 @@
                         "dsh"
                       ]
                     }
+                  },
+                  "inTerminal": {
+                    "type": "object",
+                    "properties": {
+                      "tasks": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "reviewer": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "tasks",
+                      "reviewer"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -608,6 +634,13 @@
                   "codex",
                   "dsh"
                 ]
+              },
+              "leadRuntime": {
+                "type": "string",
+                "enum": [
+                  "chat",
+                  "terminal"
+                ]
               }
             },
             "required": [
@@ -713,6 +746,13 @@
                   "roles"
                 ],
                 "additionalProperties": false
+              },
+              "runtime": {
+                "type": "string",
+                "enum": [
+                  "chat",
+                  "terminal"
+                ]
               }
             },
             "required": [
@@ -1205,6 +1245,25 @@
                     "dsh"
                   ]
                 }
+              },
+              "inTerminal": {
+                "type": "object",
+                "properties": {
+                  "tasks": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "reviewer": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "tasks",
+                  "reviewer"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -3382,6 +3441,13 @@
                       "codex",
                       "dsh"
                     ]
+                  },
+                  "leadRuntime": {
+                    "type": "string",
+                    "enum": [
+                      "chat",
+                      "terminal"
+                    ]
                   }
                 },
                 "required": [
@@ -3487,6 +3553,13 @@
                       "roles"
                     ],
                     "additionalProperties": false
+                  },
+                  "runtime": {
+                    "type": "string",
+                    "enum": [
+                      "chat",
+                      "terminal"
+                    ]
                   }
                 },
                 "required": [
@@ -3979,6 +4052,25 @@
                         "dsh"
                       ]
                     }
+                  },
+                  "inTerminal": {
+                    "type": "object",
+                    "properties": {
+                      "tasks": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "reviewer": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "tasks",
+                      "reviewer"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -6256,6 +6348,25 @@
                           "reviewer"
                         ],
                         "additionalProperties": false
+                      },
+                      "inTerminal": {
+                        "type": "object",
+                        "properties": {
+                          "tasks": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "reviewer": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "tasks",
+                          "reviewer"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -6346,6 +6457,25 @@
                                 "type": "null"
                               }
                             ]
+                          }
+                        },
+                        "required": [
+                          "tasks",
+                          "reviewer"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "inTerminal": {
+                        "type": "object",
+                        "properties": {
+                          "tasks": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "reviewer": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -8374,6 +8504,9 @@
                 "type": "null"
               }
             ]
+          },
+          "terminal": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -8381,7 +8514,8 @@
           "capabilities",
           "available",
           "notices",
-          "unavailableReason"
+          "unavailableReason",
+          "terminal"
         ],
         "additionalProperties": false
       },

@@ -37,12 +37,16 @@ export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
   const [editing, setEditing] = useState<{ readonly messageId: string; readonly draft: string } | null>(null)
   const leadChoices = choices(providers, "lead").filter((c) => c.allowed)
   const [leadPick, setLeadPick] = useState<string | null>(null)
+  const [leadTerminal, setLeadTerminal] = useState(false)
   const guard = useRef(new EnterGuard())
   const box = useRef<HTMLTextAreaElement | null>(null)
   const id = useId()
 
   const lead = team === null ? undefined : leadOf(team.team)
   const chosenLead = leadPick ?? leadChoices[0]?.entry.provider ?? null
+  // O5-3: chat by default; a terminal only for a lead whose own CLI can run in one here.
+  const leadCanTerminal = providers.some((p) => p.provider === chosenLead && p.terminal)
+  const inTerminal = leadCanTerminal && leadTerminal
   const active = team?.team.status === "active"
   const working =
     team !== null &&
@@ -57,7 +61,12 @@ export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
     if (team === null) {
       if (chosenLead === null) return
       setBusy(true)
-      const outcome = await create(newTeamId(), { _tag: "CreateTeam", goal: value, lead: chosenLead as never })
+      const outcome = await create(newTeamId(), {
+        _tag: "CreateTeam",
+        goal: value,
+        lead: chosenLead as never,
+        ...(inTerminal ? { leadRuntime: "terminal" as const } : {}),
+      })
       setBusy(false)
       if (outcome.ok) setText("")
       return
@@ -166,6 +175,14 @@ export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
                   </option>
                 ))}
               </select>
+              {leadCanTerminal && (
+                <RuntimeSelect
+                  label={T.runtime.of(T.leadLabel)}
+                  terminal={leadTerminal}
+                  onChange={setLeadTerminal}
+                  data="lead"
+                />
+              )}
             </label>
           ) : (
             lead !== undefined && (
@@ -200,7 +217,13 @@ export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
         </p>
       )}
       {team === null && (
-        <Notices lines={leadNotices(providers.find((p) => p.provider === chosenLead))} id={`${id}-n`} />
+        <Notices
+          lines={leadNotices(
+            providers.find((p) => p.provider === chosenLead),
+            inTerminal,
+          )}
+          id={`${id}-n`}
+        />
       )}
       <ConfirmStop
         open={confirming}
@@ -211,6 +234,31 @@ export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
         }}
       />
     </>
+  )
+}
+
+/** O5-3: chat or terminal for one agent, before it starts. */
+export function RuntimeSelect({
+  label,
+  terminal,
+  onChange,
+  data,
+}: {
+  readonly label: string
+  readonly terminal: boolean
+  readonly onChange: (terminal: boolean) => void
+  readonly data: string
+}) {
+  return (
+    <select
+      aria-label={label}
+      data-runtime={data}
+      value={terminal ? "terminal" : "chat"}
+      onChange={(e) => onChange(e.target.value === "terminal")}
+    >
+      <option value="chat">{T.runtime.chat}</option>
+      <option value="terminal">{T.runtime.terminal}</option>
+    </select>
   )
 }
 

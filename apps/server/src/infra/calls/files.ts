@@ -5,7 +5,8 @@
  *   <launch>/token        0600: the launch's credential. Its hash is all the server keeps.
  *   <launch>/guide        what `c3code guide` prints.
  *   <launch>/requests/    the command puts each request here as a folder, written under a name
- *                         starting with "." and then renamed, so it is never read half written.
+ *                         starting with "." and then renamed, so it is never read half written:
+ *                         token, op, count and arg1 to arg3 (O5-3; O5-1 wrote one "text").
  *   <launch>/responses/   the server's answer to each, one file, put there the same way.
  *
  * Files, not the network: in its asking mode a CLI's sandbox may refuse every local
@@ -21,15 +22,16 @@ const LAUNCH = /^[A-Za-z0-9-]{1,64}$/
 /** What the command names a request: digits and dashes. */
 const REQUEST = /^[0-9]{1,20}-[0-9]{1,10}-[0-9]{1,6}$/
 /** A request's files, and the largest each may be. Anything else in it is ignored. */
-const PARTS = { token: 200, op: 40, text: 64_000 } as const
+const PARTS = { token: 200, op: 40, count: 2, arg1: 64_000, arg2: 64_000, arg3: 64_000, text: 64_000 } as const
 type Part = keyof typeof PARTS
+export const MAX_ARGS = 3
 
 export interface CallRequest {
   readonly id: string
   readonly token: string
   readonly op: string
-  /** Null when the command sent none. */
-  readonly text: string | null
+  /** What came after the command's name, in order. */
+  readonly args: ReadonlyArray<string>
 }
 
 export interface CallFiles {
@@ -95,10 +97,16 @@ export const callFiles = (root: string): CallFiles => {
           const parts = Object.fromEntries(
             (Object.keys(PARTS) as Array<Part>).map((part) => [part, readPart(join(folder, id), part)]),
           ) as Record<Part, string | null | "too long">
-          const { token, op, text } = parts
-          if (token === null || op === null || token === "too long" || op === "too long" || text === "too long")
-            return { id, bad: true as const }
-          return { id, token: token.trim(), op: op.trim(), text }
+          const { token, op, count, text } = parts
+          const bad = { id, bad: true as const }
+          if (token === null || op === null || Object.values(parts).includes("too long")) return bad
+          // A request from O5-1's command has one "text" or none.
+          if (count === null) return { id, token: token.trim(), op: op.trim(), args: text === null ? [] : [text] }
+          const n = /^[0-3]$/.test(count.trim()) ? Number(count.trim()) : -1
+          if (n < 0) return bad
+          const args = (["arg1", "arg2", "arg3"] as const).slice(0, n).map((part) => parts[part])
+          if (args.some((arg) => arg === null)) return bad
+          return { id, token: token.trim(), op: op.trim(), args: args as ReadonlyArray<string> }
         })
     },
     answer: (launchId, requestId, text) => {

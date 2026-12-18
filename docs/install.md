@@ -89,7 +89,7 @@ server 的输出写在 `~/.c3code/logs/desktop-server.log`（只有你能读）�
 
 ## 6. 终端 agent 的 hook（可选）
 
-只有在配置里打开了 `terminal.workers`（默认关闭，见 [limitations.md](limitations.md)）才需要。装上后，在终端里运行的 Claude Code 和 Codex 会告诉 C3Code：开始了一轮、做完了、在等你回答。没有它，C3Code 不知道它们什么时候做完，不会自动把下一条消息打进终端。
+只有在配置的 `terminal.programs`（以前叫 `terminal.workers`）里给 agent 指定了程序、并选择让它在终端里运行时（默认是对话，见 [limitations.md](limitations.md)）才需要。装上后，在终端里运行的 Claude Code 和 Codex 会告诉 C3Code：开始了一轮、做完了、在等你回答。没有它，C3Code 不知道它们什么时候做完，不会自动把下一条消息打进终端。
 
 ```bash
 pnpm c3code hooks status

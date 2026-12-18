@@ -295,7 +295,13 @@ describe("O3: a worker in a terminal", () => {
     const { w, cli, server } = await setup({ tasks: [terminalTask("api", "claude")], crashAt: "before-spawn:worker" })
     await w.user({ _tag: "CreateTeam", goal: "build the thing", lead: "sim-a" })
     const { pending } = await w.untilTeam("the plan", (t) => t.pending !== null)
-    await w.user({ _tag: "DecidePlan", version: pending!.version, approve: true, note: null })
+    await w.user({
+      _tag: "DecidePlan",
+      version: pending!.version,
+      approve: true,
+      note: null,
+      inTerminal: { tasks: ["api"], reviewer: false },
+    })
     expect(await w.serverExit()).toBe("SIGKILL")
     const { crashAt: _, ...again } = server
     await w.start(again)

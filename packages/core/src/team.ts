@@ -9,6 +9,8 @@ export interface DecideContext {
   readonly capabilities: (provider: Provider) => Capabilities
   /** M6: the server has a repository, so new teams use the Git layer. */
   readonly git?: boolean | undefined
+  /** O5-3: whether this provider's own CLI can run in a terminal here. Absent: none can. */
+  readonly terminals?: ((provider: Provider) => boolean) | undefined
 }
 
 /** Agents besides the lead, including the reviewer. This is not a spending cap. */

@@ -124,6 +124,37 @@ export const checkText = (
     statusText(team, agentId),
   ].join("\n")
 
+/** O5-3: what a lead in a terminal needs to see again: the plan, each task, and what waits for it. */
+const leadStatus = (team: Team): ReadonlyArray<string> => {
+  const lines = [`Goal: ${team.goal}`]
+  if (team.pending !== null) lines.push(`Plan version ${team.pending.version}: waiting for the user to decide.`)
+  const approved = team.approved
+  if (approved === null) {
+    if (team.pending === null) lines.push("Plan: none proposed yet.")
+    return lines
+  }
+  lines.push(`Approved plan: version ${approved.version}.`)
+  for (const task of approved.plan.tasks) {
+    const worker = Object.values(team.agents).find((a) => a.role === "worker" && a.taskId === task.taskId)
+    const result = own(team.results, task.taskId)
+    const state = result !== undefined ? `result: ${result}` : worker === undefined ? "not assigned" : "working"
+    lines.push(`Task ${task.taskId} (${task.provider}): ${state}`)
+  }
+  lines.push(
+    approved.plan.reviewer === null
+      ? "Reviewer: none in the plan."
+      : team.review !== null
+        ? `Review: ${team.review.verdict}: ${team.review.summary}`
+        : team.agents.reviewer !== undefined
+          ? "Review: started."
+          : "Review: not started.",
+  )
+  for (const q of team.questions.filter((open) => open.status === "lead")) {
+    lines.push(`Question ${q.id} from ${q.agentId}, waiting for you: ${q.text}`)
+  }
+  return lines
+}
+
 const statusText = (team: Team, agentId: string): string => {
   const agent = own(team.agents, agentId)
   if (agent === undefined) return "C3Code does not know this agent."
@@ -136,7 +167,10 @@ const statusText = (team: Team, agentId: string): string => {
     const result = own(team.results, task.taskId)
     lines.push(result === undefined ? "Result: not submitted yet." : `Result: submitted: ${result}`)
   } else if (agent.role === "reviewer") {
+    lines.push(`Goal: ${team.goal}`)
     lines.push(team.review === null ? "Review: not submitted yet." : `Review: submitted (${team.review.verdict}).`)
+  } else if (agent.role === "lead") {
+    lines.push(...leadStatus(team))
   }
   const questions = team.questions.filter((q) => q.agentId === agentId)
   for (const q of questions) {

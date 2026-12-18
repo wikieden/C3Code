@@ -14,6 +14,7 @@ import {
   planNotices,
   streamItems,
   stripRows,
+  terminalChoice,
   withChoices,
 } from "../src/model/team.ts"
 
@@ -142,6 +143,35 @@ describe("pre-start notices (M7 plan 2.5)", () => {
 
   it("the new-task page always warns that limits are not a spending cap", () => {
     expect(leadNotices(PROVIDERS[0]).map((n) => n.id)).toContain("cost")
+  })
+
+  it("O5-3: what a terminal means is told only for an agent the user chose to run in one", () => {
+    const claude = { ...PROVIDERS[0]!, terminal: true, notices: ["terminal-workers" as const] }
+    const providers = [claude, ...PROVIDERS.slice(1)]
+    expect(leadNotices(claude).map((n) => n.id)).not.toContain("terminal-workers")
+    expect(leadNotices(claude, true).map((n) => n.id)).toContain("terminal-workers")
+    const plain = at("plan").team.pending!.plan
+    const onClaude = withChoices(plain, Object.fromEntries(plain.tasks.map((t) => [t.taskId, "claude" as const])))
+    const taskId = onClaude.tasks[0]!.taskId
+    expect(planNotices(onClaude, providers).some((n) => n.id === "terminal-workers")).toBe(false)
+    const picked = terminalChoice(onClaude, { tasks: new Set([taskId]), reviewer: false }, providers)
+    expect(picked).toEqual({ tasks: [taskId], reviewer: false })
+    expect(planNotices(onClaude, providers, picked).filter((n) => n.id === "terminal-workers")).toEqual([
+      { id: "terminal-workers", provider: "claude" },
+    ])
+  })
+
+  it("O5-3: a terminal chosen for a task is dropped when its agent cannot run in one", () => {
+    const plain = at("plan").team.pending!.plan
+    const taskId = plain.tasks[0]!.taskId
+    const claude = { ...PROVIDERS[0]!, terminal: true }
+    const onDsh = withChoices(plain, { [taskId]: "dsh" })
+    expect(
+      terminalChoice(onDsh, { tasks: new Set([taskId]), reviewer: true }, [claude, ...PROVIDERS.slice(1)]),
+    ).toEqual({
+      tasks: [],
+      reviewer: plain.reviewer === "claude",
+    })
   })
 })
 

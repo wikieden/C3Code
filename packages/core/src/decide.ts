@@ -171,6 +171,7 @@ const decideAgent = (team: Team, agent: Agent, command: AgentCommand, context: D
         provider: task.provider,
         taskId: task.taskId,
         capabilities: context.capabilities(task.provider),
+        ...(team.approved?.inTerminal?.tasks.includes(task.taskId) === true ? { runtime: "terminal" as const } : {}),
       })
       return accept(draft.message(agentId, "task", task).events, { agentId })
     }
@@ -206,6 +207,7 @@ const decideAgent = (team: Team, agent: Agent, command: AgentCommand, context: D
         provider: approved.reviewer,
         taskId: null,
         capabilities: context.capabilities(approved.reviewer),
+        ...(team.approved?.inTerminal?.reviewer === true ? { runtime: "terminal" as const } : {}),
       })
       draft.message("reviewer", "review-request", { goal: team.goal, results: team.results })
       return accept(draft.events, { agentId: "reviewer" })
@@ -430,13 +432,22 @@ const continueBody = (team: Team, agent: Agent, relaunch: boolean): unknown => {
   }
 }
 
+const cannotRunInTerminal = (provider: string) => `${provider} cannot run in a terminal on this server`
+
 const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context: DecideContext): Decision => {
   const draft = new Draft(team)
   if (command._tag === "CreateTeam") {
     if (team.exists) return reject("this team already exists")
     const capabilities = context.capabilities(command.lead)
     if (!capabilities.roles.includes("lead")) return reject(`${command.lead} cannot be the lead`)
-    draft.add({ _tag: "TeamCreated", goal: command.goal, lead: command.lead })
+    const terminal = command.leadRuntime === "terminal"
+    if (terminal && context.terminals?.(command.lead) !== true) return reject(cannotRunInTerminal(command.lead))
+    draft.add({
+      _tag: "TeamCreated",
+      goal: command.goal,
+      lead: command.lead,
+      ...(terminal ? { leadRuntime: "terminal" } : {}),
+    })
     if (context.git === true) draft.add({ _tag: "GitEnabled" })
     draft.add({
       _tag: "AgentRequested",
@@ -445,6 +456,7 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context
       provider: command.lead,
       taskId: null,
       capabilities,
+      ...(terminal ? { runtime: "terminal" as const } : {}),
     })
     return accept(draft.message("lead", "goal", { goal: command.goal }).events)
   }
@@ -479,12 +491,33 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context
           if (!context.capabilities(provider).roles.includes("worker")) return reject(`${provider} cannot be a worker`)
         }
       }
+      // O5-3: the agents the user chose to run in a terminal, each by a provider that can here.
+      const inTerminal = command.inTerminal
+      const anyTerminal = inTerminal !== undefined && (inTerminal.tasks.length > 0 || inTerminal.reviewer)
+      if (anyTerminal) {
+        if (!command.approve) return reject("how agents run can be chosen only when approving")
+        const plan = team.pending.plan
+        for (const taskId of new Set(inTerminal.tasks)) {
+          const task = plan.tasks.find((t) => t.taskId === taskId)
+          if (task === undefined) return reject(`the plan has no task ${taskId}`)
+          const provider = own(chosen, taskId) ?? task.provider
+          if (context.terminals?.(provider) !== true) return reject(cannotRunInTerminal(provider))
+        }
+        if (inTerminal.reviewer) {
+          if (plan.reviewer === null) return reject("the plan has no reviewer")
+          if (context.terminals?.(plan.reviewer) !== true) return reject(cannotRunInTerminal(plan.reviewer))
+        }
+      }
+      const terminalChoice = anyTerminal
+        ? { inTerminal: { tasks: [...new Set(inTerminal.tasks)], reviewer: inTerminal.reviewer } }
+        : {}
       draft.add({
         _tag: "PlanDecided",
         version: command.version,
         approved: command.approve,
         note: command.note,
         ...(chosenIds.length > 0 ? { providers: chosen } : {}),
+        ...terminalChoice,
       })
       // Every worktree starts from what the user saw when approving the first plan.
       const inspected = team.git?.inspection ?? null

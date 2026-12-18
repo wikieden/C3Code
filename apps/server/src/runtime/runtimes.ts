@@ -1,9 +1,8 @@
 /**
- * O3: the agent runtimes this server offers, as one AgentRuntime for the executor. A launch
- * runs in a terminal when the terminal runtime takes its agent (a worker whose provider has a
- * terminal program configured), otherwise in chat. Chat stays the default (ORCA-ROUTE-PLAN
- * decision D). Once started, a launch stays with its runtime: the agent's saved `runtime`
- * says which, for sending, stopping and after a restart.
+ * O3: the agent runtimes this server offers, as one AgentRuntime for the executor. An agent
+ * runs in a terminal when the user chose that for it (O5-3), otherwise in chat, the default
+ * (ORCA-ROUTE-PLAN decision D). Its saved `runtime` says which, for starting, sending,
+ * stopping and after a restart.
  */
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -17,10 +16,10 @@ import { makeTerminalRuntime, runsInTerminal, type TerminalRuntimeOptions } from
 export type TerminalConfig = Omit<TerminalRuntimeOptions, "definitions">
 
 /** One runtime for the executor, sending each call to the runtime its launch runs in. */
-export const routed = (chat: AgentRuntime, terminal: AgentRuntime, inTerminal: (agent: Agent) => boolean) => {
-  const of = (agent: Agent) => (agent.runtime === "terminal" ? terminal : chat)
+export const routed = (chat: AgentRuntime, terminal: AgentRuntime) => {
+  const of = (agent: Agent) => (runsInTerminal(agent) ? terminal : chat)
   const runtime: AgentRuntime = {
-    start: (teamId, agent) => (inTerminal(agent) ? terminal : chat).start(teamId, agent),
+    start: (teamId, agent) => of(agent).start(teamId, agent),
     send: (teamId, agent, launchId) => of(agent).send(teamId, agent, launchId),
     stop: (teamId, agent, launch) => of(agent).stop(teamId, agent, launch),
     secretsOf: (launchId) => terminal.secretsOf(launchId) ?? chat.secretsOf(launchId),
@@ -35,7 +34,7 @@ export const routed = (chat: AgentRuntime, terminal: AgentRuntime, inTerminal: (
   return runtime
 }
 
-/** The chat runtime, and the terminal runtime for the workers `terminal` names. */
+/** The chat runtime, and the terminal runtime for the agents the user chose to run in one (O5-3). */
 export const agentRuntimes = (chat: ChatRuntimeOptions, terminal: TerminalConfig) =>
   Layer.effect(
     AgentRuntimes,
@@ -51,7 +50,7 @@ export const agentRuntimes = (chat: ChatRuntimeOptions, terminal: TerminalConfig
               Effect.provideService(TerminalHost, terminals),
               Effect.provideService(TerminalWatch, watch),
             )
-            return routed(chatRuntime, terminalRuntime, (agent) => runsInTerminal(options, agent))
+            return routed(chatRuntime, terminalRuntime)
           }),
       }
     }),
