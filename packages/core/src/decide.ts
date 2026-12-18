@@ -12,6 +12,7 @@ import {
   type FaultReason,
   type Intent,
   type Message,
+  isRecordOnly,
   type Plan,
   ROLE_COMMANDS,
   SUPPORTED_MCP,
@@ -21,7 +22,7 @@ import {
 } from "@c3code/contracts"
 import { mayType, noResultState, observeHook } from "./activity.ts"
 import { evolve } from "./evolve.ts"
-import { allMerged, MAX_REWORKS, reviewCurrent, taskGit, workerOf } from "./git.ts"
+import { allMerged, MAX_REWORKS, outsideScope, reviewCurrent, taskGit, workerOf } from "./git.ts"
 import { intentsFor } from "./intents.ts"
 import { type DecideContext, hasEnded, isCurrentAgent, lateReason, MAX_AGENTS, own } from "./team.ts"
 
@@ -76,6 +77,7 @@ class Draft {
       kind,
       body,
       delivery: held ? "unsent" : "queued",
+      unread: true,
     })
   }
   /** Ends a launch. Waiting messages are kept but never sent automatically. */
@@ -238,10 +240,18 @@ const decideAgent = (team: Team, agent: Agent, command: AgentCommand, context: D
       return accept(draft.message("lead", "result", { taskId, summary: command.summary }).events)
     }
     case "SubmitReview": {
-      const review = { verdict: command.verdict, summary: command.summary }
+      const review = {
+        verdict: command.verdict,
+        summary: command.summary,
+        ...(command.comments === undefined || command.comments.length === 0 ? {} : { comments: command.comments }),
+      }
       if (team.review !== null) return same(team.review, review) ? accept([]) : reject("already reviewed")
       draft.add({ _tag: "ReviewSubmitted", ...review })
       return accept(draft.message("lead", "review", review).events)
+    }
+    case "ReportProgress": {
+      if (agent.taskId === null) return reject("this agent has no task")
+      return accept(draft.message("lead", "progress", { taskId: agent.taskId, text: command.text }).events)
     }
     case "RequestRework":
       return rework(team, draft, command.taskId, command.note, "lead", false)
@@ -274,10 +284,18 @@ const rework = (team: Team, draft: Draft, taskId: string, note: string, by: "lea
   const files = conflict ? (git.merge.conflict?.files ?? []) : []
   draft.add({ _tag: "ReworkRequested", taskId, note, by, conflict })
   draft.add({ _tag: "AgentRelaunchRequested", agentId: worker.id })
+  // O5-2: of the review's comments, the worker gets those on files in its own scope.
+  const review =
+    team.review?.comments === undefined
+      ? team.review
+      : {
+          ...team.review,
+          comments: team.review.comments.filter((c) => outsideScope([c.path], contract.scope).length === 0),
+        }
   // A "task" message, so the worker starts on it as on its first task.
   draft.message(worker.id, "task", {
     ...contract,
-    rework: { number: git.reworks + 1, note, review: team.review, conflictFiles: files },
+    rework: { number: git.reworks + 1, note, review, conflictFiles: files },
   })
   // M8 run 2: the lead was not told and called the user's rework one "nobody asked for".
   if (by === "user") draft.message("lead", "rework", { taskId, by, note, number: git.reworks + 1, conflict })
@@ -780,8 +798,9 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
       if (!first && agent.runtime === "terminal" && !mayType(agent)) {
         return reject("this agent's terminal is not at an empty prompt")
       }
+      // O5-2: only a message to act on starts a turn; those only recorded go with it.
       const queued = team.messages.filter((m) => m.to === agent.id && m.delivery === "queued")
-      if (queued.length === 0) return reject("there is nothing to send")
+      if (!queued.some((m) => !isRecordOnly(m.kind))) return reject("there is nothing to send")
       draft.add({
         _tag: "TurnSending",
         agentId: agent.id,
@@ -789,6 +808,8 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
         turnId: command.turnId,
         messageIds: queued.map((m) => m.id),
       })
+      // A terminal's first turn is its command line, so its text is shown in full there.
+      if (first) draft.add({ _tag: "MessagesRead", agentId: agent.id, messageIds: queued.map((m) => m.id) })
       // The user's word covers this one moment: with no hooks, nothing will say what comes next.
       if (agent.activity?.source === "user") {
         draft.add({
@@ -836,6 +857,23 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
     case "RecordHook": {
       if (!watched(agent)) return reject("this agent is not running in a terminal")
       return accept(observeHook(agent, command.launchId, command.fact, command.at))
+    }
+    case "CheckMail": {
+      if (!isCurrentAgent(team, agent.id, command.launchId)) return reject("this agent is not active")
+      const unread = team.messages.filter(
+        (m) =>
+          m.to === agent.id &&
+          !m.read &&
+          (m.delivery === "queued" ||
+            m.delivery === "sending" ||
+            m.delivery === "delivered" ||
+            m.delivery === "unknown"),
+      )
+      if (unread.length > 0) draft.add({ _tag: "MessagesRead", agentId: agent.id, messageIds: unread.map((m) => m.id) })
+      return accept(
+        draft.events,
+        unread.map((m) => ({ id: m.id, kind: m.kind, body: m.body })),
+      )
     }
     case "RecordDraft":
       if (!watched(agent)) return reject("this agent is not running in a terminal")
@@ -1032,8 +1070,12 @@ const nudges = (team: Team, events: ReadonlyArray<Event>): ReadonlyArray<Event> 
     if (agent.taskId === null || agent.turn !== null || agent.paused !== null) continue
     if (own(draft.team.results, agent.taskId) !== undefined) continue
     if (draft.team.questions.some((q) => q.agentId === agent.id && q.status !== "answered")) continue
-    // A message already waits for it, so it gets another turn anyway.
-    if (draft.team.messages.some((m) => m.to === agent.id && (m.delivery === "queued" || m.delivery === "sending")))
+    // A message to act on already waits for it, so it gets another turn anyway.
+    if (
+      draft.team.messages.some(
+        (m) => m.to === agent.id && (m.delivery === "queued" || m.delivery === "sending") && !isRecordOnly(m.kind),
+      )
+    )
       continue
     const { reminded, leadTold } = noResultState(draft.team, agent.id)
     if (!reminded) draft.message(agent.id, "reminder", { taskId: agent.taskId, text: REMINDER_TEXT })

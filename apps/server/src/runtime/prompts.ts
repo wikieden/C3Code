@@ -84,6 +84,7 @@ const COMMANDS: Readonly<Record<Role, ReadonlyArray<string>>> = {
   worker: [
     '  c3code submit "<summary>"   Submit your task\'s result: what you did and how you checked it. Then end your turn.',
     '  c3code ask "<question>"     Ask the lead one question, then end your turn. The answer comes as a new message.',
+    '  c3code progress "<note>"    Tell the lead how far you are. Only recorded: the lead reads it later, and is not interrupted.',
   ],
   reviewer: [],
 }
@@ -93,10 +94,10 @@ export const commandGuide = (role: Role): string =>
   [
     "The c3code command is how you talk to C3Code from this terminal. Run it by that name:",
     ...COMMANDS[role],
-    "  c3code check                Show your task, your result and your questions.",
+    "  c3code check                Read your new messages, then your task, your result and your questions.",
     "  c3code guide                Show this text.",
     "For long text, give - instead and write the text to standard input, for example: c3code submit - <<'EOF'",
-    "C3Code answers at once and prints whether it took the request. Never wait or poll for news: C3Code types each new message into this terminal when it comes.",
+    "C3Code answers at once and prints whether it took the request. Never wait or poll for news: when messages come, C3Code types one line here saying so, and you read them with c3code check.",
   ].join("\n")
 
 export const terminalInstructions = (role: Role): string =>
@@ -111,6 +112,17 @@ export const terminalInstructions = (role: Role): string =>
       : []),
     "Everything in this team is made up for a test. Do not ask for, or use, real data.",
   ].join("\n")
+
+/**
+ * O5-2: what C3Code types into a terminal for a later turn: one line saying that messages
+ * wait, never their text, which the agent reads with `c3code check` (Orca's way).
+ */
+export const pointerText = (input: unknown): string => {
+  const messages = Array.isArray(input) ? input : []
+  const kinds = [...new Set(messages.map((m) => String((m as { kind?: unknown } | null)?.kind)))].join(", ")
+  const count = messages.length === 1 ? "1 new message" : `${messages.length} new messages`
+  return `You have ${count} from C3Code (${kinds}). Run c3code check to read them, then act on them.`
+}
 
 /** O3: the first turn of a terminal launch, as one command-line argument. */
 export const terminalFirstTurn = (role: Role, input: unknown): string =>

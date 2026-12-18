@@ -31,7 +31,7 @@ import type { HookFiles } from "../../infra/hooks/launchFiles.ts"
 import { HOOK_CONFIG_ENV } from "../../infra/hooks/script.ts"
 import { MARKER, startTimeOf, stopLaunch } from "../../infra/processes.ts"
 import { type Env, terminalBaseEnv } from "../../infra/shellEnv.ts"
-import { commandGuide, terminalFirstTurn, turnText } from "../prompts.ts"
+import { commandGuide, pointerText, terminalFirstTurn } from "../prompts.ts"
 import { makeWorktree } from "../worktree.ts"
 import { realOrSame } from "./hooks.ts"
 import { pasteReady, pasteSteps, typePaste } from "./paste.ts"
@@ -313,7 +313,7 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
           if (input === undefined) return false
           yield* crash("before-send", agent)
           const typed = yield* Effect.promise(() =>
-            typePaste(to, launchId, pasteSteps(target.program, turnText(input))),
+            typePaste(to, launchId, pasteSteps(target.program, pointerText(input))),
           )
           // If writing fails, the program has exited, and its exit is handled separately.
           if (!typed) return true

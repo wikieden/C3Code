@@ -170,7 +170,7 @@ const ROLE_TOOLS = {
     "request_rework",
     "start_review",
   ],
-  worker: ["ask_lead", "submit_result"],
+  worker: ["ask_lead", "report_progress", "submit_result"],
   reviewer: ["submit_review"],
 }
 

@@ -1347,6 +1347,43 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4000
+              },
+              "comments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "maxLength": 1000,
+                      "minLength": 1
+                    },
+                    "line": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "line",
+                    "text"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 50
               }
             },
             "required": [
@@ -1389,7 +1426,8 @@
                   "conflict",
                   "rework",
                   "reminder",
-                  "no-result"
+                  "no-result",
+                  "progress"
                 ]
               },
               "body": {},
@@ -1398,6 +1436,12 @@
                 "enum": [
                   "queued",
                   "unsent"
+                ]
+              },
+              "unread": {
+                "type": "boolean",
+                "enum": [
+                  true
                 ]
               }
             },
@@ -1448,6 +1492,32 @@
               "_tag",
               "messageId",
               "body"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "MessagesRead"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "messageIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId",
+              "messageIds"
             ],
             "additionalProperties": false
           },
@@ -4051,6 +4121,43 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 4000
+                  },
+                  "comments": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "path": {
+                          "type": "string",
+                          "maxLength": 1000,
+                          "minLength": 1
+                        },
+                        "line": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "text": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4000
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "line",
+                        "text"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "maxItems": 50
                   }
                 },
                 "required": [
@@ -4093,7 +4200,8 @@
                       "conflict",
                       "rework",
                       "reminder",
-                      "no-result"
+                      "no-result",
+                      "progress"
                     ]
                   },
                   "body": {},
@@ -4102,6 +4210,12 @@
                     "enum": [
                       "queued",
                       "unsent"
+                    ]
+                  },
+                  "unread": {
+                    "type": "boolean",
+                    "enum": [
+                      true
                     ]
                   }
                 },
@@ -4152,6 +4266,32 @@
                   "_tag",
                   "messageId",
                   "body"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "MessagesRead"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "messageIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId",
+                  "messageIds"
                 ],
                 "additionalProperties": false
               },
@@ -6726,6 +6866,43 @@
                       },
                       "summary": {
                         "type": "string"
+                      },
+                      "comments": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "maxLength": 1000,
+                              "minLength": 1
+                            },
+                            "line": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "text": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 4000
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "line",
+                            "text"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "maxItems": 50
                       }
                     },
                     "required": [
@@ -6768,7 +6945,8 @@
                         "conflict",
                         "rework",
                         "reminder",
-                        "no-result"
+                        "no-result",
+                        "progress"
                       ]
                     },
                     "body": {},
@@ -6792,6 +6970,9 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "read": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -6800,7 +6981,8 @@
                     "kind",
                     "body",
                     "delivery",
-                    "turnId"
+                    "turnId",
+                    "read"
                   ],
                   "additionalProperties": false
                 }
@@ -8427,12 +8609,68 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4000
+              },
+              "comments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "maxLength": 1000,
+                      "minLength": 1
+                    },
+                    "line": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "line",
+                    "text"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 50
               }
             },
             "required": [
               "requestId",
               "verdict",
               "summary"
+            ],
+            "additionalProperties": false
+          },
+          "report_progress": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "description": "A new id that you make up for this action, for example a short random string. Use a different id for every new action, including in later turns. Send the same id again only to retry this exact call, so it is not done twice."
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "requestId",
+              "text"
             ],
             "additionalProperties": false
           },
@@ -8488,6 +8726,7 @@
           "ask_lead",
           "submit_result",
           "submit_review",
+          "report_progress",
           "request_rework",
           "propose_resolution"
         ],

@@ -4,125 +4,17 @@
  * tool would, with C3Code's hooks installed in its settings so its turns end.
  */
 import { execFileSync, spawnSync } from "node:child_process"
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
-import { tmpdir } from "node:os"
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { afterEach, describe, expect, it, vi } from "vitest"
-import type { Plan, Team } from "@c3code/contracts"
-import { applyInstall, installChanges } from "../src/infra/hooks/install.ts"
+import { describe, expect, it, vi } from "vitest"
+import type { Team } from "@c3code/contracts"
 import { COMMAND_SCRIPT } from "../src/infra/calls/script.ts"
-import { CLAUDE_HOOKS, CLAUDE_TERMINAL } from "../src/runtime/providers/claude.ts"
+import { CLAUDE_TERMINAL } from "../src/runtime/providers/claude.ts"
 import { CODEX_TERMINAL } from "../src/runtime/providers/codex.ts"
-import { plan, World } from "./harness.ts"
 import { untilTeam } from "./m6World.ts"
-import { stopWorldPtyd } from "./terminalWorld.ts"
+import { makeRepo, setup, type T } from "./o5World.ts"
 
 vi.setConfig({ testTimeout: 120_000 })
-
-const FAKE = join(import.meta.dirname, "fixtures", "fake-terminal-cli.mjs")
-const worlds: Array<World> = []
-const folders: Array<string> = []
-afterEach(async () => {
-  for (const w of worlds.splice(0)) {
-    await stopWorldPtyd(w)
-    await w.cleanup()
-  }
-  for (const f of folders.splice(0)) rmSync(f, { recursive: true, force: true })
-})
-
-const makeRepo = () => {
-  const repo = mkdtempSync(join(tmpdir(), "o5-repo-"))
-  folders.push(repo)
-  mkdirSync(join(repo, "src"))
-  writeFileSync(join(repo, "src", "a.txt"), "a\n")
-  const git = (...args: Array<string>) =>
-    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd: repo })
-  git("init", "-q", "-b", "main")
-  git("add", ".")
-  git("commit", "-q", "-m", "start")
-  return repo
-}
-
-const task = {
-  taskId: "api",
-  goal: "goal of api",
-  scope: ["src/api"],
-  doneWhen: "api works",
-  provider: "claude" as const,
-}
-
-interface Ran {
-  readonly status: number | null
-  readonly stdout: string
-  readonly stderr: string
-}
-
-const setup = async (
-  options: { readonly repo?: string; readonly reviewer?: Plan["reviewer"]; readonly wait?: number } = {},
-) => {
-  const w = new World({ plan: plan([task], options.reviewer ?? null), lifetimeMs: 120_000 })
-  worlds.push(w)
-  const cliLog = join(w.dir, "cli.jsonl")
-  const control = join(w.dir, "control.jsonl")
-  const env = { CLAUDE_CONFIG_DIR: join(w.dir, "claude-config"), CODEX_HOME: join(w.dir, "codex-home"), HOME: w.dir }
-  for (const dir of [env.CLAUDE_CONFIG_DIR, env.CODEX_HOME]) mkdirSync(dir)
-  const home = join(w.dir, "c3code")
-  applyInstall(installChanges(CLAUDE_HOOKS.plan(env), home), home)
-  const fake = { command: process.execPath, args: [FAKE] }
-  const fakeEnv = {
-    FAKE_CLI_LOG: cliLog,
-    FAKE_CLI_CONTROL: control,
-    FAKE_CLI_HOOKS: "claude",
-    ...(options.wait === undefined ? {} : { C3CODE_WAIT: String(options.wait) }),
-  }
-  const server = {
-    ...(options.repo === undefined ? {} : { repo: options.repo, access: "worker-tools" as const }),
-    extraProviders: { claude: fake },
-    terminal: { workers: { claude: fake } },
-    providerEnv: { claude: fakeEnv },
-    env,
-  }
-  await w.start(server)
-  const cli = () =>
-    existsSync(cliLog)
-      ? readFileSync(cliLog, "utf8")
-          .split("\n")
-          .filter(Boolean)
-          .map((line) => JSON.parse(line) as Record<string, any>)
-      : []
-  let lines = 0
-  const send = async (fields: Readonly<Record<string, unknown>>) => {
-    appendFileSync(control, `${JSON.stringify(fields)}\n`)
-    const line = lines++
-    await w.until(`control line ${line}`, () => cli().some((e) => e.event === "control" && e.line === line), 60_000)
-    return line
-  }
-  /** Runs a command in the worker's terminal, as its own shell tool would. */
-  const run = async (command: string, input?: string): Promise<Ran> => {
-    const line = await send({ run: command, ...(input === undefined ? {} : { input }) })
-    const ran = cli().find((e) => e.event === "run" && e.line === line)!
-    return { status: ran.status, stdout: ran.stdout, stderr: ran.stderr }
-  }
-  const hook = (hook_event_name: string, fields: Readonly<Record<string, unknown>> = {}) =>
-    send({ hook_event_name, ...fields })
-  const input = () =>
-    cli()
-      .filter((e) => e.event === "input")
-      .map((e) => e.data as string)
-      .join("")
-  const start = () => cli().find((e) => e.event === "start")!
-  return { w, server, cli, run, hook, input, start }
-}
-type T = Awaited<ReturnType<typeof setup>>
 
 const working = async (t: T) => {
   await t.w.begin()
@@ -284,7 +176,13 @@ describe("O5: a worker that ends its turn without a result", () => {
       x.messages.some((m) => m.to === "w-api" && m.kind === "reminder" && m.delivery === "sending"),
     )
     expect(toLead(reminded, "no-result")).toHaveLength(0)
-    await t.w.until("the reminder to be typed", () => t.input().includes("c3code submit"))
+    // O5-2: one line points to it; the agent reads it with c3code check.
+    await t.w.until("the pointer to be typed", () =>
+      t.input().includes("You have 1 new message from C3Code (reminder)"),
+    )
+    await t.w.untilTeam("the reminder turn to start", (x) => worker(x).turn?.phase === "active")
+    const read = await t.run("c3code check")
+    expect(read.stdout).toContain('[reminder] {"taskId":"api","text":"You ended your turn without submitting a result')
     // The fake CLI submits what was typed when Enter comes; then it stops again without a result.
     await t.w.untilTeam("the reminder turn", (x) => worker(x).turn?.phase === "active")
     await t.hook("Stop")

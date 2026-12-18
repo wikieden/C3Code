@@ -146,7 +146,9 @@ describe.each(["claude", "codex"] as const)("O4: %s's hooks", (provider) => {
 
     await t.hook("Stop", { last_assistant_message: SECRET })
     const team = await t.w.untilTeam("the second turn", (x) => delivery(x, "second message") === "delivered")
-    expect(t.input()).toContain("second message")
+    // O5-2: one line points to it; the text is read with c3code check.
+    expect(t.input()).toContain("You have 1 new message from C3Code (user). Run c3code check")
+    expect(t.input()).not.toContain("second message")
     expect(t.worker(team)).toMatchObject({ activity: { state: "working" }, turn: { phase: "active" }, draft: false })
     await t.submit()
     await t.hook("Stop")
@@ -218,7 +220,9 @@ describe("O4: Codex's own background agent", () => {
 
     await t.hook("Stop")
     await t.w.untilTeam("the second message", (x) => delivery(x, "second message") === "delivered")
-    expect(t.input()).toContain("second message")
+    // O5-2: one line points to it; the text is read with c3code check.
+    expect(t.input()).toContain("You have 1 new message from C3Code (user). Run c3code check")
+    expect(t.input()).not.toContain("second message")
   })
 })
 
@@ -424,7 +428,9 @@ describe("O4: without hooks", () => {
     const markIdle = { _tag: "MarkIdle", agentId: "w-api", launchId: open.launchId! } as const
     expect((await t.w.user(markIdle)).status).toBe(200)
     await t.w.untilTeam("the message", (x) => delivery(x, "not by itself") === "delivered")
-    expect(t.input()).toContain("not by itself")
+    // O5-2: one line points to it; the text is read with c3code check.
+    expect(t.input()).toContain("You have 1 new message from C3Code (user). Run c3code check")
+    expect(t.input()).not.toContain("not by itself")
     await t.say("another one")
     await typedByNow()
     expect(delivery(await t.w.team(), "another one")).toBe("queued")

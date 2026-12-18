@@ -4,7 +4,7 @@
  * specs with `Tool.Strict`, so unknown parameters are rejected (decoding rule 1).
  */
 import * as Schema from "effect/Schema"
-import { type AgentCommand, Id, Plan, RequestId, type Role, TaskId, Text } from "./base.ts"
+import { type AgentCommand, Id, Plan, RequestId, ReviewComments, type Role, TaskId, Text } from "./base.ts"
 
 /**
  * Agents choose the id. In the prototype's R2 both CLIs reused their previous call's id
@@ -67,8 +67,14 @@ export const AgentTools = {
   ),
   submit_review: spec(
     "SubmitReview",
-    "Reviewer: submit your review. It is advice, not verification.",
-    { verdict: Schema.Literals(["no-issues", "issues"]), summary: Text },
+    "Reviewer: submit your review. It is advice, not verification. Optionally add comments on files, each with a path, a line or null, and the text; the worker whose task covers a file gets them if the task is sent back.",
+    { verdict: Schema.Literals(["no-issues", "issues"]), summary: Text, comments: Schema.optionalKey(ReviewComments) },
+    Ok,
+  ),
+  report_progress: spec(
+    "ReportProgress",
+    "Worker: tell the lead how far you are, in one or two lines. It is only recorded: the lead reads it with its next message, and is not interrupted. Not needed to finish; submit_result does that.",
+    { text: Text },
     Ok,
   ),
   request_rework: spec(
@@ -89,7 +95,7 @@ export type ToolName = keyof typeof AgentTools
 /** The only tools each role has. The MCP list and `decide` both use it. */
 export const ROLE_COMMANDS: Readonly<Record<Role, ReadonlyArray<AgentCommand["_tag"]>>> = {
   lead: ["ProposePlan", "AssignTask", "AnswerQuestion", "AskUser", "StartReview", "RequestRework", "ProposeResolution"],
-  worker: ["AskLead", "SubmitResult"],
+  worker: ["AskLead", "SubmitResult", "ReportProgress"],
   reviewer: ["SubmitReview"],
 }
 

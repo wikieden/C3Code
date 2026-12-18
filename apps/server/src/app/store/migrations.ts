@@ -52,6 +52,10 @@ const MIGRATIONS: ReadonlyArray<(sql: SqlClient.SqlClient) => Effect.Effect<unkn
     SELECT json_group_object(key, json_set(value, '$.hooks', NULL, '$.activity', NULL,
       '$.draft', json('false'), '$.programStatus', NULL))
     FROM json_each(projections.team, '$.agents'))))`,
+  // 5 (O5-2): whether each message's text was shown to its agent. Earlier ones were typed in full.
+  (sql) => sql`UPDATE projections SET team = json_set(team, '$.messages', json((
+    SELECT coalesce(json_group_array(json_set(value, '$.read', json('true'))), json('[]'))
+    FROM json_each(projections.team, '$.messages'))))`,
 ]
 
 export const LATEST_VERSION = MIGRATIONS.length

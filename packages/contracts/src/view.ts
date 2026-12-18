@@ -20,6 +20,7 @@ import {
   Plan,
   Provider,
   RepoPath,
+  ReviewComments,
   Role,
   TaskId,
   Unapproved,
@@ -103,6 +104,11 @@ export const MessageView = Schema.Struct({
   /** deleted (M7): the user took it back before it started to be sent. */
   delivery: Schema.Literals(["queued", "sending", "delivered", "unsent", "unknown", "deleted"]),
   turnId: Schema.NullOr(Schema.String),
+  /**
+   * O5-2: the agent was shown its text. A terminal agent is typed only a line saying that
+   * messages wait, and reads them with `c3code check`; one read is never pointed to again.
+   */
+  read: Schema.Boolean,
 })
 export type Message = typeof MessageView.Type
 
@@ -236,7 +242,9 @@ export const TeamView = Schema.Struct({
   agents: Schema.Record(Schema.String, AgentView),
   questions: Schema.Array(QuestionView),
   results: Schema.Record(TaskId, Schema.String),
-  review: Schema.NullOr(Schema.Struct({ verdict: Schema.String, summary: Schema.String })),
+  review: Schema.NullOr(
+    Schema.Struct({ verdict: Schema.String, summary: Schema.String, comments: Schema.optionalKey(ReviewComments) }),
+  ),
   messages: Schema.Array(MessageView),
   faults: Schema.Array(Schema.Struct({ agentId: Schema.String, reason: FaultReason })),
   approvals: Schema.Array(ApprovalView),

@@ -2,7 +2,7 @@
  * The side effects (outbox intents) a state asks for. No I/O.
  */
 import { mayType } from "./activity.ts"
-import type { Agent, Intent, Team } from "@c3code/contracts"
+import { type Agent, type Intent, isRecordOnly, type Team } from "@c3code/contracts"
 import { allMerged, taskGit, wantedMerge } from "./git.ts"
 import { hasEnded, own } from "./team.ts"
 
@@ -148,7 +148,8 @@ const wanted = (team: Team): ReadonlyArray<readonly [string, Intent]> => {
         agent.turn === null &&
         // O4: into a terminal, only while the program is at an empty prompt.
         (agent.runtime !== "terminal" || mayType(agent)) &&
-        team.messages.some((m) => m.to === agent.id && m.delivery === "queued")
+        // O5-2: a message only recorded does not start a turn; it goes with the next one.
+        team.messages.some((m) => m.to === agent.id && m.delivery === "queued" && !isRecordOnly(m.kind))
       ) {
         out.push([
           `send:${agent.id}:${agent.launchId}`,

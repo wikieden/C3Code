@@ -67,7 +67,8 @@ describe("M7 3.2: event times", () => {
       ALTER TABLE outbox DROP COLUMN attempt_count;
       ALTER TABLE outbox DROP COLUMN last_error;
       ALTER TABLE outbox DROP COLUMN available_at;
-      UPDATE projections SET team = json_remove(team, '$.effects');`)
+      UPDATE projections SET team = json_remove(team, '$.effects');
+      UPDATE events SET payload = json_remove(payload, '$.unread');`)
     db.exec("ALTER TABLE events DROP COLUMN at")
     db.exec("PRAGMA user_version = 1")
     db.close()
