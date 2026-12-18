@@ -17,6 +17,7 @@ import type {
 } from "@c3code/contracts"
 import type { Entry } from "../data/backend.ts"
 import { PROVIDER_NAME, ROLE_NAME, type StatusKey } from "../text/zh.ts"
+import { noResultState } from "@c3code/core/activity"
 import { terminalState, type TerminalState } from "./activity.ts"
 
 const own = <A>(record: Readonly<Record<string, A>>, key: string): A | undefined =>
@@ -122,6 +123,8 @@ export type PendingItem =
    * ended on its own before its work was done ("interrupted") while the team is active.
    */
   | { readonly kind: "agent-stopped"; readonly id: string; readonly agent: Agent; readonly byUser: boolean }
+  /** O5: a worker in a terminal ended a turn again without a result, after one reminder. The lead was told too. */
+  | { readonly kind: "no-result"; readonly id: string; readonly agent: Agent }
 
 /** The order things arrived in, from the event log. Unknown items sort last. */
 const arrival = (entries: ReadonlyArray<Entry>) => {
@@ -141,6 +144,10 @@ const arrival = (entries: ReadonlyArray<Entry>) => {
     if (event._tag === "EffectHeld") seen.set(`effect:${event.effectId}`, seq)
     if (event._tag === "AgentStopRequested") seen.set(`stopped:${event.agentId}`, seq)
     if (event._tag === "AgentEnded" && event.outcome === "interrupted") seen.set(`exited:${event.agentId}`, seq)
+    if (event._tag === "MessageQueued" && event.kind === "no-result") {
+      const agentId = (event.body as { readonly agentId?: unknown } | null)?.agentId
+      if (typeof agentId === "string") seen.set(`no-result:${agentId}`, seq)
+    }
   }
   return (id: string) => seen.get(id) ?? Number.MAX_SAFE_INTEGER
 }
@@ -189,6 +196,15 @@ export const pendingItems = (
       rest.push({ kind: "agent-stopped", id: `stopped:${a.id}`, agent: a, byUser: true })
     if (a.process === "interrupted" && team.status === "active")
       rest.push({ kind: "agent-stopped", id: `exited:${a.id}`, agent: a, byUser: false })
+    // Until it submits or starts another turn.
+    const stalled =
+      a.taskId !== null &&
+      own(team.results, a.taskId) === undefined &&
+      a.process === "running" &&
+      a.turn === null &&
+      team.status === "active" &&
+      noResultState(team, a.id).leadTold
+    if (stalled) rest.push({ kind: "no-result", id: `no-result:${a.id}`, agent: a })
   }
   const git = team.git
   if (git === null) {

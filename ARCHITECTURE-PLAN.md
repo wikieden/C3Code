@@ -291,6 +291,13 @@ A1–A6 只搬代码、换导入，不改行为；R1–R3 是改行为的加固�
   - **已修**：运行脚本按 Ctrl+C 时，终端也停掉了 C3Code 的 server，检查只剩「fetch failed」。现在 server 在单独的进程组里，Ctrl+C 后仍然写出全部检查。
 - **运行 2 重跑（修了以后，2026-12-18）通过，11 项全部通过**：Codex 工作时消息在排队；hook 报告做完后，C3Code 才把消息交给它，第二行写进去了；没有留下 hook 文件，设置文件没变。这一次 Codex 没有启动记忆整理 agent（日志里只有一个对话），所以「别的目录的报告不算」只由测试证明，没有在真实运行里遇到。
 
+**O5-1 `c3code` 命令（2026-12-18，分支 o5-1-command）**：终端里的执行 agent 能交任务了。
+- **先做的两个小实验**（用 Codex 自带的 `codex sandbox`，不调模型）：Codex 的 `workspace-write` 沙箱连 127.0.0.1 的 TCP 和 Unix socket 都连不上（`read-only` 一样）；用 `--add-dir` 加一个目录后，只多允许写这一个目录。Claude 没有开沙箱，ask 模式（`manual`）下每条命令都会问。用户选了：Codex 多给一个目录，Claude 这次运行只放行 `c3code`。
+- **做法**：命令走文件，不走网络。每次启动有 `<数据目录>/calls/<启动编号>/`（0700）：`token`（0600，这次启动的凭证，server 只存哈希，O3 时这里是一个没人拿着的凭证）、`guide`、`requests/`、`responses/`。`c3code` 是一个 sh 脚本（`infra/calls/script.ts`，写到 `<数据目录>/bin/`，放在启动的 PATH 最前面），先在 `.<编号>` 下写好请求再改名；server（`transport/commandCalls.ts`）每 150 毫秒读一次，验证凭证并确认它属于这个目录的启动，然后和 MCP 工具走同一段代码（`app/agentCalls.ts`，从 `transport/mcp.ts` 抽出来），写回答后删掉请求。请求编号固定，server 中途停了下次重做，store 按编号去重。
+- **提醒一次**：终端里的执行 agent 结束一轮时没交结果、没有在等回答、也没有消息在等它，就发一条 `reminder`；再这样，就给主 agent 发 `no-result`，界面显示「停下了，但没有交结果」。之后不再发。从它最近一条 `task` 消息算起，重做后重新计算（`core` 的 `noResultState`）。
+- **规则和 MCP 一样**：agent 只能在 C3Code 开始的一轮里用命令（不在一轮里会被拒绝，测试覆盖了）；消息里不能有自己的凭证；文字最长 4000 字。
+- **测试**（`o5-command.test.ts`）：对话里的模拟主 agent 和审阅 agent，加终端里的假 CLI，用 `c3code` 走完计划、执行、合并、审阅、保存；提问；从标准输入读长文字；拒绝别的凭证和别的启动的凭证；server 不在时请求留着、下次处理；提醒一次后告诉主 agent。还没有真实运行。
+
 A1–A5 在 O1 之前做（决定 B）；R1–R3 建议也放在 O1 之前，最晚 R1 要在 O4 之前；A6 可以和 O5 一起做。之后 Orca 路线的 O1–O7 直接接在这些端口上：O1 ptyd 是新进程（2.1 第 5 条），O3–O4 是「终端运行」（第 4、6 条，O4 依赖 R1），O5 是 mailbox + agent 命令端点，O6 走 approvals。
 
 ## 7. 和 T3 Code、Orca 的对比

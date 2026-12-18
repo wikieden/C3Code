@@ -23,13 +23,15 @@ import type { AgentRuntime, Launch, TerminalConnection } from "../../app/ports.t
 import { TerminalHost } from "../../app/ports.ts"
 import { hashToken, TeamStore } from "../../app/store/TeamStore.ts"
 import { TerminalWatch } from "../../app/terminalWatch.ts"
+import type { CallFiles } from "../../infra/calls/files.ts"
+import { CALLS_ENV } from "../../infra/calls/script.ts"
 import { makeGit } from "../../infra/git/runner.ts"
 import { hookSetup } from "../../infra/hooks/install.ts"
 import type { HookFiles } from "../../infra/hooks/launchFiles.ts"
 import { HOOK_CONFIG_ENV } from "../../infra/hooks/script.ts"
 import { MARKER, startTimeOf, stopLaunch } from "../../infra/processes.ts"
 import { type Env, terminalBaseEnv } from "../../infra/shellEnv.ts"
-import { terminalFirstTurn, turnText } from "../prompts.ts"
+import { commandGuide, terminalFirstTurn, turnText } from "../prompts.ts"
 import { makeWorktree } from "../worktree.ts"
 import { realOrSame } from "./hooks.ts"
 import { pasteReady, pasteSteps, typePaste } from "./paste.ts"
@@ -48,6 +50,10 @@ export interface TerminalRuntimeOptions {
   readonly hookFiles: HookFiles
   /** O4: C3Code's own folder, where `hooks install` put the script. */
   readonly home: string
+  /** O5: each launch's folder for the `c3code` command (infra/calls/files.ts). */
+  readonly callFiles: CallFiles
+  /** O5: the folder holding the `c3code` command, put first on each launch's PATH. */
+  readonly commandDir: string
   readonly workRoot: string
   readonly repo?: string | undefined
   readonly gitHome?: string | undefined
@@ -121,6 +127,7 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
     const unhook = (launchId: string) => {
       watch.forget(launchId)
       options.hookFiles.close(launchId)
+      options.callFiles.close(launchId)
     }
 
     const report = (launchId: string) => {
@@ -186,8 +193,9 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
     const start = Effect.fnUntraced(function* (teamId: string, agent: Agent) {
       yield* crash("requested", agent)
       const launchId = randomUUID()
-      // O3 gives a terminal agent no way to call C3Code, so its credential is one nobody holds.
-      const tokenHash = hashToken(randomBytes(32).toString("base64url"))
+      // O5: its `c3code` command reads it from the launch's folder; the server keeps only its hash.
+      const token = randomBytes(32).toString("base64url")
+      const tokenHash = hashToken(token)
       const env = envFor(agent.provider, launchId)
       const found = options.definitions(agent.provider)
       yield* system(teamId, {
@@ -239,11 +247,15 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
       yield* crash("before-spawn", agent)
 
       env[HOOK_CONFIG_ENV] = hook(teamId, agent, launchId, definition)
+      const calls = options.callFiles.open(launchId, token, commandGuide(agent.role))
+      env[CALLS_ENV] = calls
+      // By its name, so a CLI can allow this one command (claude.ts).
+      env.PATH = `${options.commandDir}:${env.PATH ?? "/usr/bin:/bin"}`
       env.TERM = "xterm-256color"
       env.COLORTERM = "truecolor"
       // How C3Code finds this launch's processes, even ones that leave its process group.
       env[MARKER] = launchId
-      const args = [...(program.args ?? []), ...definition.args({ access, cwd, text })]
+      const args = [...(program.args ?? []), ...definition.args({ access, cwd, calls, text })]
       const opened = yield* Effect.promise(async () => {
         try {
           const to = (await connect(true))!
@@ -402,14 +414,17 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
       start,
       send,
       stop,
-      // A terminal agent's hook token is only in its hook file, and nothing it prints is saved.
+      // Its hook token and credential are only in its own files, and nothing it prints is saved.
       secretsOf: (launchId) => (running.has(launchId) ? [] : null),
       stopping: (launchId) => stopping.has(launchId),
       decoderOf: () => null,
       write: () => Effect.void,
       answer: () => Effect.void,
       adopt,
-      recovered: Effect.sync(() => options.hookFiles.keepOnly([...running.keys()])),
+      recovered: Effect.sync(() => {
+        options.hookFiles.keepOnly([...running.keys()])
+        options.callFiles.keepOnly([...running.keys()])
+      }),
     }
     return runtime
   })

@@ -7,8 +7,9 @@
 /**
  * from-agent: a line the bridge sent to C3Code. to-agent: a line C3Code sent to the bridge.
  * mcp-call / mcp-result: a tool call the agent made to C3Code's MCP server, and the reply.
+ * command-call / command-result (O5): the same, made with the `c3code` command in a terminal.
  */
-export type Direction = "from-agent" | "to-agent" | "mcp-call" | "mcp-result"
+export type Direction = "from-agent" | "to-agent" | "mcp-call" | "mcp-result" | "command-call" | "command-result"
 
 export interface RawEntry {
   readonly teamId: string

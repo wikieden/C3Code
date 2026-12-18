@@ -23,6 +23,8 @@ export interface TerminalProgram {
   readonly args: (options: {
     readonly access: TerminalAccess
     readonly cwd: string
+    /** O5: the launch's folder for the `c3code` command (infra/calls/files.ts). */
+    readonly calls: string
     readonly text: string | null
   }) => ReadonlyArray<string>
   /**

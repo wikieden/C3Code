@@ -13,26 +13,15 @@ import * as HttpRouter from "effect/http/HttpRouter"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
-import { createHash } from "node:crypto"
-import {
-  type AgentCommand,
-  AgentTools,
-  Rejected,
-  ROLE_COMMANDS,
-  type Role,
-  TOOL_COMMANDS,
-  type ToolName,
-} from "@c3code/contracts"
+import { type AgentCommand, AgentTools, Rejected, ROLE_COMMANDS, TOOL_COMMANDS, type ToolName } from "@c3code/contracts"
 import { own } from "@c3code/core"
 import { bearer } from "./Security.ts"
+import { callAgentTool, type CallingAgent } from "../app/agentCalls.ts"
 import { AgentChannel } from "../app/services.ts"
-import { type AgentIdentity, TeamStore } from "../app/store/TeamStore.ts"
+import { TeamStore } from "../app/store/TeamStore.ts"
 
 /** Who is calling. It comes only from the Bearer credential, never from tool arguments. */
-export class CurrentAgent extends Context.Service<
-  CurrentAgent,
-  AgentIdentity & { readonly role: Role; readonly token: string }
->()("c3code/CurrentAgent") {}
+export class CurrentAgent extends Context.Service<CurrentAgent, CallingAgent>()("c3code/CurrentAgent") {}
 
 const make = <N extends ToolName>(name: N) => {
   const spec = AgentTools[name]
@@ -92,65 +81,19 @@ const Handlers = AgentToolkit.toLayer(
     const connections = yield* McpConnections
     const run = Effect.fnUntraced(function* (tool: ToolName, params: { readonly requestId: string }) {
       const agent = yield* CurrentAgent
-      const { requestId, ...fields } = params
-      const command = { _tag: AgentTools[tool].command, ...fields } as AgentCommand
-      const raw = (direction: "mcp-call" | "mcp-result", value: unknown) =>
-        store
-          .saveRaw(
-            [
-              {
-                teamId: agent.teamId,
-                agentId: agent.agentId,
-                launchId: agent.launchId,
-                direction,
-                at: new Date().toISOString(),
-                text: JSON.stringify(value),
-              },
-            ],
-            [agent.token],
-          )
-          .pipe(Effect.orDie)
-      yield* raw("mcp-call", { tool, params })
-      // The turn the agent was in when it called. Null between turns.
-      const turnId = own((yield* Effect.orDie(store.load(agent.teamId))).agents, agent.agentId)?.turn?.id ?? null
-      const record = (outcome: ToolCall["outcome"], reason: string | null) => {
+      return yield* callAgentTool(store, agent, tool, params, "mcp", (record) => {
         const call: ToolCall = {
           agentId: agent.agentId,
           launchId: agent.launchId,
-          command: command._tag,
-          turnId,
-          // Tells repeated calls apart without keeping what they said.
-          fingerprint: createHash("sha256").update(JSON.stringify(command)).digest("hex").slice(0, 16),
-          outcome,
-          reason,
+          command: record.command._tag,
+          turnId: record.turnId,
+          fingerprint: record.fingerprint,
+          outcome: record.outcome,
+          reason: record.reason,
         }
         connections.calls.push(call)
-        connections.onCall?.(call, { requestId, command })
-      }
-      // Messages are saved and sent to other agents, so they must never contain a credential.
-      if (JSON.stringify([requestId, command]).includes(agent.token)) {
-        record("rejected", "contains the credential")
-        yield* raw("mcp-result", { rejected: "contains the credential" })
-        return yield* new Rejected({ reason: "a message must not contain your credential" })
-      }
-      const actor = { _tag: "Agent", agentId: agent.agentId, launchId: agent.launchId } as const
-      // Only a rule's rejection is shown to the agent. Storage errors are internal.
-      return yield* store.execute(agent.teamId, actor, requestId, command).pipe(
-        Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die }),
-        Effect.tap((result) =>
-          Effect.andThen(
-            Effect.sync(() => record("accepted", null)),
-            raw("mcp-result", { result }),
-          ),
-        ),
-        // A rejection's reason is one of the rules' fixed texts, never the agent's words.
-        Effect.tapError((error) =>
-          Effect.andThen(
-            Effect.sync(() => record("rejected", error.reason)),
-            raw("mcp-result", { rejected: error.reason }),
-          ),
-        ),
-      )
+        connections.onCall?.(call, { requestId: params.requestId, command: record.command })
+      })
     })
     // `decide` sets each result's shape, and MCP checks it again against the tool's success schema.
     const handler = (tool: ToolName) => (params: { readonly requestId: string }) => run(tool, params)

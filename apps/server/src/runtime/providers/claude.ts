@@ -115,11 +115,18 @@ export const CLAUDE_HOOKS: HookDefinition = {
  * accept it, and it asks whether to trust each new folder (C3Code writes nothing into
  * Claude's own settings for it). Ask access is its `manual` mode, named on every start: with
  * no mode, Claude uses the user's default, which can be `auto` and asks nothing (O3 real
- * start, run 1).
+ * start, run 1). O5: in that mode only C3Code's own `c3code` command is allowed without
+ * asking, for this run alone (the user's choice); Claude's settings are not changed.
  */
 export const CLAUDE_TERMINAL: TerminalProgram = {
   hooks: CLAUDE_HOOKS,
-  args: ({ access, text }) => withTask(["--permission-mode", access === "full" ? "bypassPermissions" : "manual"], text),
+  args: ({ access, text }) =>
+    withTask(
+      access === "full"
+        ? ["--permission-mode", "bypassPermissions"]
+        : ["--permission-mode", "manual", "--allowedTools", "Bash(c3code)", "Bash(c3code *)"],
+      text,
+    ),
   typedLead: "Read the messages from C3Code I paste below and act on them: ",
   extraEnterMs: null,
 }

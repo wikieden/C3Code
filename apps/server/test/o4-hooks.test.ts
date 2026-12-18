@@ -99,6 +99,8 @@ const setup = async (
   }
   const hook = (hook_event_name: string, fields: Readonly<Record<string, unknown>> = {}) =>
     call({ hook_event_name, ...fields })
+  /** O5: the worker submits its result, so ending a turn brings no reminder. */
+  const submit = () => call({ run: 'c3code submit "done"' })
   /** Everything typed into the program. */
   const input = () =>
     cli()
@@ -116,7 +118,7 @@ const setup = async (
     )
   }
   const say = (text: string) => w.user({ _tag: "SendToAgent", agentId: "w-api", text })
-  return { w, server, cli, call, hook, input, type, say, worker }
+  return { w, server, cli, call, hook, input, type, say, worker, submit }
 }
 type T = Awaited<ReturnType<typeof setup>>
 
@@ -146,6 +148,7 @@ describe.each(["claude", "codex"] as const)("O4: %s's hooks", (provider) => {
     const team = await t.w.untilTeam("the second turn", (x) => delivery(x, "second message") === "delivered")
     expect(t.input()).toContain("second message")
     expect(t.worker(team)).toMatchObject({ activity: { state: "working" }, turn: { phase: "active" }, draft: false })
+    await t.submit()
     await t.hook("Stop")
     await t.w.untilTeam("the second turn to end", (x) => t.worker(x).turn === null)
     // Nobody pressed an Enter the program did not need.
@@ -287,6 +290,7 @@ describe("O4: what must be solved before C3Code types by itself", () => {
     const t = await setup("claude")
     await t.w.begin()
     await activity(t, "working")
+    await t.submit()
     await t.hook("Stop")
     await activity(t, "idle")
     await t.type("x")

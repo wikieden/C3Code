@@ -15,6 +15,7 @@ import type { Capabilities, Provider } from "@c3code/contracts"
 import { ADAPTERS, capabilitiesOf, unavailableReason } from "./runtime/providers/index.ts"
 import { checkVersion, makeGit } from "./infra/git/runner.ts"
 import { agentChannel, DEFAULT_WEB_DIR, McpConnections, Providers, routes, WebFiles } from "./transport/http.ts"
+import { commandCalls } from "./transport/commandCalls.ts"
 import { providerSecrets } from "./infra/providerSecrets.ts"
 import { prepareDataDir, UnsafeDataDir, writeSecretFile } from "./infra/security/files.ts"
 import { newSecret, Security } from "./transport/Security.ts"
@@ -23,6 +24,8 @@ import { gitPort } from "./infra/git/port.ts"
 import * as Terminals from "./app/terminals.ts"
 import * as TerminalWatch from "./app/terminalWatch.ts"
 import { hookFiles } from "./infra/hooks/launchFiles.ts"
+import { callFiles } from "./infra/calls/files.ts"
+import { writeCommand } from "./infra/calls/script.ts"
 import { defaultPtydSocket, terminalHost } from "./infra/ptyd/host.ts"
 import { processPort } from "./infra/processes.ts"
 import type { ChatRuntimeOptions } from "./runtime/chat/runtime.ts"
@@ -108,6 +111,10 @@ if (config.repo !== undefined) {
 
 const capabilities = capabilitiesOf(config.capabilityOverrides)
 
+/** O5: each terminal launch's folder for the `c3code` command, and the command itself. */
+const calls = callFiles(join(config.dataDir, "calls"))
+const commandDir = writeCommand(join(config.dataDir, "bin"))
+
 const { secrets, missing } = providerSecrets(config.providers, config.secretEnv, process.env)
 // Names only, never a value.
 for (const m of missing) console.error(`${m.provider}: ${m.name} is not set, so ${m.provider} has no API key`)
@@ -141,6 +148,8 @@ const runtimes = agentRuntimes(
     access: config.terminal?.access,
     maxFirstTurn: config.terminal?.maxFirstTurn,
     hookFiles: hookFiles(join(config.dataDir, "hooks"), config.port),
+    callFiles: calls,
+    commandDir,
     home: config.home ?? join(homedir(), ".c3code"),
     workRoot: config.workRoot,
     repo: config.repo,
@@ -160,6 +169,7 @@ const server = HttpRouter.serve(routes, { disableLogger: true }).pipe(
   Layer.provide(
     gitPort({ workRoot: config.workRoot, home: config.gitHome, log: config.gitLog, timeout: config.gitTimeoutMs }),
   ),
+  Layer.provide(commandCalls(calls)),
   Layer.provide(TerminalWatch.layer),
   Layer.provide(processPort),
   Layer.provide(terminalHost({ socket: config.ptydSocket ?? defaultPtydSocket(config.dataDir) })),

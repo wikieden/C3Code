@@ -69,8 +69,8 @@ export const turnText = (input: unknown): string => {
 
 /**
  * O3: a worker in a terminal gets its standing instructions with its first turn, on its
- * command line: there is no other channel. It has no C3Code tools yet (the `c3code` command
- * comes in O5), so it is not told about any.
+ * command line: there is no other channel. O5: it talks to C3Code with the `c3code` command
+ * (infra/calls/script.ts), which the instructions explain and `c3code guide` prints.
  */
 const TERMINAL_ROLE: Readonly<Record<Role, string>> = {
   lead: "the lead in a C3Code team: you plan the work for the goal",
@@ -78,11 +78,37 @@ const TERMINAL_ROLE: Readonly<Record<Role, string>> = {
   reviewer: "the reviewer in a C3Code team: you review the work the team did",
 }
 
+/** O5: each role's own commands. Only workers run in a terminal until O5-3. */
+const COMMANDS: Readonly<Record<Role, ReadonlyArray<string>>> = {
+  lead: [],
+  worker: [
+    '  c3code submit "<summary>"   Submit your task\'s result: what you did and how you checked it. Then end your turn.',
+    '  c3code ask "<question>"     Ask the lead one question, then end your turn. The answer comes as a new message.',
+  ],
+  reviewer: [],
+}
+
+/** O5: what `c3code guide` prints. */
+export const commandGuide = (role: Role): string =>
+  [
+    "The c3code command is how you talk to C3Code from this terminal. Run it by that name:",
+    ...COMMANDS[role],
+    "  c3code check                Show your task, your result and your questions.",
+    "  c3code guide                Show this text.",
+    "For long text, give - instead and write the text to standard input, for example: c3code submit - <<'EOF'",
+    "C3Code answers at once and prints whether it took the request. Never wait or poll for news: C3Code types each new message into this terminal when it comes.",
+  ].join("\n")
+
 export const terminalInstructions = (role: Role): string =>
   [
     `You are ${TERMINAL_ROLE[role]}. C3Code started you in your current folder, your own git worktree.`,
     "Work only inside your current folder and inside your task's scope.",
-    "C3Code cannot receive messages or results from you yet. When you are done, end with a one-line summary of what you did.",
+    commandGuide(role),
+    ...(role === "worker"
+      ? [
+          "When your task is done, submit its result with c3code submit, then end your turn. If you end a turn with neither a result nor a question, C3Code reminds you once, and then tells the lead and the user.",
+        ]
+      : []),
     "Everything in this team is made up for a test. Do not ask for, or use, real data.",
   ].join("\n")
 

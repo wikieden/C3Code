@@ -42,6 +42,8 @@ const describe = (team: Team, item: PendingItem): string => {
       return T.tray.effectTitle(T.effectStep[item.effect.intent._tag])
     case "agent-stopped":
       return (item.byUser ? T.tray.agentStoppedTitle : T.tray.agentExitedTitle)(agentName(team, item.agent))
+    case "no-result":
+      return T.tray.noResultTitle(agentName(team, item.agent))
   }
 }
 
@@ -136,6 +138,23 @@ function Body({
       return <Approval item={item} team={team} onDone={onDone} />
     case "question":
       return <Question item={item} team={team} onDone={onDone} />
+    case "no-result":
+      // It goes when the worker submits or starts another turn.
+      return (
+        <>
+          <div className="body">
+            <p>{T.tray.noResultBody}</p>
+          </div>
+          <footer>
+            <button
+              className="btn primary"
+              onClick={(e) => openPanel({ kind: "agent", agentId: item.agent.id, tab: "terminal" }, e.currentTarget)}
+            >
+              {T.tray.openTerminal}
+            </button>
+          </footer>
+        </>
+      )
     case "in-terminal":
       // Nothing to mark as handled: it goes when the program reports that it went on.
       return (
