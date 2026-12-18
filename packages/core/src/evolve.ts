@@ -181,7 +181,7 @@ export const evolve = (team: Team, event: Event): Team => {
             body: event.body,
             delivery: event.delivery,
             turnId: null,
-            read: false,
+            read: event.unread !== true,
           },
         ],
       }

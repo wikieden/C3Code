@@ -1437,6 +1437,12 @@
                   "queued",
                   "unsent"
                 ]
+              },
+              "unread": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ]
               }
             },
             "required": [
@@ -4204,6 +4210,12 @@
                     "enum": [
                       "queued",
                       "unsent"
+                    ]
+                  },
+                  "unread": {
+                    "type": "boolean",
+                    "enum": [
+                      true
                     ]
                   }
                 },

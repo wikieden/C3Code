@@ -228,6 +228,7 @@ describe("R2: migrating keeps the history, after a copy", () => {
       ALTER TABLE outbox DROP COLUMN available_at;
       UPDATE projections SET team = json_remove(team, '$.effects', '$.agents.lead.hooks',
         '$.agents.lead.activity', '$.agents.lead.draft', '$.agents.lead.programStatus', '$.messages[0].read');
+      UPDATE events SET payload = json_remove(payload, '$.unread');
       PRAGMA user_version = 2;`)
     const events = (db.prepare("SELECT count(*) AS n FROM events").get() as { n: number }).n
     db.close()

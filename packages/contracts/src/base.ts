@@ -587,6 +587,11 @@ export const Event = Schema.Union([
     body: Schema.Unknown,
     /** "unsent" when the recipient has ended: it must not be sent automatically later. */
     delivery: Schema.Literals(["queued", "unsent"]),
+    /**
+     * O5-2: set on every message queued since the mailbox. Messages queued before it were
+     * typed in full, so they count as read, and replaying their events must say so too.
+     */
+    unread: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.TaggedStruct("MessageRequeued", { messageId: Id }),
   /** M7: the user changed a message before it started to be sent. */

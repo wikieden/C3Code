@@ -77,6 +77,7 @@ class Draft {
       kind,
       body,
       delivery: held ? "unsent" : "queued",
+      unread: true,
     })
   }
   /** Ends a launch. Waiting messages are kept but never sent automatically. */
