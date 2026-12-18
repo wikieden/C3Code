@@ -76,6 +76,11 @@ export interface ServerOptions {
   }
   /** O4: the folder the hooks were installed from, when not this World's own. */
   readonly home?: string
+  /**
+   * Starts the server in a process group of its own, so Ctrl+C in a terminal stops only the
+   * script that started it (real runs, which then still read what the server knows).
+   */
+  readonly ownGroup?: boolean
 }
 
 export class World {
@@ -148,6 +153,7 @@ export class World {
     const child = spawn(process.execPath, [join(root, "src/main.ts"), join(this.dir, "config.json")], {
       env: { PATH: process.env.PATH ?? "", ...options.env },
       stdio: ["ignore", "pipe", "pipe"],
+      detached: options.ownGroup === true,
     })
     this.server = child
     child.stdout.on("data", (chunk: Buffer) => (this.output += chunk.toString()))

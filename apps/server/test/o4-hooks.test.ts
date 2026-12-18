@@ -4,7 +4,18 @@
  * server's /hook route, the team rules, and C3Code's typing into the terminal.
  */
 import { spawnSync } from "node:child_process"
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as Effect from "effect/Effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -14,6 +25,7 @@ import { applyInstall, installChanges } from "../src/infra/hooks/install.ts"
 import { HOOK_SCRIPT, hookCommand } from "../src/infra/hooks/script.ts"
 import { CLAUDE_HOOKS } from "../src/runtime/providers/claude.ts"
 import { CODEX_HOOKS } from "../src/runtime/providers/codex.ts"
+import { elsewhere } from "../src/runtime/terminal/hooks.ts"
 import { plan, World } from "./harness.ts"
 import { rpcClient } from "./rpcClient.ts"
 import { stopWorldPtyd } from "./terminalWorld.ts"
@@ -35,7 +47,15 @@ const SECRET = "only-in-the-hook-call-73"
 
 const worker = (team: Team) => team.agents["w-api"]!
 
-const setup = async (provider: Cli, options: { readonly install?: boolean; readonly access?: "ask" } = {}) => {
+const setup = async (
+  provider: Cli,
+  options: {
+    readonly install?: boolean
+    readonly access?: "ask"
+    /** Hook calls the program makes before its own first ones. */
+    readonly before?: ReadonlyArray<Readonly<Record<string, unknown>>>
+  } = {},
+) => {
   const task = { taskId: "api", goal: "goal of api", scope: ["src/api"], doneWhen: "it works", provider }
   const w = new World({ plan: plan([task]), lifetimeMs: 60_000 })
   worlds.push(w)
@@ -50,7 +70,12 @@ const setup = async (provider: Cli, options: { readonly install?: boolean; reado
     }
   }
   const fake = { command: process.execPath, args: [FAKE] }
-  const fakeEnv = { FAKE_CLI_LOG: cliLog, FAKE_CLI_CONTROL: control, FAKE_CLI_HOOKS: provider }
+  const fakeEnv = {
+    FAKE_CLI_LOG: cliLog,
+    FAKE_CLI_CONTROL: control,
+    FAKE_CLI_HOOKS: provider,
+    FAKE_CLI_BEFORE: JSON.stringify(options.before ?? []),
+  }
   const server = {
     extraProviders: { claude: fake, codex: fake },
     terminal: { workers: { claude: fake, codex: fake }, access: options.access },
@@ -160,6 +185,53 @@ describe.each(["claude", "codex"] as const)("O4: %s's hooks", (provider) => {
     await t.hook("Stop", { session_id: "nested" })
     await t.hook("SessionEnd", { session_id: "nested", reason: "other" })
     expect(t.worker(await t.w.team())).toMatchObject({ turn: { phase: "active" }, activity: { state: "working" } })
+  })
+})
+
+describe("O4: Codex's own background agent", () => {
+  // Real run 2 (codex-cli 0.174.0): Codex started its memory agent in the same process, in
+  // ~/.codex/memories, and its hooks reported before the agent's own session did.
+  const memories = join(tmpdir(), "c3code-test-not-the-worktree", "memories")
+  const other = (hook_event_name: string, fields: Readonly<Record<string, unknown>> = {}) => ({
+    hook_event_name,
+    session_id: "memory-agent",
+    cwd: memories,
+    ...fields,
+  })
+
+  it("works in another folder, so its calls do not take the launch, even when they come first", async () => {
+    const t = await setup("codex", {
+      before: [other("SessionStart", { source: "startup" }), other("UserPromptSubmit", { turn_id: "memory-turn" })],
+    })
+    await t.w.begin()
+    const working = await activity(t, "working")
+    expect(t.worker(working).activity).toMatchObject({ session: "session-1", source: "hook" })
+    await t.say("second message")
+    // Its end is not the end of this agent's turn.
+    await t.call(other("Stop", { turn_id: "memory-turn" }))
+    await typedByNow()
+    expect(t.input()).toBe("")
+    expect(t.worker(await t.w.team())).toMatchObject({ turn: { phase: "active" }, activity: { state: "working" } })
+
+    await t.hook("Stop")
+    await t.w.untilTeam("the second message", (x) => delivery(x, "second message") === "delivered")
+    expect(t.input()).toContain("second message")
+  })
+})
+
+describe("O4: which folder a call comes from", () => {
+  it("counts calls from the launch's folder, a folder below it, the same folder by a link, or none", () => {
+    const real = realpathSync(mkdtempSync(join(tmpdir(), "c3code-folder-")))
+    mkdirSync(join(real, "notes"))
+    const launch = { folder: real }
+    expect(elsewhere({ cwd: real }, launch)).toBe(false)
+    expect(elsewhere({ cwd: join(real, "notes") }, launch)).toBe(false)
+    expect(elsewhere({}, launch)).toBe(false)
+    expect(elsewhere({ cwd: 3 }, launch)).toBe(false)
+    // macOS: the temporary folder is /var/..., which is a link to /private/var/...
+    if (real.startsWith("/private/")) expect(elsewhere({ cwd: real.slice("/private".length) }, launch)).toBe(false)
+    expect(elsewhere({ cwd: `${real}-other` }, launch)).toBe(true)
+    expect(elsewhere({ cwd: join(tmpdir(), "c3code-test-not-the-worktree", "memories") }, launch)).toBe(true)
   })
 })
 

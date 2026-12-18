@@ -439,6 +439,8 @@ process.on("SIGINT", () => void finish("Ctrl+C"))
 
 try {
   await world.start({
+    // Ctrl+C here must not stop the server before the record is written.
+    ownGroup: true,
     webDir: DIST,
     repo,
     env,

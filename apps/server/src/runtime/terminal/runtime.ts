@@ -31,6 +31,7 @@ import { MARKER, startTimeOf, stopLaunch } from "../../infra/processes.ts"
 import { type Env, terminalBaseEnv } from "../../infra/shellEnv.ts"
 import { terminalFirstTurn, turnText } from "../prompts.ts"
 import { makeWorktree } from "../worktree.ts"
+import { realOrSame } from "./hooks.ts"
 import { pasteReady, pasteSteps, typePaste } from "./paste.ts"
 import type { TerminalAccess, TerminalProgram } from "./program.ts"
 
@@ -92,6 +93,8 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
     const { scope, crash, system, recordEnd } = host
     const git = makeGit({ workRoot: options.workRoot, home: options.gitHome, log: options.gitLog })
     const access = options.access ?? "full"
+    /** The folder an agent's program runs in. */
+    const folderOf = (teamId: string, agentId: string) => join(options.workRoot, teamId, agentId)
     const running = new Map<string, Running>()
     const stopping = new Set<string>()
     /** Exits already reported, so each is reported once (exit event, or ptyd going away). */
@@ -103,13 +106,14 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
     /** Lets the launch's hooks reach this server, with a new token, and returns what they are told. */
     const hook = (teamId: string, agent: Agent, launchId: string, definition: TerminalProgram) => {
       const token = randomBytes(32).toString("base64url")
+      const launch = { folder: realOrSame(folderOf(teamId, agent.id)) }
       watch.watch({
         teamId,
         agentId: agent.id,
         launchId,
         token,
         provider: agent.provider,
-        fact: definition.hooks.fact,
+        fact: (payload) => definition.hooks.fact(payload, launch),
         waiting: () => options.hookFiles.take(launchId),
       })
       return options.hookFiles.open(launchId, token)
@@ -203,7 +207,7 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
         return yield* end(teamId, agent.id, launchId, PROCESS_DETAIL.noProgram)
       }
       const team = yield* Effect.orDie(store.load(teamId))
-      const cwd = join(options.workRoot, teamId, agent.id)
+      const cwd = folderOf(teamId, agent.id)
       if (options.repo !== undefined) {
         const made = yield* Effect.promise(() => makeWorktree(git, options.repo!, teamId, team, agent, cwd))
         if (made === null) return yield* end(teamId, agent.id, launchId, PROCESS_DETAIL.noWorktree)
