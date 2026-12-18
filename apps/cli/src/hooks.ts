@@ -10,16 +10,16 @@ import type { HookSetup } from "@c3code/contracts"
 import {
   applyInstall,
   applyUninstall,
+  type Env,
   type FileChange,
+  type HookDefinition,
   HookFileProblem,
   type HookPlan,
   hookSetup,
   installChanges,
   scriptPath,
   uninstallChanges,
-} from "./infra/hooks/install.ts"
-import type { Env } from "./infra/shellEnv.ts"
-import type { HookDefinition } from "./runtime/terminal/hooks.ts"
+} from "@c3code/server/setup"
 
 const SETUP: Readonly<Record<HookSetup, string>> = {
   installed: "installed",

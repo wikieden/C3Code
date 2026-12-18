@@ -469,7 +469,7 @@ try {
   })
   writeFileSync(join(runDir, "server.txt"), `config: ${join(world.dir, "config.json")}\n`)
   say(`\nC3Code: http://127.0.0.1:${world.port}/ (run folder ${runDir})`)
-  spawnSync(process.execPath, [join(ROOT, "apps/server/src/cli.ts"), "open", join(world.dir, "config.json")], {
+  spawnSync(process.execPath, [join(ROOT, "apps/cli/src/main.ts"), "open", join(world.dir, "config.json")], {
     stdio: "inherit",
   })
   say('In the page: open the worker "Create the file notes/hello.txt ...", then its Terminal tab.')

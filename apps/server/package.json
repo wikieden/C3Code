@@ -3,6 +3,9 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
+  "exports": {
+    "./setup": "./src/setup.ts"
+  },
   "scripts": {
     "dev": "node src/main.ts",
     "build": "tsdown",

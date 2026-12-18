@@ -312,6 +312,12 @@ A1–A6 只搬代码、换导入，不改行为；R1–R3 是改行为的加固�
 - **完全访问下终端里的主 agent 和审阅 agent 都不是只读的**；审阅后的检查照旧（M6），文件变了审阅作废。界面的「终端」提示只在选了终端时出现。
 - **测试**：`o5-roles.test.ts`（规则：默认对话、不能在终端里运行的被拒、只在确认时选、分配和开始审阅时带上选择；真实 server 加 ptyd：终端主 agent 用 `c3code` 提计划、分配、读结果，在空文件夹里；终端审阅 agent 在合并结果里交带评论的审阅），`model.test.ts`（提示和选择），浏览器测试（Chromium、WebKit：计划卡片上给任务选终端，默认对话）。还没有真实运行。
 
+**O5-4 `apps/cli`（A6，2026-12-18，分支 o5-4-cli）**：
+- 用户命令 `pnpm c3code`（`init`、`hooks`、`open`）从 server 搬到 `apps/cli`（`main.ts`、`hooks.ts`、`init.ts`），只搬代码，用法和输出不变：搬之前和之后各运行同样的 18 条命令（假 CLI、临时文件夹），输出和写出的配置逐字节相同。
+- **命令只能用 server 的一个出口**：`apps/server/src/setup.ts`（`@c3code/server/setup`）列出它要用的东西：找 CLI、hook 安装器、Git 检查、登录地址。`layers.test.ts` 检查：`apps/cli` 只能导入 contracts、这个出口和它自己；server 不能导入 `apps/cli`。
+- **和第 3 节的表不同的地方**：给 agent 的 `c3code` 命令（O5-1）不在这里。它是 server 写进每次启动的文件夹的脚本，命令表在 `transport/commandCalls.ts`，和用户命令没有共用的代码。表里给用户的 `check` 没有做：这一步只搬代码。
+- 测试跟着搬：`apps/cli/test` 的 `init`、`hooks`、`open`，数量和内容不变。
+
 A1–A5 在 O1 之前做（决定 B）；R1–R3 建议也放在 O1 之前，最晚 R1 要在 O4 之前；A6 可以和 O5 一起做。之后 Orca 路线的 O1–O7 直接接在这些端口上：O1 ptyd 是新进程（2.1 第 5 条），O3–O4 是「终端运行」（第 4、6 条，O4 依赖 R1），O5 是 mailbox + agent 命令端点，O6 走 approvals。
 
 ## 7. 和 T3 Code、Orca 的对比

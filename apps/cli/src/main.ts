@@ -1,15 +1,16 @@
 /**
- * The C3Code command line:
+ * The C3Code command line for the user (the `c3code` command inside agent terminals is another one:
+ * the server writes it, apps/server/src/infra/calls/script.ts):
  *
  *   pnpm c3code init --repo <path> [--claude-model <id>] [--codex-model <id>] [--dir <folder>]
  *                    [--port <n>] [--claude-cli <path>] [--codex-cli <path>]
  *                    [--claude-auth api-key|subscription] [--force]
  *     (M8) finds Claude Code, Codex and dsh, checks their versions and writes <folder>/config.json
- *     (default ~/.c3code). See src/init.ts.
+ *     (default ~/.c3code). See init.ts.
  *
  *   pnpm c3code hooks status|install|uninstall [claude|codex] [--dir <folder>] [--yes]
  *     (O4) shows, adds or removes C3Code's hook in the user's global Claude Code and Codex
- *     settings. It says what changes and asks first. See src/hooksCli.ts.
+ *     settings. It says what changes and asks first. See hooks.ts.
  *
  *   pnpm c3code open <config.json>
  *     (M7 plan 3.1) opens the interface of a running server in the system browser. It reads the
@@ -23,16 +24,23 @@ import { execFileSync, spawn } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { delimiter, join, resolve } from "node:path"
-import { hooksCommand } from "./hooksCli.ts"
-import { CLAUDE_HOOKS } from "./runtime/providers/claude.ts"
-import { CODEX_HOOKS } from "./runtime/providers/codex.ts"
-import { findDsh } from "./runtime/providers/dsh.ts"
-import { checkVersion, makeGit } from "./infra/git/runner.ts"
+import {
+  captureShellEnv,
+  checkVersion,
+  CLAUDE_HOOKS,
+  CLI_PLACES,
+  CODEX_HOOKS,
+  findDsh,
+  LAUNCH_CREDENTIAL_FILE,
+  LAUNCH_PATH,
+  makeGit,
+  MIN_NODE,
+  nodeSupported,
+  SERVER_MAIN,
+  TESTED_CLIS,
+} from "@c3code/server/setup"
+import { hooksCommand } from "./hooks.ts"
 import { buildConfig, CLAUDE_AUTHS, CLAUDE_KEY_ENV, type ClaudeAuth, type Found } from "./init.ts"
-import { LAUNCH_CREDENTIAL_FILE } from "./infra/security/files.ts"
-import { LAUNCH_PATH } from "./transport/Security.ts"
-import { captureShellEnv } from "./infra/shellEnv.ts"
-import { CLI_PLACES, MIN_NODE, nodeSupported, TESTED_CLIS } from "./runtime/providers/tested.ts"
 
 const fail = (message: string): never => {
   console.error(message)
@@ -159,9 +167,8 @@ if (command === "init") {
   }
   if (result.config === null) fail(result.problems.map((p) => `  ${p}`).join("\n"))
   writeFileSync(configPath, `${JSON.stringify(result.config, null, 2)}\n`, { mode: 0o600 })
-  const main = resolve(import.meta.dirname, "main.ts")
   console.log(`Wrote ${configPath}`)
-  console.log(`Start C3Code:  node ${main} ${configPath}`)
+  console.log(`Start C3Code:  node ${SERVER_MAIN} ${configPath}`)
   console.log(`Then open it:  pnpm c3code open ${configPath}`)
   process.exit(0)
 }

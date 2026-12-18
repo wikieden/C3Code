@@ -16,11 +16,8 @@
  *   dsh/, dsh-ask.patch.yml   dsh's per-launch homes and C3Code's ask patch (only with dsh)
  */
 import type { Provider } from "@c3code/contracts"
-import { join, resolve } from "node:path"
-import type { ProgramConfig } from "./runtime/providers/index.ts"
-import type { DshLaunch } from "./runtime/providers/dsh.ts"
-
-const AGENTS = resolve(import.meta.dirname, "../agents")
+import { BRIDGES_DIR, type DshLaunch, type ProgramConfig } from "@c3code/server/setup"
+import { join } from "node:path"
 
 export interface Found {
   /** The CLI's path, or null when it was not found. */
@@ -63,7 +60,7 @@ export interface InitResult {
 const bridge = (provider: "claude" | "codex", cli: string, model: string, input: InitInput): ProgramConfig => ({
   command: process.execPath,
   args: [
-    join(AGENTS, `${provider}-bridge.ts`),
+    join(BRIDGES_DIR, `${provider}-bridge.ts`),
     "--cli",
     cli,
     "--model",

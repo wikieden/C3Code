@@ -1,6 +1,6 @@
 /**
  * O4: putting C3Code's hook into the user's Claude Code and Codex settings and taking it out
- * again (src/infra/hooks/install.ts, `pnpm c3code hooks`). Always temporary settings folders:
+ * again (src/infra/hooks/install.ts; the command itself: apps/cli/test/hooks.test.ts). Always temporary settings folders:
  * the real ones are never named here.
  */
 import { spawnSync } from "node:child_process"
@@ -19,9 +19,8 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
-import { atLeast } from "../src/hooksCli.ts"
 import {
   applyInstall,
   applyUninstall,
@@ -252,84 +251,5 @@ describe("O4: Codex's approvals", () => {
     const canonical = `{"event_name":"pre_tool_use","hooks":[{"async":false,"command":"x","timeout":5,"type":"command"}]}`
     const ran = spawnSync("/usr/bin/shasum", ["-a", "256"], { input: canonical, encoding: "utf8" })
     expect(codexHookHash("PreToolUse", { command: "x", timeout: 5 })).toBe(`sha256:${ran.stdout.split(" ")[0]}`)
-  })
-})
-
-const withClis = (claude = "2.1.337 (Claude Code)", codex = "codex-cli 0.174.0") => {
-  const t = setup()
-  mkdirSync(join(t.dir, "bin"))
-  for (const [name, version] of Object.entries({ claude, codex }))
-    writeFileSync(join(t.dir, "bin", name), `#!/bin/sh\necho "${version}"\n`, { mode: 0o755 })
-  // The CLIs' own login files, where each keeps them.
-  for (const path of [
-    join(t.dir, ".claude.json"),
-    join(t.env.CLAUDE_CONFIG_DIR, ".claude.json"),
-    join(t.env.CLAUDE_CONFIG_DIR, ".credentials.json"),
-    join(t.env.CODEX_HOME, "auth.json"),
-  ])
-    writeFileSync(path, "{}")
-  return t
-}
-
-describe("O4: pnpm c3code hooks", () => {
-  const CLI = resolve(import.meta.dirname, "../src/cli.ts")
-  const FS_LOG = resolve(import.meta.dirname, "fixtures/fs-log.mjs")
-
-  const run = (t: ReturnType<typeof setup>, ...args: ReadonlyArray<string>) => {
-    const fsLog = join(t.dir, "fs.log")
-    const ran = spawnSync(process.execPath, ["--import", FS_LOG, CLI, "hooks", ...args, "--dir", t.home], {
-      env: { ...t.env, PATH: `${join(t.dir, "bin")}:/usr/bin:/bin`, SHELL: "/bin/sh", C3_TEST_FS_LOG: fsLog },
-      encoding: "utf8",
-    })
-    const opened = existsSync(fsLog)
-      ? read(fsLog)
-          .split("\n")
-          .filter((p) => p.startsWith(t.dir))
-      : []
-    return { status: ran.status, out: ran.stdout + ran.stderr, opened }
-  }
-  it("says what changes and changes nothing without a yes; then installs, and uninstalls", () => {
-    const t = withClis()
-    writeFileSync(t.settings, CLAUDE_USER)
-    const asked = run(t, "install")
-    expect(asked.status).toBe(1)
-    for (const path of [t.settings, t.hooksJson, t.toml, join(t.home, "agent-hooks", "hook.sh")])
-      expect(asked.out).toContain(path)
-    expect(asked.out).toContain("Nothing was changed")
-    expect(read(t.settings)).toBe(CLAUDE_USER)
-    expect(existsSync(t.hooksJson) || existsSync(t.home)).toBe(false)
-
-    const installed = run(t, "install", "--yes")
-    expect([installed.status, installed.out]).toEqual([0, expect.stringContaining("Codex: installed")])
-    expect(run(t, "status").out).toMatch(/Claude Code: installed .*\nCodex: installed /)
-    expect(run(t, "install", "--yes").out).toContain("Nothing to install")
-    const removed = run(t, "uninstall", "--yes")
-    expect(removed.status).toBe(0)
-    expect(read(t.settings)).toBe(CLAUDE_USER)
-    expect(existsSync(t.hooksJson) || existsSync(t.toml)).toBe(false)
-
-    // ARCHITECTURE-PLAN 2.1: only the files it names are opened, never a login file.
-    const { opened } = removed
-    expect(opened).toContain(t.settings)
-    expect(opened.filter((p) => /auth|credential|\.claude\.json/.test(p))).toEqual([])
-    const named = [t.settings, t.hooksJson, t.toml]
-    expect(opened.filter((p) => !p.startsWith(t.home) && !named.some((n) => p.startsWith(n)))).toEqual([])
-  })
-
-  it("installs one CLI alone, and skips one that is too old or missing", () => {
-    const t = withClis("2.1.300 (Claude Code)")
-    const both = run(t, "install", "--yes")
-    expect(both.out).toContain("Claude Code: 2.1.300 (Claude Code) is too old")
-    expect(existsSync(t.settings)).toBe(false)
-    expect(hookSetup(t.codex, t.home)).toBe("installed")
-    expect(run(t, "uninstall", "codex", "--yes").status).toBe(0)
-    rmSync(join(t.dir, "bin", "codex"))
-    expect(run(t, "install", "codex", "--yes").out).toContain("Codex: not found, skipped.")
-    expect(run(t, "install", "other").status).toBe(1)
-    expect([atLeast("2.1.335", "2.1.335"), atLeast("2.2.0", "2.1.335"), atLeast("2.1.99", "2.1.335")]).toEqual([
-      true,
-      true,
-      false,
-    ])
   })
 })
