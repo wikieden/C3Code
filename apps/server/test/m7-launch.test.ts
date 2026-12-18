@@ -1,7 +1,8 @@
 /**
  * M7 plan 3.1: opening the interface in a browser. The launch page and its script need no
  * session; the interface's files do; every response has a Content-Security-Policy; the
- * launch credential is replaced once used or expired.
+ * launch credential is replaced once used or expired. `pnpm c3code open` itself is tested in
+ * apps/cli/test/open.test.ts.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { request } from "node:http"
@@ -154,55 +155,5 @@ describe("M7 3.1: the launch credential is replaced", () => {
     expect(next).not.toBe(first)
     expect((await browserSession(w, first)).status).toBe(401)
     expect((await browserSession(w, next)).status).toBe(200)
-  })
-})
-
-describe("M7 3.1: pnpm c3code open", () => {
-  it("opens the launch address with the current credential, without printing it", async () => {
-    const w = await start()
-    const seen = join(w.dir, "browser-argv.json")
-    const browser = join(w.dir, "browser.mjs")
-    writeFileSync(
-      browser,
-      `#!${process.execPath}\nimport { writeFileSync } from "node:fs"\nwriteFileSync(${JSON.stringify(seen)}, JSON.stringify(process.argv.slice(2)))\n`,
-      { mode: 0o700 },
-    )
-    const { execFileSync } = await import("node:child_process")
-    const out = execFileSync(
-      process.execPath,
-      [join(import.meta.dirname, "../src/cli.ts"), "open", join(w.dir, "config.json")],
-      {
-        env: { ...process.env, C3CODE_BROWSER: browser },
-        encoding: "utf8",
-      },
-    )
-    expect(out).not.toContain(w.launchCredential)
-    let argv: Array<string> = []
-    for (let i = 0; i < 200 && argv.length === 0; i++) {
-      await pause(50)
-      try {
-        argv = JSON.parse(readFileSync(seen, "utf8")) as Array<string>
-      } catch {}
-    }
-    expect(argv).toEqual([`http://127.0.0.1:${w.port}/auth/launch#${w.launchCredential}`])
-    // What the launch page does with it: the credential, once, for the cookie.
-    const credential = new URL(argv[0]!).hash.slice(1)
-    expect((await browserSession(w, credential)).status).toBe(200)
-  })
-
-  it("says so when the server is not running", async () => {
-    const w = await start()
-    await w.killServer()
-    const { spawnSync } = await import("node:child_process")
-    const result = spawnSync(
-      process.execPath,
-      [join(import.meta.dirname, "../src/cli.ts"), "open", join(w.dir, "config.json")],
-      {
-        env: { ...process.env, C3CODE_BROWSER: "/usr/bin/false" },
-        encoding: "utf8",
-      },
-    )
-    expect(result.status).toBe(1)
-    expect(result.stderr).toContain("is not running")
   })
 })

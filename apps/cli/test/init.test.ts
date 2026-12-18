@@ -1,17 +1,16 @@
 /**
- * M8: `pnpm c3code init` (src/init.ts, src/cli.ts). Fake CLIs that only print a version; no
+ * M8: `pnpm c3code init` (src/init.ts, src/main.ts). Fake CLIs that only print a version; no
  * model runs. The written config must start the real server.
  */
+import { nodeSupported, SERVER_MAIN, TESTED_CLIS } from "@c3code/server/setup"
 import { execFileSync, spawn, spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { buildConfig, type InitInput } from "../src/init.ts"
-import { nodeSupported, TESTED_CLIS } from "../src/runtime/providers/tested.ts"
 
-const CLI = resolve(import.meta.dirname, "../src/cli.ts")
-const MAIN = resolve(import.meta.dirname, "../src/main.ts")
+const CLI = resolve(import.meta.dirname, "../src/main.ts")
 const dirs: Array<string> = []
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
@@ -146,7 +145,7 @@ describe("pnpm c3code init", () => {
     expect(again.status).toBe(1)
     expect(again.stderr).toContain("already exists")
 
-    const server = spawn(process.execPath, [MAIN, configPath], { env: { ...env, PATH: process.env.PATH ?? "" } })
+    const server = spawn(process.execPath, [SERVER_MAIN, configPath], { env: { ...env, PATH: process.env.PATH ?? "" } })
     let output = ""
     server.stdout.on("data", (c: Buffer) => (output += c.toString()))
     server.stderr.on("data", (c: Buffer) => (output += c.toString()))

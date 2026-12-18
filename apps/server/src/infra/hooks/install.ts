@@ -1,6 +1,6 @@
 /**
  * O4: puts C3Code's hook into the user's own Claude Code and Codex settings, and takes it out
- * again (`pnpm c3code hooks`, cli.ts). Global settings, as Orca does (ORCA-ROUTE-PLAN decision
+ * again (`pnpm c3code hooks`, apps/cli). Global settings, as Orca does (ORCA-ROUTE-PLAN decision
  * A), because the agents in terminals use the user's own login and settings.
  *
  * Rules:

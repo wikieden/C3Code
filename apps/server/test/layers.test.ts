@@ -1,5 +1,5 @@
 /**
- * Layer rules for packages/core and apps/server/src (ARCHITECTURE-PLAN.md sections 2 and 5).
+ * Layer rules for packages/core, apps/server/src and apps/cli/src (ARCHITECTURE-PLAN.md sections 2 and 5).
  *
  *   L1 packages/core   collaboration rules: imports only @c3code/contracts, effect and itself
  *   L2 app/        team store, executor, approvals, git flow
@@ -8,8 +8,11 @@
  *   L5 transport/  RPC, HTTP, MCP, security checks
  *
  * A file may import its own layer and the layers below it, never above. main.ts (the
- * assembly root), cli.ts, hooksCli.ts and init.ts may import anything; nothing may import them.
- * Every layer may import @c3code/core (L1).
+ * assembly root) and setup.ts (what the user's command gets) may import anything; nothing in src
+ * may import them. Every layer may import @c3code/core (L1).
+ *
+ * apps/cli, the user's command (O5-4), is a client: from this repository it imports only
+ * @c3code/contracts, @c3code/server/setup and itself, and the server never imports it.
  *
  * KNOWN listed the violations that existed when the rules were added (step A1); steps
  * A2 to A5 removed them all. The test fails when a new violation appears, and also when a
@@ -22,9 +25,10 @@ import { describe, expect, it } from "vitest"
 const SERVER = resolve(import.meta.dirname, "..")
 const SRC = join(SERVER, "src")
 const CORE = resolve(SERVER, "../../packages/core/src")
+const CLI = resolve(SERVER, "../cli/src")
 
 const LAYERS: Record<string, number> = { app: 2, infra: 3, runtime: 4, transport: 5 }
-const ROOT_FILES = new Set(["main.ts", "cli.ts", "hooksCli.ts", "init.ts"])
+const ROOT_FILES = new Set(["main.ts", "setup.ts"])
 const PROVIDER_NAMES = ["claude", "codex", "dsh", "antigravity"]
 
 /** Violations still allowed; see the header. Empty since step A5. */
@@ -66,18 +70,29 @@ function violations(): Array<string> {
     }
     common(found, rel, text, false)
   }
+  // The user's command: the server only through its setup export.
+  for (const file of walk(CLI)) {
+    const rel = `cli/${relative(CLI, file)}`
+    for (const spec of specifiers(readFileSync(file, "utf8"))) {
+      const outside = spec.startsWith(".")
+        ? relative(CLI, resolve(dirname(file), spec)).startsWith("..")
+        : spec.startsWith("@c3code/") && spec !== "@c3code/contracts" && spec !== "@c3code/server/setup"
+      if (outside) found.push(`cli: ${rel} -> ${spec}`)
+    }
+  }
   for (const file of walk(SRC)) {
     const rel = relative(SRC, file)
     const area = areaOf(rel)
     const text = readFileSync(file, "utf8")
 
     for (const spec of specifiers(text)) {
+      if (spec.startsWith("@c3code/cli")) found.push(`imports: ${rel} -> ${spec}`)
       if (!spec.startsWith(".")) continue
       const target = resolve(dirname(file), spec)
       const targetRel = relative(SRC, target)
       if (targetRel.startsWith("..")) {
         const outside = relative(SERVER, target)
-        if (/^(test|sim)\//.test(outside)) found.push(`outside src: ${rel} -> ${outside}`)
+        if (/^(test|sim|\.\.\/cli)\//.test(outside)) found.push(`outside src: ${rel} -> ${outside}`)
         continue
       }
       if (area === "root") continue

@@ -15,7 +15,8 @@ A file may import its own layer and the layers below it, never one above.
 | L4 | `src/runtime/` | Running agents. `chat/` is the chat runtime (adapters, launches). `terminal/` (O3) runs a worker's own CLI in a ptyd terminal: start, paste, stop, take back after a restart. `runtimes.ts` serves `AgentRuntimes` and sends each agent to one of them. `providers/` holds each agent's definition: adapter, capabilities, checks, terminal start arguments, and what its hook calls mean (`HookDefinition`) |
 | L5 | `src/transport/` | RPC, HTTP, MCP, security checks. Decodes, authenticates and hands over to L2; makes no business decisions. MCP serves `AgentChannel`. `commandCalls.ts` (O5) answers the `c3code` command's requests; MCP and it share `app/agentCalls.ts` |
 
-- `src/main.ts` is the assembly root. It, `src/cli.ts`, `src/hooksCli.ts` and `src/init.ts` may import anything; nothing imports them.
+- `src/main.ts` is the assembly root. It and `src/setup.ts` may import anything; nothing in `src` imports them.
+- `src/setup.ts` (`@c3code/server/setup`) is what the user's command, `apps/cli`, may use from the server: finding the CLIs, the hook installer, Git checks and the launch address. It only re-exports; importing it starts nothing. `apps/cli` imports nothing else from here, and the server never imports `apps/cli`.
 - The executor (`app/executor/Supervisor.ts`) gets every port from its environment; `main.ts` provides them.
 - Replays (the player and the file format) are test tooling, in `test/replays/`.
 - Agent names (`"claude"`, `"codex"`, `"dsh"`, `"antigravity"`) appear only in `src/runtime/providers/` and the root files. Rules go by declared capabilities, not by name.
@@ -45,7 +46,7 @@ A file may import its own layer and the layers below it, never one above.
 
 - One capability is one method of one service. Transport decodes, calls one method, and maps errors.
 - A service module goes in this order: errors and schemas, then the `Context.Service` tag (the interface lives in it), then `make`, then `layer`. Take dependencies from the environment with `yield*`, not as parameters. Import service modules as `import * as Foo`.
-- Reusable functions use `Effect.fn("Service.op")`. `runPromise` and `runPromiseExit` appear only at the edges: `main.ts`, the CLI and the bridges.
+- Reusable functions use `Effect.fn("Service.op")`. `runPromise` and `runPromiseExit` appear only at the edges: `main.ts`, `apps/cli` and the bridges.
 - Errors are `Schema.TaggedError` with structured fields. Don't splice `cause` into the message, and never put raw payloads, command arguments or credentials in the fields.
 - Each route says who calls it in `ROUTE_CALLERS` (`src/transport/Security.ts`): the user (session), an agent (its launch credential), the launch credential exchange, or anyone (a fixed page with no data). The hook (`/hook`, O4) has a token per launch that opens nothing else. A route accepts exactly one kind of caller, and the server does not start if a route has none. Only user routes may have parameters.
 
