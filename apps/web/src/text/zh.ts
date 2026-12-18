@@ -316,6 +316,9 @@ export const T = {
     agentStoppedTitle: (who: string) => `${who} 已停止`,
     agentStoppedBody: "团队里的其他 agent 还在工作。可以让它继续，通过主 agent 调整计划，或者停止整个团队。",
     agentExitedTitle: (who: string) => `${who} 的进程意外结束了`,
+    noResultTitle: (who: string) => `${who} 停下了，但没有交结果`,
+    noResultBody:
+      "C3Code 已经提醒过它一次，它又停下了，既没交结果也没提问。主 agent 也知道了。可以打开它的终端看看，或者直接给它发消息。",
     agentExitedBody: "它的工作还没完成，C3Code 不会自动重启它。可以让它继续，通过主 agent 调整计划，或者停止整个团队。",
     agentContinue: "让它继续",
     agentAdjust: "给主 agent 发消息",

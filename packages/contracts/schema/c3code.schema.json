@@ -1387,7 +1387,9 @@
                   "continue",
                   "approval-denied",
                   "conflict",
-                  "rework"
+                  "rework",
+                  "reminder",
+                  "no-result"
                 ]
               },
               "body": {},
@@ -4089,7 +4091,9 @@
                       "continue",
                       "approval-denied",
                       "conflict",
-                      "rework"
+                      "rework",
+                      "reminder",
+                      "no-result"
                     ]
                   },
                   "body": {},
@@ -6762,7 +6766,9 @@
                         "continue",
                         "approval-denied",
                         "conflict",
-                        "rework"
+                        "rework",
+                        "reminder",
+                        "no-result"
                       ]
                     },
                     "body": {},

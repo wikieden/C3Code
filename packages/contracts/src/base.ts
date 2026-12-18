@@ -436,6 +436,10 @@ export const MessageKind = Schema.Literals([
   "conflict",
   /** M8, to the lead: the user sent a task back to its worker (with the note), so the lead knows why. */
   "rework",
+  /** O5, to a worker in a terminal: it ended a turn without a result or a question. Sent once per task. */
+  "reminder",
+  /** O5, to the lead: that worker ended a turn again without a result, after the reminder. */
+  "no-result",
 ])
 
 /**

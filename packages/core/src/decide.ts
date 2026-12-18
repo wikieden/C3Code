@@ -19,7 +19,7 @@ import {
   type Team,
   toolsForRole,
 } from "@c3code/contracts"
-import { mayType, observeHook } from "./activity.ts"
+import { mayType, noResultState, observeHook } from "./activity.ts"
 import { evolve } from "./evolve.ts"
 import { allMerged, MAX_REWORKS, reviewCurrent, taskGit, workerOf } from "./git.ts"
 import { intentsFor } from "./intents.ts"
@@ -1007,6 +1007,38 @@ const decideCommand = (team: Team, actor: Actor, command: Command, context: Deci
 export const decide = (team: Team, actor: Actor, command: Command, context: DecideContext): Decision => {
   const decision = decideCommand(team, actor, command, context)
   if (decision._tag === "Rejected" || decision.events.length === 0) return decision
+  const events = [...decision.events, ...nudges(decision.events.reduce(evolve, team), decision.events)]
   // A decision's own intents (the user's "redo" of a held step) come first.
-  return { ...decision, intents: [...decision.intents, ...intentsFor(team, decision.events.reduce(evolve, team))] }
+  return { ...decision, events, intents: [...decision.intents, ...intentsFor(team, events.reduce(evolve, team))] }
+}
+
+export const REMINDER_TEXT =
+  'You ended your turn without submitting a result or asking a question. If your task is done, run: c3code submit "<what you did and how you checked it>". If you cannot go on, run: c3code ask "<your question>". Then end your turn.'
+export const NO_RESULT_TEXT =
+  "This worker ended its turn again without submitting a result, after C3Code reminded it once. The user was told and can look at its terminal."
+
+/**
+ * O5: a worker in a terminal has no tool call that ends its turn, so it can stop with neither
+ * a result nor a question. The first time, it is reminded; the next time, the lead is told,
+ * and the user sees it (the web's "no-result" item). Nothing more is sent after that.
+ */
+const nudges = (team: Team, events: ReadonlyArray<Event>): ReadonlyArray<Event> => {
+  if (team.status !== "active") return []
+  const draft = new Draft(team)
+  for (const event of events) {
+    if (event._tag !== "TurnEnded" || event.outcome !== "completed") continue
+    const agent = own(draft.team.agents, event.agentId)
+    if (agent?.role !== "worker" || agent.runtime !== "terminal" || agent.process !== "running") continue
+    if (agent.taskId === null || agent.turn !== null || agent.paused !== null) continue
+    if (own(draft.team.results, agent.taskId) !== undefined) continue
+    if (draft.team.questions.some((q) => q.agentId === agent.id && q.status !== "answered")) continue
+    // A message already waits for it, so it gets another turn anyway.
+    if (draft.team.messages.some((m) => m.to === agent.id && (m.delivery === "queued" || m.delivery === "sending")))
+      continue
+    const { reminded, leadTold } = noResultState(draft.team, agent.id)
+    if (!reminded) draft.message(agent.id, "reminder", { taskId: agent.taskId, text: REMINDER_TEXT })
+    else if (!leadTold)
+      draft.message("lead", "no-result", { agentId: agent.id, taskId: agent.taskId, text: NO_RESULT_TEXT })
+  }
+  return draft.events
 }

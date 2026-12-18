@@ -12,6 +12,7 @@ import {
   HOOK_SILENCE_MS,
   type HookFact,
   type ShownActivity,
+  type Team,
 } from "@c3code/contracts"
 
 /** Nothing is known to be going on in a session that has just started or changed. */
@@ -160,5 +161,23 @@ const fromProgram = (status: NonNullable<Agent["programStatus"]>): ShownActivity
       return { state: "waiting", waitingFor: status.kind === "auth" ? "sign-in" : status.kind, source }
     default:
       return { state: "idle", waitingFor: null, source }
+  }
+}
+
+/** O5: what C3Code has said about a worker's missing result since its latest task message (a rework starts again). */
+export const noResultState = (
+  team: Team,
+  agentId: string,
+): { readonly reminded: boolean; readonly leadTold: boolean } => {
+  let start = -1
+  team.messages.forEach((m, i) => {
+    if (m.to === agentId && m.kind === "task") start = i
+  })
+  const since = team.messages.slice(start + 1)
+  return {
+    reminded: since.some((m) => m.to === agentId && m.kind === "reminder"),
+    leadTold: since.some(
+      (m) => m.kind === "no-result" && (m.body as { readonly agentId?: unknown } | null)?.agentId === agentId,
+    ),
   }
 }

@@ -8,7 +8,8 @@
 //   FAKE_CLI_HOOKS=<claude|codex>  O4: run the hooks in that CLI's settings file, as the real one
 //                       does: at start, when a typed message is submitted (Enter), and for each
 //                       JSON line added to $FAKE_CLI_CONTROL (a hook call's own fields; "write"
-//                       prints text to the terminal instead)
+//                       prints text to the terminal instead; "run" runs a shell command in its
+//                       folder, as the agent's own tool would, such as O5's `c3code`)
 //   FAKE_CLI_BEFORE=<JSON array>  O4: hook calls made before the program's own first ones, as a
 //                       CLI's background agent (another session, another folder) can
 //   FAKE_CLI_REPLAY=<file>  print that file (output a real program printed) instead of the usual
@@ -22,6 +23,8 @@ const log = (event, data = {}) =>
 const ENV = [
   "C3_LAUNCH_ID",
   "C3_HOOK_CONFIG",
+  "C3CODE_CALLS",
+  "PATH",
   "TERM",
   "COLORTERM",
   "ANTHROPIC_API_KEY",
@@ -86,7 +89,10 @@ if (kind !== undefined) {
     for (; done < lines.length; done++) {
       const call = JSON.parse(lines[done])
       if (call.write !== undefined) process.stdout.write(call.write)
-      else hook(call)
+      else if (call.run !== undefined) {
+        const ran = spawnSync("/bin/sh", ["-c", call.run], { input: call.input ?? "", encoding: "utf8" })
+        log("run", { line: done, status: ran.status, stdout: ran.stdout, stderr: ran.stderr })
+      } else hook(call)
       log("control", { line: done })
     }
   }, 30)

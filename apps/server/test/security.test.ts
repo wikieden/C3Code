@@ -301,7 +301,12 @@ describe("C1: files and secrets", () => {
     expect(statSync(world.dataDir).mode & 0o777).toBe(0o700)
     const files = readdirSync(world.dataDir)
     expect(files).toEqual(expect.arrayContaining(["c3code.db", "c3code.db-wal", "launch-credential"]))
-    for (const file of files) expect([file, statSync(join(world.dataDir, file)).mode & 0o777]).toEqual([file, 0o600])
+    // Folders 0700, files 0600. O5: the `c3code` command is the one file that runs.
+    for (const file of files) {
+      const info = statSync(join(world.dataDir, file))
+      expect([file, info.mode & 0o777]).toEqual([file, info.isDirectory() ? 0o700 : 0o600])
+    }
+    expect(statSync(join(world.dataDir, "bin", "c3code")).mode & 0o777).toBe(0o700)
   })
 
   it("puts no credential or API key in the output, the database or other files", async () => {

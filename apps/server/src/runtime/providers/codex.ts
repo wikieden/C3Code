@@ -148,11 +148,13 @@ export const CODEX_HOOKS: HookDefinition = {
  * on every start, so the user's own Codex settings (for example `approval_policy = "never"`)
  * cannot turn it into no asking. The worker's folder is trusted for this run only (`-c`), as the
  * chat runtime does, so nothing is written to the user's Codex settings and Codex does not
- * ask whether to trust it.
+ * ask whether to trust it. O5: its sandbox refuses local connections, so the `c3code` command
+ * talks to C3Code through the launch's own folder, the one more folder it may write (the user's
+ * choice).
  */
 export const CODEX_TERMINAL: TerminalProgram = {
   hooks: CODEX_HOOKS,
-  args: ({ access, cwd, text }) =>
+  args: ({ access, cwd, calls, text }) =>
     withTask(
       [
         "-c",
@@ -161,7 +163,16 @@ export const CODEX_TERMINAL: TerminalProgram = {
         ...(access === "full"
           ? ["--dangerously-bypass-approvals-and-sandbox"]
           : // The user, not Codex's automatic reviewer, answers what it asks.
-            ["--ask-for-approval", "on-request", "--sandbox", "workspace-write", "-c", 'approvals_reviewer="user"']),
+            [
+              "--ask-for-approval",
+              "on-request",
+              "--sandbox",
+              "workspace-write",
+              "-c",
+              'approvals_reviewer="user"',
+              "--add-dir",
+              realOrSame(calls),
+            ]),
       ],
       text,
     ),
