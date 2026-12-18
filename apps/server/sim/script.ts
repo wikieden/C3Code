@@ -50,6 +50,12 @@ export interface Behavior {
   readonly proposeResolution?: string
   /** M6, lead: asks once for this task to be reworked when the review arrives. */
   readonly reworkAfterReview?: { readonly taskId: string; readonly note: string }
+  /** O5-2, reviewer: comments on files, sent with its review. */
+  readonly reviewComments?: ReadonlyArray<{
+    readonly path: string
+    readonly line: number | null
+    readonly text: string
+  }>
 }
 
 export type WorkStep =

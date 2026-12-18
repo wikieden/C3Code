@@ -79,7 +79,7 @@ const CLAIMED: Readonly<Record<string, ReadonlyArray<string>>> = {
     "request_rework",
     "start_review",
   ],
-  worker: ["ask_lead", "submit_result"],
+  worker: ["ask_lead", "report_progress", "submit_result"],
   reviewer: ["submit_review"],
 }
 
@@ -410,7 +410,12 @@ const runTurn = async (id: string, input: ReadonlyArray<Incoming>) => {
       else if (hello.role === "worker") await worker(message)
       else {
         if (behavior().work !== undefined) await doWork()
-        await call("submit_review", { verdict: "no-issues", summary: "reviewed the results" })
+        const comments = behavior().reviewComments
+        await call("submit_review", {
+          verdict: comments === undefined ? "no-issues" : "issues",
+          summary: "reviewed the results",
+          ...(comments === undefined ? {} : { comments }),
+        })
       }
     }
   }

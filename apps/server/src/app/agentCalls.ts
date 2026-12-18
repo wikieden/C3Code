@@ -103,11 +103,28 @@ export const callAgentTool = Effect.fnUntraced(function* (
   )
 })
 
+/** One message, as an agent reads it. Bodies are JSON, so their text cannot pose as another message. */
+const messageLine = (m: { readonly kind: unknown; readonly body: unknown }, i: number) =>
+  `${i + 1}. [${String(m.kind)}] ${JSON.stringify(m.body ?? null)}`
+
 /**
- * O5: what `c3code check` prints: the agent's own task, its result, its questions and what
- * C3Code sent it. Only what this agent may already see; nothing about other agents' work.
+ * O5: what `c3code check` prints: O5-2's new messages first (now marked read), then the
+ * agent's own task, its result and its questions. Only what this agent may already see.
  */
-export const checkText = (team: Team, agentId: string): string => {
+export const checkText = (
+  team: Team,
+  agentId: string,
+  fresh: ReadonlyArray<{ readonly kind: unknown; readonly body: unknown }>,
+): string =>
+  [
+    fresh.length === 0
+      ? "No new messages."
+      : [`New messages from C3Code (${fresh.length}). Act on them:`, ...fresh.map(messageLine)].join("\n"),
+    "",
+    statusText(team, agentId),
+  ].join("\n")
+
+const statusText = (team: Team, agentId: string): string => {
   const agent = own(team.agents, agentId)
   if (agent === undefined) return "C3Code does not know this agent."
   const lines: Array<string> = []
@@ -131,11 +148,5 @@ export const checkText = (team: Team, agentId: string): string => {
           : "waiting for the lead"
     lines.push(`Your question ${q.id}: ${q.text} (${answer})`)
   }
-  const waiting = team.messages.filter((m) => m.to === agentId && (m.delivery === "queued" || m.delivery === "sending"))
-  lines.push(
-    waiting.length === 0
-      ? "No messages are waiting for you."
-      : `${waiting.length} message(s) are waiting for you; C3Code types them when you end your turn.`,
-  )
   return lines.join("\n")
 }

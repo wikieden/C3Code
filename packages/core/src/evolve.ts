@@ -161,7 +161,14 @@ export const evolve = (team: Team, event: Event): Team => {
     case "ResultSubmitted":
       return { ...team, results: { ...team.results, [event.taskId]: event.summary } }
     case "ReviewSubmitted":
-      return { ...team, review: { verdict: event.verdict, summary: event.summary } }
+      return {
+        ...team,
+        review: {
+          verdict: event.verdict,
+          summary: event.summary,
+          ...(event.comments === undefined ? {} : { comments: event.comments }),
+        },
+      }
     case "MessageQueued":
       return {
         ...team,
@@ -174,6 +181,7 @@ export const evolve = (team: Team, event: Event): Team => {
             body: event.body,
             delivery: event.delivery,
             turnId: null,
+            read: false,
           },
         ],
       }
@@ -185,6 +193,16 @@ export const evolve = (team: Team, event: Event): Team => {
       return patchMessages(team, [event.messageId], { delivery: "deleted" })
     case "MessagesHeld":
       return patchMessages(team, event.messageIds, { delivery: event.delivery })
+    case "MessagesRead":
+      // Read before C3Code pointed to it: it has reached the agent, so it is not pointed to.
+      return {
+        ...team,
+        messages: team.messages.map((m) =>
+          event.messageIds.includes(m.id)
+            ? { ...m, read: true, delivery: m.delivery === "queued" ? ("delivered" as const) : m.delivery }
+            : m,
+        ),
+      }
     case "TurnSending":
       return patchMessages(
         patchAgent(team, event.agentId, { turn: { id: event.turnId, phase: "sending", providerTurnId: null } }),

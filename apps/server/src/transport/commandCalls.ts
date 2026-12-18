@@ -25,6 +25,7 @@ const OPS: Readonly<Record<string, { readonly tool: ToolName; readonly field: st
   check: "check",
   ask: { tool: "ask_lead", field: "text" },
   submit: { tool: "submit_result", field: "summary" },
+  progress: { tool: "report_progress", field: "text" },
 }
 
 /** What the command prints after a request was taken: what to do next. */
@@ -32,6 +33,7 @@ const DONE: Partial<Record<ToolName, (result: unknown) => string>> = {
   ask_lead: (result) =>
     `Your question (${String((result as { readonly questionId?: unknown }).questionId)}) was sent to the lead. End your turn now; the answer comes as a new message.`,
   submit_result: () => "Your result was submitted. End your turn now.",
+  report_progress: () => "Your note was recorded for the lead. Go on with your task.",
 }
 
 const ok = (text: string) => `ok\n${text}\n`
@@ -52,7 +54,22 @@ export const commandCalls = (files: CallFiles) =>
         if (agent === undefined) return refused("this agent is not in the team")
         const op = own(OPS, request.op)
         if (op === undefined) return refused("there is no such command; run: c3code guide")
-        if (op === "check") return ok(checkText(team, agent.id))
+        if (op === "check") {
+          // Marks what it shows as read, so C3Code does not point to it again (O5-2).
+          const fresh = yield* store
+            .execute(identity.teamId, { _tag: "System" }, `c3code-check-${request.id}`, {
+              _tag: "CheckMail",
+              agentId: agent.id,
+              launchId,
+            })
+            .pipe(
+              Effect.map((result) => result as ReadonlyArray<{ readonly kind: unknown; readonly body: unknown }>),
+              Effect.catchTag("Rejected", () => Effect.succeed(null)),
+              Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die }),
+            )
+          if (fresh === null) return refused("this launch is not running, so its requests are not taken")
+          return ok(checkText(yield* Effect.orDie(store.load(identity.teamId)), agent.id, fresh))
+        }
         if (!toolsForRole(agent.role).includes(op.tool)) return refused("this command is not one of your role's")
         const params = { requestId: `c3code-${request.id}`, [op.field]: request.text ?? "" }
         const decoded = yield* Schema.decodeUnknownEffect(

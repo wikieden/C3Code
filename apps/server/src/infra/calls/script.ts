@@ -33,7 +33,7 @@ case "$1" in
     exit 0 ;;
   check)
     if [ $# -ne 1 ]; then echo "c3code: check takes nothing after it." >&2; exit 2; fi ;;
-  ask|submit)
+  ask|submit|progress)
     if [ $# -ne 2 ] || [ -z "$2" ]; then
       echo "c3code: $1 takes one text, in quotes, or - to read it from standard input. Run: c3code guide" >&2
       exit 2

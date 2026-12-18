@@ -78,6 +78,18 @@ export type MergeEntry = typeof MergeEntry.Type
 export const GitOperation = Schema.Literals(["record", "merge", "review", "save"])
 export type GitOperation = typeof GitOperation.Type
 
+/**
+ * O5-2: a reviewer's comment on one file, and a line in it if it names one. When the lead sends
+ * a task back, its worker gets the comments on files in its scope.
+ */
+export const ReviewComment = Schema.Struct({
+  path: RepoPath.check(Schema.isMinLength(1)),
+  line: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  text: Text,
+})
+export type ReviewComment = typeof ReviewComment.Type
+export const ReviewComments = Schema.Array(ReviewComment).check(Schema.isMaxLength(50))
+
 /** Commands an agent may send through its MCP tools. Identity is never a parameter. */
 export const AgentCommand = Schema.Union([
   Schema.TaggedStruct("ProposePlan", { plan: Plan }),
@@ -87,7 +99,14 @@ export const AgentCommand = Schema.Union([
   Schema.TaggedStruct("StartReview", {}),
   Schema.TaggedStruct("AskLead", { text: Text }),
   Schema.TaggedStruct("SubmitResult", { summary: Text }),
-  Schema.TaggedStruct("SubmitReview", { verdict: Schema.Literals(["no-issues", "issues"]), summary: Text }),
+  Schema.TaggedStruct("SubmitReview", {
+    verdict: Schema.Literals(["no-issues", "issues"]),
+    summary: Text,
+    /** O5-2: absent from earlier calls. */
+    comments: Schema.optionalKey(ReviewComments),
+  }),
+  /** O5-2, worker: tell the lead how far it is. Only recorded: it starts no turn for the lead. */
+  Schema.TaggedStruct("ReportProgress", { text: Text }),
   /** M6, lead: send a delivered task back to its worker, with what to change. At most 2 per team. */
   Schema.TaggedStruct("RequestRework", { taskId: TaskId, note: Text }),
   /** M6, lead: propose how to resolve the current merge conflict. Nothing runs until the user agrees. */
@@ -229,6 +248,8 @@ export type SystemCommand =
       readonly at: string
       readonly fact: HookFact
     }
+  /** O5-2: a terminal agent ran `c3code check`; its unread messages are shown and marked read. */
+  | { readonly _tag: "CheckMail"; readonly agentId: string; readonly launchId: string }
   /** O4: keys went to a terminal agent's program, so its input box may hold text. */
   | { readonly _tag: "RecordDraft"; readonly agentId: string; readonly launchId: string }
   /** O4: the program's own status report (OSC 7501) changed. */
@@ -440,7 +461,17 @@ export const MessageKind = Schema.Literals([
   "reminder",
   /** O5, to the lead: that worker ended a turn again without a result, after the reminder. */
   "no-result",
+  /** O5-2, to the lead: a worker's progress note. Only recorded (RECORD_ONLY). */
+  "progress",
 ])
+
+/**
+ * O5-2: messages that are only recorded. They never start a turn or a reminder on their own;
+ * they go with the next message that needs acting on (Orca's heartbeats took most of the
+ * coordinator's turns, #26767).
+ */
+export const RECORD_ONLY: ReadonlyArray<typeof MessageKind.Type> = ["progress"]
+export const isRecordOnly = (kind: typeof MessageKind.Type): boolean => RECORD_ONLY.includes(kind)
 
 /**
  * Side effects that a commit asks for. They are saved in the outbox in the same transaction
@@ -547,6 +578,7 @@ export const Event = Schema.Union([
   Schema.TaggedStruct("ReviewSubmitted", {
     verdict: Schema.Literals(["no-issues", "issues"]),
     summary: Text,
+    comments: Schema.optionalKey(ReviewComments),
   }),
   Schema.TaggedStruct("MessageQueued", {
     messageId: Id,
@@ -559,6 +591,8 @@ export const Event = Schema.Union([
   Schema.TaggedStruct("MessageRequeued", { messageId: Id }),
   /** M7: the user changed a message before it started to be sent. */
   Schema.TaggedStruct("MessageEdited", { messageId: Id, body: Schema.Unknown }),
+  /** O5-2: the agent was shown these messages' text: by `c3code check`, or on its first command line. */
+  Schema.TaggedStruct("MessagesRead", { agentId: Id, messageIds: Schema.Array(Id) }),
   /** M7: the user took a message back before it started to be sent. It stays in the record as deleted. */
   Schema.TaggedStruct("MessageDeleted", { messageId: Id }),
   /** M7: the user stopped this agent alone. Its launch is stopped like a team's. */
