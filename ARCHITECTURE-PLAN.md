@@ -305,6 +305,13 @@ A1–A6 只搬代码、换导入，不改行为；R1–R3 是改行为的加固�
 - **审阅意见可以带文件和行号**：`submit_review` 可带 `comments`（路径、行号或 null、文字，最多 50 条）。主 agent 收到全部；退回任务时，执行 agent 只收到它范围内的文件上的意见。
 - **测试**（`o5-mailbox.test.ts`）：10 条进度，主 agent 0 轮；交结果后 1 轮，带着 11 条；终端 agent 每批一行、读过的不再提醒；重启；审阅意见按范围分。还没有真实运行。
 
+**O5-3 主 agent 和审阅 agent 也能在终端里运行（2026-12-18，分支 o5-3-terminal-roles）**：
+- **每个 agent 启动前选对话或终端，默认对话**：`CreateTeam.leadRuntime` 选主 agent 的，`DecidePlan.inTerminal`（任务列表和审阅 agent）在确认时选其他的；只能选这台 server 上能在终端里运行的 provider（`DecideContext.terminals`：配置了程序，并且 C3Code 知道怎么启动它；界面从 `ProviderInfo.terminal` 知道）。选择记在 `AgentRequested.runtime` 和确认的计划里，`runtimes.ts` 只按 agent 记下的 `runtime` 分派；选了终端但程序没了，启动失败并写明原因，不退回对话。配置改名 `terminal.programs`；旧名 `terminal.workers` 仍然认，但只表示「可以」，不再自动把执行 agent 放进终端。
+- **各角色的文件夹和对话里一样**：执行 agent 自己的 worktree，审阅 agent 合并后的结果（有 Git 层时），主 agent 一个空文件夹。
+- **`c3code` 命令有每个角色的工具**：脚本只把命令名和最多三个参数（最后一个可以是 `-`，读标准输入）交给 server，server 按角色查表（`commandCalls.ts` 的 `OPS`）、解码、走 `callAgentTool`，规则和 MCP 工具相同。用错（别的角色的命令、参数个数不对、不是 JSON）退出码 2；规则拒绝退出码 1。`c3code guide` 写明计划和审阅的 JSON 格式，计划里的 provider 列的是这台 server 配置的。`c3code check` 给主 agent 看计划、每个任务的状态、等它回答的问题。
+- **完全访问下终端里的主 agent 和审阅 agent 都不是只读的**；审阅后的检查照旧（M6），文件变了审阅作废。界面的「终端」提示只在选了终端时出现。
+- **测试**：`o5-roles.test.ts`（规则：默认对话、不能在终端里运行的被拒、只在确认时选、分配和开始审阅时带上选择；真实 server 加 ptyd：终端主 agent 用 `c3code` 提计划、分配、读结果，在空文件夹里；终端审阅 agent 在合并结果里交带评论的审阅），`model.test.ts`（提示和选择），浏览器测试（Chromium、WebKit：计划卡片上给任务选终端，默认对话）。还没有真实运行。
+
 A1–A5 在 O1 之前做（决定 B）；R1–R3 建议也放在 O1 之前，最晚 R1 要在 O4 之前；A6 可以和 O5 一起做。之后 Orca 路线的 O1–O7 直接接在这些端口上：O1 ptyd 是新进程（2.1 第 5 条），O3–O4 是「终端运行」（第 4、6 条，O4 依赖 R1），O5 是 mailbox + agent 命令端点，O6 走 approvals。
 
 ## 7. 和 T3 Code、Orca 的对比

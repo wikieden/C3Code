@@ -11,6 +11,7 @@ import {
   blocked,
   choices,
   planNotices,
+  terminalChoice,
   streamItems,
   taskTitle,
   withChoices,
@@ -18,6 +19,7 @@ import {
 } from "../model/team.ts"
 import { useAnnounce } from "../a11y/live.tsx"
 import { NO_PROCESS_NOTE, PROVIDER_NAME, T } from "../text/zh.ts"
+import { RuntimeSelect } from "./Composer.tsx"
 import { Notices } from "./Notices.tsx"
 
 export function Stream() {
@@ -256,6 +258,13 @@ export function PlanTable({
   readonly choose?: {
     readonly options: ReadonlyArray<Provider>
     readonly onChange: (taskId: string, provider: Provider) => void
+    /** O5-3: chat or terminal, for each agent whose own CLI can run in a terminal here. */
+    readonly runtime: {
+      readonly can: (provider: Provider) => boolean
+      readonly tasks: ReadonlySet<string>
+      readonly reviewer: boolean
+      readonly onChange: (which: { readonly taskId: string } | "reviewer", terminal: boolean) => void
+    }
   }
 }) {
   return (
@@ -290,6 +299,17 @@ export function PlanTable({
                   ))}
                 </select>
               )}
+              {choose?.runtime.can(task.provider) === true && (
+                <>
+                  {" "}
+                  <RuntimeSelect
+                    label={T.runtime.of(task.goal)}
+                    terminal={choose.runtime.tasks.has(task.taskId)}
+                    onChange={(terminal) => choose.runtime.onChange({ taskId: task.taskId }, terminal)}
+                    data={task.taskId}
+                  />
+                </>
+              )}
             </dd>
           </dl>
         </div>
@@ -297,7 +317,20 @@ export function PlanTable({
       <div className="task">
         <dl className="facts">
           <dt>{T.plan.reviewer}</dt>
-          <dd>{plan.reviewer === null ? T.plan.noReviewer : PROVIDER_NAME[plan.reviewer]}</dd>
+          <dd>
+            {plan.reviewer === null ? T.plan.noReviewer : PROVIDER_NAME[plan.reviewer]}
+            {plan.reviewer !== null && choose?.runtime.can(plan.reviewer) === true && (
+              <>
+                {" "}
+                <RuntimeSelect
+                  label={T.runtime.of(T.plan.reviewer)}
+                  terminal={choose.runtime.reviewer}
+                  onChange={(terminal) => choose.runtime.onChange("reviewer", terminal)}
+                  data="reviewer"
+                />
+              </>
+            )}
+          </dd>
         </dl>
       </div>
     </div>
@@ -311,6 +344,10 @@ function PlanCard({ version, plan }: { readonly version: number; readonly plan: 
   const [error, setError] = useState(false)
   const [busy, setBusy] = useState(false)
   const [chosen, setChosen] = useState<Readonly<Record<string, Provider>>>({})
+  const [picked, setPicked] = useState<{ readonly tasks: ReadonlySet<string>; readonly reviewer: boolean }>({
+    tasks: new Set(),
+    reviewer: false,
+  })
   const [seen, setSeen] = useState<ReadonlySet<GitWarningKind>>(new Set())
   const [warningsError, setWarningsError] = useState(false)
   const noteRef = useRef<HTMLTextAreaElement>(null)
@@ -323,6 +360,8 @@ function PlanCard({ version, plan }: { readonly version: number; readonly plan: 
   const kinds = [...new Set((inspection?.warnings ?? []).map((w) => w.kind))]
   const workers = choices(providers, "worker").filter((c) => c.allowed)
   const working = withChoices(plan, chosen)
+  const inTerminal = terminalChoice(working, picked, providers)
+  const anyTerminal = inTerminal.tasks.length > 0 || inTerminal.reviewer
   const decide = async (approve: boolean) => {
     if (!approve && note.trim() === "") {
       setError(true)
@@ -345,6 +384,7 @@ function PlanCard({ version, plan }: { readonly version: number; readonly plan: 
       note: approve ? null : note.trim(),
       ...(approve && kinds.length > 0 ? { acknowledged: kinds } : {}),
       ...(approve && Object.keys(changed).length > 0 ? { providers: changed } : {}),
+      ...(approve && anyTerminal ? { inTerminal } : {}),
     })
     setBusy(false)
   }
@@ -361,6 +401,19 @@ function PlanCard({ version, plan }: { readonly version: number; readonly plan: 
           choose={{
             options: workers.map((c) => c.entry.provider),
             onChange: (taskId, provider) => setChosen((c) => ({ ...c, [taskId]: provider })),
+            runtime: {
+              can: (p) => providers.some((e) => e.provider === p && e.terminal),
+              tasks: picked.tasks,
+              reviewer: picked.reviewer,
+              onChange: (which, terminal) =>
+                setPicked((now) => {
+                  if (which === "reviewer") return { ...now, reviewer: terminal }
+                  const tasks = new Set(now.tasks)
+                  if (terminal) tasks.add(which.taskId)
+                  else tasks.delete(which.taskId)
+                  return { ...now, tasks }
+                }),
+            },
           }}
         />
         <p className="small">{T.plan.changeAgentHint}</p>
@@ -418,7 +471,7 @@ function PlanCard({ version, plan }: { readonly version: number; readonly plan: 
             )}
           </fieldset>
         )}
-        <Notices lines={planNotices(working, providers)} id={`${id}-n`} />
+        <Notices lines={planNotices(working, providers, inTerminal)} id={`${id}-n`} />
         {changing && (
           <div className="stack">
             <label htmlFor={`${id}-note`}>{T.plan.changeNote}</label>

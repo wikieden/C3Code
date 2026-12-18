@@ -45,9 +45,9 @@
 - Claude 做审阅时用 Claude Code 的 plan 模式；它想运行的命令都被 C3Code 拒绝。
 - Codex 做审阅时可以用 shell 读文件（M8 发现 10，你的决定）：只读沙箱、没有网络、不继承环境变量。Codex 对每个命令都先问；Codex 标为只读的（如 `cat`、`ls`、`rg`）由 C3Code 的 bridge 直接允许并记下来，其他命令 C3Code 一律拒绝。和 Claude 的读文件工具一样，**只读的命令也能读到审阅文件夹外面的文件**。
 
-## 终端里的执行 agent（O3、O4，默认关闭）
+## 终端里的 agent（O3–O5，默认对话）
 
-在配置里给某个 provider 打开 `terminal.workers` 后，这个 provider 的**执行 agent** 不再在对话里运行，而是在 ptyd 的终端里运行它自己的命令行程序（`claude` 或 `codex`），在面板的「终端」标签里看得到、可以直接输入。主 agent 和审阅 agent 仍在对话里。默认关闭，界面上会提示已打开。打开后：
+在配置的 `terminal.programs` 里给某个 provider 指定程序后（O5-3 之前叫 `terminal.workers`，旧名字仍然认），这个 provider 的 agent **可以**在 ptyd 的终端里运行它自己的命令行程序（`claude` 或 `codex`），在面板的「终端」标签里看得到、可以直接输入。每个 agent 启动前由你选对话还是终端，**默认是对话**：主 agent 在新建团队时选，执行 agent 和审阅 agent 在确认计划时选；选了终端，界面上会提示下面这些。运行中不能切换。dsh 只能在对话里。选了终端后：
 
 - **默认是完全访问**：Claude 用 `--permission-mode bypassPermissions`，Codex 用 `--dangerously-bypass-approvals-and-sandbox`。**agent 写文件、运行命令前不再问你**，也能改它的 worktree 以外的文件。worktree、合并前的范围检查、diff 审阅和保存到新分支仍然有效。配置 `terminal.access: "ask"` 时改用程序自己的询问模式（Claude `--permission-mode manual`，Codex `--ask-for-approval on-request --sandbox workspace-write`），程序在终端里问你。装了 hook 后，界面会提醒你去终端回答（O6 才做审批卡片）。Codex 的 on-request 由模型决定哪些命令要问，不是每条都问；它的沙箱仍只让它写自己的 worktree。
 - **任务文字在进程列表里看得到**：第一条消息作为命令行参数交给程序，本机能运行 `ps` 的用户和程序都能读到。不要在任务里写密钥。太长的任务（超过 10 万字符）不启动，会写明原因。
@@ -56,6 +56,7 @@
 - **第一次用完全访问时，Claude 还会再显示一次警告**，默认也是「No, exit」。你接受后，Claude 自己在 `~/.claude/settings.json` 里写入 `skipDangerousModePermissionPrompt`，以后在任何项目里都不再显示；删掉这一行就会恢复。Codex 没有这个警告，直接以完全访问开始。
 - **程序会加载你自己的设置**，包括你装的 MCP server 和插件（真实运行时 Codex 启动了你的 MCP server），完全访问下它们也能用。程序运行时会更新自己在 `~/.claude`、`~/.codex` 里的历史、缓存和状态文件。
 - **ask 模式下，选「Yes, and switch to accept edits」后，Claude 在这次会话里改文件就不再问。** 想每次都问，就选单独的「Yes」。Codex 的 ask 模式还没有真实运行过。
+- **主 agent 和审阅 agent 也可以在终端里运行**（O5-3）。主 agent 在一个空文件夹里，审阅 agent 在合并后的结果里，和对话里一样；它们用 `c3code` 命令做对话里 MCP 工具做的事（主 agent：`plan`、`assign`、`answer`、`ask-user`、`start-review`、`rework`、`resolve`；审阅 agent：`submit-review`；计划和审阅用 JSON），规则相同。不同的是：**对话里的主 agent 只有 C3Code 的工具，终端里的主 agent 有它命令行程序的全部能力**；完全访问下它能运行命令、改文件，ask 模式下它先在终端里问你。**终端里的审阅 agent 不是只读的**：完全访问下它能改合并结果里的文件，Codex 的 ask 模式下它不问就能写这个文件夹；审阅后 C3Code 会检查，文件变了这次审阅就作废（M6）。
 - **C3Code 不解析终端 agent 的输出**，只知道它的状态，和它用 `c3code` 命令交来的东西（O5）：`c3code submit` 交结果，`c3code ask` 问主 agent，`c3code check` 看自己的任务，`c3code guide` 看用法。第一条任务里写明了用法。命令和对话里 agent 的 MCP 工具走同一套规则：身份只看这次启动的凭证，**只能在 C3Code 开始的一轮里用**（你直接在终端里对它说话的那一轮不算，它交的结果会被拒绝，改用 C3Code 给它发消息）。程序退出时，C3Code 记为已中断。
 - **`c3code` 命令通过文件和 C3Code 通信，不走网络**：每次启动在 `<数据目录>/calls/<启动编号>/` 有一个只有你能读的目录，里面是这次启动的凭证（C3Code 只存它的哈希）、请求和回答；启动结束时删除。server 没在运行时，请求留在目录里，下次 server 启动时处理，命令会说明不要再发一次。完全访问下，agent 能读到其他启动的目录，和它能读你的其他文件一样。
 - **ask 模式下为 `c3code` 多放开的两处**（你同意的）：Claude 这次运行用 `--allowedTools "Bash(c3code)" "Bash(c3code *)"`，只有这个命令不再问你，其他命令照常问，不改你的设置文件；Codex 这次运行用 `--add-dir`，沙箱多允许写这次启动的那个目录，其他目录照样不能写（Codex 的沙箱连本机的 server 也连不上，所以用文件）。还没有真实运行过。

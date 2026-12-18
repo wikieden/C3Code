@@ -68,9 +68,14 @@ export interface ServerOptions {
   readonly exchange?: boolean
   /** M7: the built interface to serve at /. */
   readonly webDir?: string
-  /** O3: workers of these providers run in a terminal. */
+  /**
+   * O3: these providers' CLIs can run in a terminal. O5-3: `begin` chooses a terminal for the
+   * workers of the providers named in `workers` (the config's name before O5-3), as a user
+   * would when approving; `programs` (the name since) leaves every choice to the test.
+   */
   readonly terminal?: {
-    readonly workers: Readonly<Record<string, { readonly command: string; readonly args?: ReadonlyArray<string> }>>
+    readonly workers?: Readonly<Record<string, { readonly command: string; readonly args?: ReadonlyArray<string> }>>
+    readonly programs?: Readonly<Record<string, { readonly command: string; readonly args?: ReadonlyArray<string> }>>
     readonly access?: "full" | "ask" | undefined
     readonly maxFirstTurn?: number
   }
@@ -115,8 +120,12 @@ export class World {
   }
 
   /** Reuses the port after a restart, so old agents can still reach the new server. */
+  /** O5-3: providers whose workers `begin` puts in a terminal. */
+  terminalWorkers: ReadonlyArray<string> = []
+
   async start(options: ServerOptions = {}) {
     if (this.port === 0) this.port = await freePort()
+    this.terminalWorkers = Object.keys(options.terminal?.workers ?? {})
     const agent = (format: string) => ({
       command: process.execPath,
       args: [
@@ -265,20 +274,33 @@ export class World {
   }
 
   /** Creates the team and approves its first plan. */
-  async begin(lead: "sim-a" | "sim-b" = "sim-a") {
-    await this.user({ _tag: "CreateTeam", goal: "build the thing", lead })
+  async begin(
+    lead: "sim-a" | "sim-b" | "claude" | "codex" = "sim-a",
+    choose: { readonly lead?: boolean; readonly tasks?: ReadonlyArray<string>; readonly reviewer?: boolean } = {},
+  ) {
+    await this.user({
+      _tag: "CreateTeam",
+      goal: "build the thing",
+      lead,
+      ...(choose.lead === true ? { leadRuntime: "terminal" } : {}),
+    })
     // M6: with a repository, C3Code checks it for this plan first; the user acknowledges every warning.
     const { pending, git } = await this.untilTeam(
       "the plan",
       (t) => t.pending !== null && (t.git === null || t.git.inspection?.version === t.pending.version),
     )
     const acknowledged = [...new Set((git?.inspection?.warnings ?? []).map((w) => w.kind))]
+    // O5-3: the agents the user runs in a terminal, chosen when approving.
+    const tasks =
+      choose.tasks ?? pending!.plan.tasks.filter((t) => this.terminalWorkers.includes(t.provider)).map((t) => t.taskId)
+    const reviewer = choose.reviewer === true
     return this.user({
       _tag: "DecidePlan",
       version: pending!.version,
       approve: true,
       note: null,
       ...(acknowledged.length > 0 ? { acknowledged } : {}),
+      ...(tasks.length > 0 || reviewer ? { inTerminal: { tasks, reviewer } } : {}),
     })
   }
 

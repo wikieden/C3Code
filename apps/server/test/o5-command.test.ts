@@ -109,7 +109,10 @@ describe("O5: a worker in a terminal works with the c3code command", () => {
     expect((await t.run("c3code check extra")).status).toBe(2)
     // Too long for a message.
     const long = await t.run("c3code ask -", "x".repeat(4001))
-    expect(long).toMatchObject({ status: 1, stdout: "C3Code refused this: the text must be 1 to 4000 characters.\n" })
+    expect(long).toMatchObject({
+      status: 1,
+      stdout: "C3Code refused this: each text must be 1 to 4000 characters, and ids as C3Code gave them.\n",
+    })
     // Its credential is never put in a message.
     const leak = await t.run(`c3code ask "my key is $(cat "$C3CODE_CALLS/token")"`)
     expect(leak).toMatchObject({

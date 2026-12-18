@@ -32,14 +32,29 @@ export const CAPABILITIES: Readonly<Record<Provider, Capabilities>> = {
 }
 
 export const PROVIDERS: ReadonlyArray<ProviderInfo> = [
-  { provider: "claude", capabilities: CAPABILITIES.claude, available: true, notices: [], unavailableReason: null },
-  { provider: "codex", capabilities: CAPABILITIES.codex, available: true, notices: [], unavailableReason: null },
+  {
+    provider: "claude",
+    capabilities: CAPABILITIES.claude,
+    available: true,
+    notices: [],
+    unavailableReason: null,
+    terminal: false,
+  },
+  {
+    provider: "codex",
+    capabilities: CAPABILITIES.codex,
+    available: true,
+    notices: [],
+    unavailableReason: null,
+    terminal: false,
+  },
   {
     provider: "dsh",
     capabilities: CAPABILITIES.dsh,
     available: true,
     notices: ["cooperative-gate", "network-not-sandboxed", "every-action-asks", "content-to-deepseek"],
     unavailableReason: null,
+    terminal: false,
   },
   {
     provider: "sim-a",
@@ -47,6 +62,7 @@ export const PROVIDERS: ReadonlyArray<ProviderInfo> = [
     available: false,
     notices: [],
     unavailableReason: "not-configured",
+    terminal: false,
   },
   {
     provider: "sim-b",
@@ -54,5 +70,6 @@ export const PROVIDERS: ReadonlyArray<ProviderInfo> = [
     available: false,
     notices: [],
     unavailableReason: "not-configured",
+    terminal: false,
   },
 ]

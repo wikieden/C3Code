@@ -90,6 +90,17 @@ export const ReviewComment = Schema.Struct({
 export type ReviewComment = typeof ReviewComment.Type
 export const ReviewComments = Schema.Array(ReviewComment).check(Schema.isMaxLength(50))
 
+/**
+ * O3: how a launch runs. "chat": a bridge process C3Code talks to in JSON lines (A5).
+ * "terminal": the agent's own CLI in a terminal held by ptyd, which can outlive the server.
+ */
+export const AgentRuntimeKind = Schema.Literals(["chat", "terminal"])
+export type AgentRuntimeKind = typeof AgentRuntimeKind.Type
+
+/** O5-3: the plan's agents the user chose to run in a terminal: these tasks' workers, and the reviewer. */
+export const InTerminal = Schema.Struct({ tasks: Schema.Array(TaskId), reviewer: Schema.Boolean })
+export type InTerminal = typeof InTerminal.Type
+
 /** Commands an agent may send through its MCP tools. Identity is never a parameter. */
 export const AgentCommand = Schema.Union([
   Schema.TaggedStruct("ProposePlan", { plan: Plan }),
@@ -132,7 +143,8 @@ export type ApprovalRequest = typeof ApprovalRequest.Type
 
 /** Commands only the user may send. They have no MCP tools. */
 export const UserCommand = Schema.Union([
-  Schema.TaggedStruct("CreateTeam", { goal: Text, lead: Provider }),
+  /** `leadRuntime` (O5-3): absent means "chat". "terminal" only for a provider that can run in one here. */
+  Schema.TaggedStruct("CreateTeam", { goal: Text, lead: Provider, leadRuntime: Schema.optionalKey(AgentRuntimeKind) }),
   /**
    * `acknowledged`: every kind of warning shown for this version (M6). Needed only when there are some.
    * `providers` (M7): another agent for some tasks, by task id. Only when approving; each
@@ -144,6 +156,8 @@ export const UserCommand = Schema.Union([
     note: Schema.NullOr(Text),
     acknowledged: Schema.optionalKey(Schema.Array(GitWarningKind)),
     providers: Schema.optionalKey(Schema.Record(TaskId, Provider)),
+    /** O5-3: which of the plan's agents run in a terminal. Only when approving; absent means none. */
+    inTerminal: Schema.optionalKey(InTerminal),
   }),
   Schema.TaggedStruct("AnswerUserQuestion", { questionId: Id, text: Text }),
   Schema.TaggedStruct("SendToLead", { text: Text }),
@@ -203,13 +217,6 @@ export const UserRequest = Schema.Struct({
 
 export const TurnOutcome = Schema.Literals(["completed", "failed", "interrupted"])
 export type TurnOutcome = typeof TurnOutcome.Type
-
-/**
- * O3: how a launch runs. "chat": a bridge process C3Code talks to in JSON lines (A5).
- * "terminal": the agent's own CLI in a terminal held by ptyd, which can outlive the server.
- */
-export const AgentRuntimeKind = Schema.Literals(["chat", "terminal"])
-export type AgentRuntimeKind = typeof AgentRuntimeKind.Type
 
 /** Why C3Code stopped a team for safety. Fixed values, so agent text is never saved here. */
 export const FaultReason = Schema.Literals([
@@ -527,7 +534,7 @@ const launch = { agentId: Id, launchId: Schema.String }
 
 /** Stored events. An unknown event or field stops replay (decoding rule 5). */
 export const Event = Schema.Union([
-  Schema.TaggedStruct("TeamCreated", { goal: Text, lead: Provider }),
+  Schema.TaggedStruct("TeamCreated", { goal: Text, lead: Provider, leadRuntime: Schema.optionalKey(AgentRuntimeKind) }),
   Schema.TaggedStruct("AgentRequested", {
     agentId: Id,
     role: Role,
@@ -535,6 +542,8 @@ export const Event = Schema.Union([
     taskId: Schema.NullOr(TaskId),
     /** What its adapter declared when it was requested. The rules read these, never the name. */
     capabilities: Capabilities,
+    /** O5-3: how the user chose it to run. Absent in events saved before, which were all chat. */
+    runtime: Schema.optionalKey(AgentRuntimeKind),
   }),
   Schema.TaggedStruct("AgentRelaunchRequested", { agentId: Id }),
   Schema.TaggedStruct("LaunchStarting", {
@@ -566,6 +575,7 @@ export const Event = Schema.Union([
     note: Schema.NullOr(Text),
     /** M7: the user chose another agent for these tasks when approving. */
     providers: Schema.optionalKey(Schema.Record(TaskId, Provider)),
+    inTerminal: Schema.optionalKey(InTerminal),
   }),
   Schema.TaggedStruct("QuestionAsked", { questionId: Id, agentId: Id, text: Text }),
   Schema.TaggedStruct("QuestionEscalated", { questionId: Id, text: Text }),

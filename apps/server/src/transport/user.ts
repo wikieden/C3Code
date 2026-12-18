@@ -96,6 +96,7 @@ const RpcHandlers = C3Rpcs.toLayer(
             available: providers.configured.includes(provider) && providers.unavailable(provider) === null,
             notices: providers.notices(provider),
             unavailableReason: providers.unavailable(provider),
+            terminal: providers.terminal(provider),
           })),
         ),
     })

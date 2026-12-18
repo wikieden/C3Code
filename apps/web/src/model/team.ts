@@ -14,6 +14,7 @@ import type {
   Question,
   Team,
   Unapproved,
+  InTerminal,
 } from "@c3code/contracts"
 import type { Entry } from "../data/backend.ts"
 import { PROVIDER_NAME, ROLE_NAME, type StatusKey } from "../text/zh.ts"
@@ -236,16 +237,17 @@ export const pendingItems = (
 // ---- capabilities and notices --------------------------------------------------------
 
 /** Notices before the lead starts (on the new-task page). */
-export const leadNotices = (lead: ProviderInfo | undefined): ReadonlyArray<NoticeLine> => {
+export const leadNotices = (lead: ProviderInfo | undefined, terminal = false): ReadonlyArray<NoticeLine> => {
   const lines: Array<NoticeLine> = [{ id: "cost", provider: null }]
   if (lead === undefined) return lines
-  return [...lines, ...noticesOf(lead)]
+  return [...lines, ...noticesOf(lead, terminal)]
 }
 
 export type NoticeLine = { readonly id: NoticeId | "no-resume" | "cost"; readonly provider: Provider | null }
 
-const noticesOf = (entry: ProviderInfo): ReadonlyArray<NoticeLine> => {
-  const ids = new Set<NoticeLine["id"]>(entry.notices)
+/** O5-3: what running in a terminal means is told only for an agent the user chose to run in one. */
+const noticesOf = (entry: ProviderInfo, terminal: boolean): ReadonlyArray<NoticeLine> => {
+  const ids = new Set<NoticeLine["id"]>(entry.notices.filter((id) => terminal || id !== "terminal-workers"))
   // These two follow from the declared capabilities, so they show whatever else is declared.
   if (entry.capabilities.gateStrength === "cooperative") ids.add("cooperative-gate")
   if (!entry.capabilities.resumesSession) ids.add("no-resume")
@@ -262,14 +264,38 @@ export const withChoices = (plan: Plan, chosen: Readonly<Record<string, Provider
  * Notices for the agents a plan would start (above its confirm button). Every provider the
  * plan uses as a worker or reviewer, once, in plan order.
  */
-export const planNotices = (plan: Plan, providers: ReadonlyArray<ProviderInfo>): ReadonlyArray<NoticeLine> => {
+export const planNotices = (
+  plan: Plan,
+  providers: ReadonlyArray<ProviderInfo>,
+  inTerminal: InTerminal = { tasks: [], reviewer: false },
+): ReadonlyArray<NoticeLine> => {
   const used = [
     ...new Set<Provider>([...plan.tasks.map((t) => t.provider), ...(plan.reviewer === null ? [] : [plan.reviewer])]),
   ]
+  const terminal = new Set<Provider>([
+    ...plan.tasks.filter((t) => inTerminal.tasks.includes(t.taskId)).map((t) => t.provider),
+    ...(inTerminal.reviewer && plan.reviewer !== null ? [plan.reviewer] : []),
+  ])
   return used.flatMap((p) => {
     const entry = providers.find((e) => e.provider === p)
-    return entry === undefined ? [] : noticesOf(entry)
+    return entry === undefined ? [] : noticesOf(entry, terminal.has(p))
   })
+}
+
+/**
+ * O5-3: the agents of a plan the user chose to run in a terminal, keeping only those whose
+ * agent can run in one here: a task can change its agent after its terminal was chosen.
+ */
+export const terminalChoice = (
+  plan: Plan,
+  picked: { readonly tasks: ReadonlySet<string>; readonly reviewer: boolean },
+  providers: ReadonlyArray<ProviderInfo>,
+): InTerminal => {
+  const can = (p: Provider) => providers.some((e) => e.provider === p && e.terminal)
+  return {
+    tasks: plan.tasks.filter((t) => picked.tasks.has(t.taskId) && can(t.provider)).map((t) => t.taskId),
+    reviewer: picked.reviewer && plan.reviewer !== null && can(plan.reviewer),
+  }
 }
 
 /** Whether "send now" can be offered to this agent. v0.1 queues everything. */

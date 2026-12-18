@@ -73,38 +73,77 @@ export const turnText = (input: unknown): string => {
  * (infra/calls/script.ts), which the instructions explain and `c3code guide` prints.
  */
 const TERMINAL_ROLE: Readonly<Record<Role, string>> = {
-  lead: "the lead in a C3Code team: you plan the work for the goal",
+  lead: "the lead in a C3Code team: you plan the work for the goal, start a worker for each task, answer their questions, and start the review",
   worker: "a worker in a C3Code team: you do one task from the team's approved plan",
   reviewer: "the reviewer in a C3Code team: you review the work the team did",
 }
 
-/** O5: each role's own commands. Only workers run in a terminal until O5-3. */
+/** O5: each role's own commands (O5-3: the lead's and the reviewer's too). */
 const COMMANDS: Readonly<Record<Role, ReadonlyArray<string>>> = {
-  lead: [],
+  lead: [
+    "  c3code plan -                       Propose a plan, as JSON on standard input (below). Nothing starts until the user approves it. Then end your turn.",
+    "  c3code assign <task id>             Start a worker for a task of the approved plan.",
+    '  c3code answer <question id> "<text>"   Answer a worker\'s question, if the goal or the plan already covers it.',
+    '  c3code ask-user <question id> "<text>" Send a worker\'s question to the user. You and the worker both get the answer.',
+    "  c3code start-review                 Start the planned reviewer, once every task has a result.",
+    '  c3code rework <task id> "<note>"    Send a delivered task back to its worker with what to change. At most 2 for the team.',
+    '  c3code resolve "<text>"             Propose how to resolve a merge conflict you were told about. The user decides.',
+  ],
   worker: [
     '  c3code submit "<summary>"   Submit your task\'s result: what you did and how you checked it. Then end your turn.',
     '  c3code ask "<question>"     Ask the lead one question, then end your turn. The answer comes as a new message.',
     '  c3code progress "<note>"    Tell the lead how far you are. Only recorded: the lead reads it later, and is not interrupted.',
   ],
-  reviewer: [],
+  reviewer: [
+    "  c3code submit-review -      Submit your review, as JSON on standard input (below). It is advice, not verification. Then end your turn.",
+  ],
 }
 
+/**
+ * O5-3: the JSON a lead's plan and a reviewer's review take, as the MCP tools' schemas say.
+ * `providers`: the agents this server has, for a plan's "provider" and "reviewer".
+ */
+const formats = (role: Role, providers: ReadonlyArray<string>): ReadonlyArray<string> => FORMATS(providers)[role]
+const FORMATS = (providers: ReadonlyArray<string>): Readonly<Record<Role, ReadonlyArray<string>>> => ({
+  lead: [
+    "A plan is one JSON object:",
+    '  {"tasks": [{"taskId": "api", "goal": "...", "scope": ["src/api"], "doneWhen": "...", "provider": "<agent>"}], "reviewer": "<agent>"}',
+    `taskId: lower-case letters, digits and -. scope: the folders or files the task may change. provider: the agent that does the task, one of: ${providers.join(", ")}. reviewer: one of them, or null for no review.`,
+  ],
+  worker: [],
+  reviewer: [
+    "A review is one JSON object:",
+    '  {"verdict": "issues", "summary": "...", "comments": [{"path": "src/api/a.ts", "line": 12, "text": "..."}]}',
+    'verdict: "no-issues" or "issues". comments is optional; line may be null. The worker whose task covers a file gets its comments if the task is sent back.',
+  ],
+})
+
 /** O5: what `c3code guide` prints. */
-export const commandGuide = (role: Role): string =>
+export const commandGuide = (role: Role, providers: ReadonlyArray<string> = []): string =>
   [
     "The c3code command is how you talk to C3Code from this terminal. Run it by that name:",
     ...COMMANDS[role],
-    "  c3code check                Read your new messages, then your task, your result and your questions.",
+    "  c3code check                Read your new messages, then where your work stands.",
     "  c3code guide                Show this text.",
-    "For long text, give - instead and write the text to standard input, for example: c3code submit - <<'EOF'",
+    ...formats(role, providers),
+    "For long text, give - as the last argument and write the text to standard input, for example: c3code submit - <<'EOF'",
     "C3Code answers at once and prints whether it took the request. Never wait or poll for news: when messages come, C3Code types one line here saying so, and you read them with c3code check.",
   ].join("\n")
 
-export const terminalInstructions = (role: Role): string =>
+/** O5-3: where each role works, as the chat runtime has it. */
+const FOLDER: Readonly<Record<Role, string>> = {
+  lead: "C3Code started you in an empty folder of your own. You plan and coordinate; the workers change the files.",
+  worker:
+    "C3Code started you in your current folder, your own git worktree. Work only inside it and inside your task's scope.",
+  reviewer:
+    "C3Code started you in a folder that holds every task's work merged together. Read the files before you review: a result's summary is what its worker said, not what is in the files. Do not change any file: C3Code throws away a review whose files changed.",
+}
+
+export const terminalInstructions = (role: Role, providers: ReadonlyArray<string> = []): string =>
   [
-    `You are ${TERMINAL_ROLE[role]}. C3Code started you in your current folder, your own git worktree.`,
-    "Work only inside your current folder and inside your task's scope.",
-    commandGuide(role),
+    `You are ${TERMINAL_ROLE[role]}.`,
+    FOLDER[role],
+    commandGuide(role, providers),
     ...(role === "worker"
       ? [
           "When your task is done, submit its result with c3code submit, then end your turn. If you end a turn with neither a result nor a question, C3Code reminds you once, and then tells the lead and the user.",
@@ -125,5 +164,5 @@ export const pointerText = (input: unknown): string => {
 }
 
 /** O3: the first turn of a terminal launch, as one command-line argument. */
-export const terminalFirstTurn = (role: Role, input: unknown): string =>
-  `${terminalInstructions(role)}\n\n${turnText(input)}`
+export const terminalFirstTurn = (role: Role, input: unknown, providers: ReadonlyArray<string> = []): string =>
+  `${terminalInstructions(role, providers)}\n\n${turnText(input)}`

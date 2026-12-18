@@ -316,3 +316,46 @@ test("O3: a chat lead with a worker in a terminal: the worker's own CLI shows in
   await expect(body).not.toContainText("都先问你")
   await expect(body).not.toContainText("会询问")
 })
+
+test("O5-3: the user chooses a terminal for a worker on the plan card; chat stays the default", async ({ page }) => {
+  const fake = {
+    command: process.execPath,
+    args: [resolve(import.meta.dirname, "../../server/test/fixtures/fake-terminal-cli.mjs")],
+  }
+  const tasks = [
+    { taskId: "api", goal: "goal of api", scope: ["src/api"], doneWhen: "it works", provider: "claude" as const },
+    { taskId: "web", goal: "goal of web", scope: ["src/web"], doneWhen: "it works", provider: "sim-a" as const },
+  ]
+  const w = (world = new World({ plan: plan(tasks), lifetimeMs: 120_000 }))
+  const log = join(w.dir, "cli.jsonl")
+  await w.start({
+    webDir: DIST,
+    extraProviders: { claude: fake },
+    // Since O5-3 a program only makes a terminal possible; nothing runs in one unless chosen.
+    terminal: { programs: { claude: fake } },
+    providerEnv: { claude: { FAKE_CLI_LOG: log } },
+  })
+  await w.user({ _tag: "CreateTeam", goal: "build the thing", lead: "sim-a" })
+  await w.untilTeam("the plan", (t) => t.pending !== null)
+  const base = `http://127.0.0.1:${w.port}`
+  await page
+    .context()
+    .addCookies([{ name: "c3code_session", value: w.userToken, url: base, httpOnly: true, sameSite: "Strict" }])
+  const errors = errorsOf(page)
+  await page.goto(`${base}/#team=team`)
+  const card = page.locator("[data-plan]")
+  await expect(card.locator("select[data-runtime=api]")).toHaveValue("chat")
+  // sim-a has no terminal program on this server, so its task offers no choice.
+  await expect(card.locator("select[data-runtime=web]")).toHaveCount(0)
+  await expect(card.locator("[data-notice=terminal-workers]")).toHaveCount(0)
+  await card.locator("select[data-runtime=api]").selectOption("terminal")
+  await expect(card.locator("[data-notice=terminal-workers]")).toHaveCount(1)
+  await card.locator("footer .btn.primary").click()
+  const team = await w.untilTeam(
+    "both workers to run",
+    (t) => t.agents["w-api"]?.process === "running" && t.agents["w-web"]?.process === "running",
+  )
+  expect(team.approved?.inTerminal).toEqual({ tasks: ["api"], reviewer: false })
+  expect([team.agents["w-api"]?.runtime, team.agents["w-web"]?.runtime]).toEqual(["terminal", "chat"])
+  expect(errors).toEqual([])
+})

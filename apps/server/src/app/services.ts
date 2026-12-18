@@ -60,6 +60,8 @@ export class Providers extends Context.Service<
     readonly notices: (provider: Provider) => ReadonlyArray<NoticeId>
     /** M7: why it cannot be used, or null. */
     readonly unavailable: (provider: Provider) => UnavailableReason | null
+    /** O5-3: its own CLI can run in a terminal here. */
+    readonly terminal: (provider: Provider) => boolean
   }
 >()("c3code/Providers") {}
 

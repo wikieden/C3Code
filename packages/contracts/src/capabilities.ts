@@ -72,5 +72,7 @@ export const ProviderInfo = Schema.Struct({
   available: Schema.Boolean,
   notices: Schema.Array(NoticeId),
   unavailableReason: Schema.NullOr(UnavailableReason),
+  /** O5-3: its own CLI can run in a terminal on this server, so the user may choose that. */
+  terminal: Schema.Boolean,
 })
 export type ProviderInfo = typeof ProviderInfo.Type

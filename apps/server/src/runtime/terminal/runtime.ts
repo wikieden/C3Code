@@ -38,7 +38,7 @@ import { pasteReady, pasteSteps, typePaste } from "./paste.ts"
 import type { TerminalAccess, TerminalProgram } from "./program.ts"
 
 export interface TerminalRuntimeOptions {
-  /** The CLI to start for each provider whose workers run in a terminal. */
+  /** The CLI to start for each provider whose agents may run in a terminal. */
   readonly programs: Readonly<
     Partial<Record<Provider, { readonly command: string; readonly args?: ReadonlyArray<string> | undefined }>>
   >
@@ -55,6 +55,8 @@ export interface TerminalRuntimeOptions {
   /** O5: the folder holding the `c3code` command, put first on each launch's PATH. */
   readonly commandDir: string
   readonly workRoot: string
+  /** O5-3: the agents this server has, named in the lead's guide for a plan's "provider". */
+  readonly planProviders?: ReadonlyArray<string> | undefined
   readonly repo?: string | undefined
   readonly gitHome?: string | undefined
   readonly gitLog?: string | undefined
@@ -78,10 +80,12 @@ const ROWS = 32
 export const MAX_FIRST_TURN = 100_000
 
 /** Who decides which agents run here: workers whose provider has a program and a definition. */
-export const runsInTerminal = (options: Pick<TerminalRuntimeOptions, "programs" | "definitions">, agent: Agent) =>
-  agent.role === "worker" &&
-  options.programs[agent.provider] !== undefined &&
-  options.definitions(agent.provider) !== undefined
+/**
+ * O5-3: an agent runs in a terminal when the user chose that for it (or, for an agent started
+ * before O5-3, when its last launch did). One whose program is missing then fails to start;
+ * it never falls back to chat.
+ */
+export const runsInTerminal = (agent: Agent) => agent.runtime === "terminal"
 
 interface Running {
   readonly teamId: string
@@ -215,18 +219,21 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
         return yield* end(teamId, agent.id, launchId, PROCESS_DETAIL.noProgram)
       }
       const team = yield* Effect.orDie(store.load(teamId))
-      const cwd = folderOf(teamId, agent.id)
-      if (options.repo !== undefined) {
+      // O5-3: each role's folder, as in chat: a worker's own worktree, the merged result for a
+      // reviewer with the Git layer, otherwise an empty folder of its own.
+      const review = agent.role === "reviewer" ? (team.git?.review ?? null) : null
+      const cwd = review?.path ?? folderOf(teamId, agent.id)
+      if (agent.role === "worker" && options.repo !== undefined) {
         const made = yield* Effect.promise(() => makeWorktree(git, options.repo!, teamId, team, agent, cwd))
         if (made === null) return yield* end(teamId, agent.id, launchId, PROCESS_DETAIL.noWorktree)
         yield* system(teamId, { _tag: "RecordWorktree", agentId: agent.id, ...made })
-      } else mkdirSync(cwd, { recursive: true, mode: 0o700 })
+      } else if (review === null) mkdirSync(cwd, { recursive: true, mode: 0o700 })
 
       // The first turn rides on the command line, so it is begun, and saved, before the
       // program starts. After a crash from here on, it may or may not have been handed over.
       const turnId = randomUUID()
       const input = yield* system(teamId, { _tag: "BeginTurn", agentId: agent.id, launchId, turnId })
-      const text = input === undefined ? null : terminalFirstTurn(agent.role, input)
+      const text = input === undefined ? null : terminalFirstTurn(agent.role, input, options.planProviders)
       const refuse = (detail: string) =>
         Effect.gen(function* () {
           // Not started, so its messages certainly did not arrive.
@@ -247,7 +254,7 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
       yield* crash("before-spawn", agent)
 
       env[HOOK_CONFIG_ENV] = hook(teamId, agent, launchId, definition)
-      const calls = options.callFiles.open(launchId, token, commandGuide(agent.role))
+      const calls = options.callFiles.open(launchId, token, commandGuide(agent.role, options.planProviders))
       env[CALLS_ENV] = calls
       // By its name, so a CLI can allow this one command (claude.ts).
       env.PATH = `${options.commandDir}:${env.PATH ?? "/usr/bin:/bin"}`

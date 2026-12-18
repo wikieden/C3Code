@@ -51,6 +51,7 @@ const setup = Effect.fnUntraced(function* (options: { readonly ttlMs?: number } 
         capabilities: capabilitiesOf(),
         notices: () => [],
         unavailable: () => null,
+        terminal: () => false,
       }),
     ),
     Layer.provide(Security.layer({ port, launchCredential, ttlMs: options.ttlMs, now: () => now })),

@@ -14,6 +14,7 @@ import {
   FaultReason,
   GitOperation,
   GitWarning,
+  InTerminal,
   Intent,
   MergeEntry,
   MessageKind,
@@ -127,7 +128,8 @@ export const ApprovalView = Schema.Struct({
 })
 export type Approval = typeof ApprovalView.Type
 
-const VersionedPlan = Schema.Struct({ version: Schema.Int, plan: Plan })
+/** `inTerminal` (O5-3): set on the approved plan when the user chose agents to run in a terminal. */
+const VersionedPlan = Schema.Struct({ version: Schema.Int, plan: Plan, inTerminal: Schema.optionalKey(InTerminal) })
 
 /** M6: one task's delivery, as recorded from its worktree. */
 export const TaskRecordView = Schema.Struct({
