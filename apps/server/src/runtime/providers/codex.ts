@@ -7,10 +7,9 @@
  */
 import type { Capabilities, HookFact } from "@c3code/contracts"
 import { createHash } from "node:crypto"
-import { realpathSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { field, type HookDefinition } from "../terminal/hooks.ts"
+import { elsewhere, field, type HookDefinition, type HookLaunch, realOrSame } from "../terminal/hooks.ts"
 import { type TerminalProgram, withTask } from "../terminal/program.ts"
 
 /** Codex asks by item; its `decline` has no field for a note, so the note is the next message. */
@@ -29,22 +28,19 @@ export const CODEX_OWN_SERVER = "codex"
 /** Codex's own MCP tools that only list the connected servers' resources. */
 export const CODEX_LISTINGS: ReadonlySet<string> = new Set(["list_mcp_resources", "list_mcp_resource_templates"])
 
-const realOrSame = (path: string) => {
-  try {
-    return realpathSync(path)
-  } catch {
-    return path
-  }
-}
-
 /**
  * O4: what one call of Codex's hook means (its hook schemas, 0.174.0). Codex names its turns,
  * so `turn_id` is the prompt. It starts no tool while it waits for a permission, so the next
  * tool shows the question is closed. With full access it asks nothing.
+ *
+ * Codex runs agents of its own in the same process, with the same environment, so their hooks
+ * come here too. Its memory agent (real run 2, 0.174.0) works in ~/.codex/memories, has no
+ * agent_id, and may report before the agent's own session does: a call from another folder is
+ * not this agent's.
  */
-export const codexHookFact = (payload: unknown): HookFact | null => {
+export const codexHookFact = (payload: unknown, launch: HookLaunch): HookFact | null => {
   const session = field(payload, "session_id")
-  if (session === null) return null
+  if (session === null || elsewhere(payload, launch)) return null
   const prompt = field(payload, "turn_id")
   const tool = field(payload, "tool_name")
   const subagent = field(payload, "agent_id") !== null

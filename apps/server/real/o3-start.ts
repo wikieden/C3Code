@@ -3,19 +3,23 @@
  * cannot show. Run it in your own terminal, from the project:
  *
  *   node apps/server/real/o3-start.ts --program claude|codex --access ask|full [--minutes 5]
- *     [--check-only] [--stand-in]
+ *     [--hooks] [--check-only] [--stand-in]
  *
  * A real C3Code server with the simulated lead (no model runs for it) and one worker whose
  * provider runs in a terminal, with exactly O3's start arguments, in a worktree of a made-up
  * repository. The worker's task: create notes/hello.txt with one line. Once that line is there,
  * the runner types a second message into the program the way O3 does (lead line, bracketed
- * paste, Enter; a second Enter for Codex) and waits for a second line. C3Code would still keep
- * that message queued until O4; the runner sends it directly to see what the real program does.
+ * paste, Enter; a second Enter for Codex) and waits for a second line. Without hooks C3Code
+ * keeps that message queued; the runner sends it directly to see what the real program does.
  *
  * The page opens in your browser. Answer the program's questions yourself, in the worker's
  * Terminal tab. The program uses your own login; no API key is passed. Ctrl+C here ends the
  * run early. It ends by itself after --minutes (at most 30).
  *
+ *   --hooks       the O4 check: C3Code's hooks are installed in your own Claude and Codex settings,
+ *                 and C3Code itself sends the second message, queued while the program works or
+ *                 asks, once the hook says the first turn is done. The runner types nothing. The
+ *                 record then also says what the hooks reported, in order, and what was checked
  *   --check-only  checks everything that needs no program run, and starts nothing
  *   --stand-in    runs the fake CLI (test/fixtures/fake-terminal-cli.mjs) instead of the real
  *                 one, to try the runner without a model
@@ -27,7 +31,9 @@
  * notes whether files in ~/.claude, ~/.codex and ~/.claude.json changed (names and times).
  */
 import { execFileSync, spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import {
+  appendFileSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -41,9 +47,11 @@ import { createRequire } from "node:module"
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 import { findPtyd, type PtydClient } from "@c3code/ptyd/client"
+import type { Event } from "@c3code/contracts"
+import { hookSetup } from "../src/infra/hooks/install.ts"
 import { turnText } from "../src/runtime/prompts.ts"
-import { CLAUDE_TERMINAL } from "../src/runtime/providers/claude.ts"
-import { CODEX_TERMINAL } from "../src/runtime/providers/codex.ts"
+import { CLAUDE_HOOKS, CLAUDE_TERMINAL } from "../src/runtime/providers/claude.ts"
+import { CODEX_HOOKS, CODEX_TERMINAL } from "../src/runtime/providers/codex.ts"
 import { CLI_PLACES, DEV_NODE, MIN_NODE, TESTED_CLIS } from "../src/runtime/providers/tested.ts"
 import { pasteReady, pasteSteps, typePaste } from "../src/runtime/terminal/paste.ts"
 import { plan, World } from "../test/harness.ts"
@@ -55,6 +63,9 @@ const DIST = join(ROOT, "apps/web/dist")
 const FAKE = resolve(import.meta.dirname, "../test/fixtures/fake-terminal-cli.mjs")
 const HOME = homedir()
 const PROGRAMS = { claude: CLAUDE_TERMINAL, codex: CODEX_TERMINAL } as const
+const HOOKS = { claude: CLAUDE_HOOKS, codex: CODEX_HOOKS } as const
+/** Where `pnpm c3code hooks install` puts the script. */
+const C3_HOME = join(HOME, ".c3code")
 
 /** The part of @xterm/headless used here (a dependency of ptyd, not of the server). */
 type HeadlessTerminal = new (options: {
@@ -101,6 +112,7 @@ const minutes = Number(option("minutes") ?? "5")
 if (!Number.isFinite(minutes) || minutes < 1 || minutes > 30) fail("--minutes must be 1 to 30")
 const checkOnly = argv.includes("--check-only")
 const replay = option("stand-in-replay")
+const hooked = argv.includes("--hooks")
 const standIn = argv.includes("--stand-in") || replay !== undefined
 if (replay !== undefined && !existsSync(replay)) fail(`${replay} not found`)
 
@@ -127,9 +139,17 @@ if (!existsSync(join(DIST, "index.html"))) fail("the interface is not built: run
 const ignored = spawnSync("git", ["check-ignore", "-q", "work/o3-real/runs/x"], { cwd: ROOT }).status === 0
 if (!ignored) fail("work/o3-real/runs/ is not ignored by Git")
 
+const hookPlan = HOOKS[name].plan(process.env)
+if (hooked) {
+  const setup = hookSetup(hookPlan, C3_HOME)
+  if (setup !== "installed") fail(`the hooks are ${setup} in ${hookPlan.file}: run pnpm c3code hooks install`)
+  if (replay !== undefined) fail("--hooks cannot be used with --stand-in-replay")
+}
+
 say(`Program:  ${standIn ? `stand-in for ${name} (${FAKE})` : `${cli}, ${version}`}`)
 if (!standIn && version !== TESTED_CLIS[name]) say(`  note: O3 was built against ${TESTED_CLIS[name]}`)
 say(`Access:   ${access}${access === "full" ? " (the program will not ask before writing or running commands)" : ""}`)
+say(`Hooks:    ${hooked ? `installed in ${hookPlan.file}; C3Code sends the second message itself` : "not checked"}`)
 say(`Time:     at most ${minutes} minute(s)`)
 say(`Node:     ${process.version}`)
 if (checkOnly) {
@@ -155,10 +175,14 @@ const snapshot = () => {
   return times
 }
 const before = snapshot()
+/** The user's settings the hooks are in, by hash only. */
+const settingsHash = () =>
+  existsSync(hookPlan.file) ? createHash("sha256").update(readFileSync(hookPlan.file)).digest("hex") : null
+const settingsBefore = settingsHash()
 
 const runDir = join(
   RUNS,
-  `${name}-${access}${standIn ? "-stand-in" : ""}-${new Date().toISOString().replace(/[:.]/g, "-")}`,
+  `${hooked ? "hooks-" : ""}${name}-${access}${standIn ? "-stand-in" : ""}-${new Date().toISOString().replace(/[:.]/g, "-")}`,
 )
 mkdirSync(runDir, { recursive: true, mode: 0o700 })
 const repo = join(runDir, "repo")
@@ -176,6 +200,7 @@ const record: Record<string, unknown> = {
   version,
   standIn,
   access,
+  hooks: hooked,
   node: process.version,
   startedAt: new Date().toISOString(),
 }
@@ -200,6 +225,12 @@ const chatStandIn = {
 }
 const worker = standIn ? { command: process.execPath, args: [FAKE] } : { command: cli, args: [] }
 const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined))
+
+/** What the stand-in is told to report. */
+const control = join(runDir, "stand-in-control.jsonl")
+const standInReports = (...calls: ReadonlyArray<Readonly<Record<string, unknown>>>) => {
+  if (standIn) appendFileSync(control, calls.map((c) => `${JSON.stringify(c)}\n`).join(""))
+}
 
 let ptyd: PtydClient | null = null
 let output = ""
@@ -227,6 +258,93 @@ const screenText = () => {
   )
 }
 
+// O4: what the hooks reported and what C3Code did with it, from the saved team events.
+let shown = 0
+const describe = (event: Event): string | null => {
+  switch (event._tag) {
+    case "LaunchStarting":
+      return event.agentId === "w-hello" ? `launch starting (hooks: ${event.hooks ?? "unknown"})` : null
+    case "ActivityObserved": {
+      const { state, waitingFor, tool, source } = event.activity
+      return `${source}: ${state}${waitingFor === null ? "" : ` for a ${waitingFor}`}${tool === null ? "" : ` (${tool})`}`
+    }
+    case "ProgramStatusObserved":
+      return `terminal's own report: ${event.status.state}${event.status.kind === null ? "" : ` (${event.status.kind})`}`
+    case "DraftObserved":
+      return event.draft ? "the user typed into the input box" : "the input box is empty again"
+    case "TurnSending":
+      return event.agentId === "w-hello" ? "C3Code hands over a turn" : null
+    case "TurnStarted":
+      return event.agentId === "w-hello" ? "the turn started" : null
+    case "TurnEnded":
+      return event.agentId === "w-hello" ? `the turn ended: ${event.outcome}` : null
+    default:
+      return null
+  }
+}
+const shortWait = () => new Promise((done) => setTimeout(done, 300))
+const noteEvents = async () => {
+  const { team, events: all } = await world.read()
+  for (const event of all.slice(shown)) {
+    const what = describe(event)
+    if (what !== null) note(what)
+  }
+  shown = all.length
+  return { worker: team.agents["w-hello"], messages: team.messages, all }
+}
+
+/** Every file below a folder, as one text: to look for words that must not be kept. */
+const filesText = (dir: string): string =>
+  readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => readFileSync(join(e.parentPath, e.name), "latin1"))
+    .join("\n")
+
+/** The O4 checks, after the worker has stopped. Each is a sentence and whether it held. */
+const hookChecks = (all: ReadonlyArray<Event>): ReadonlyArray<readonly [string, boolean]> => {
+  const own = all.filter((e) => "agentId" in e && e.agentId === "w-hello")
+  const queued = all.find((e) => e._tag === "MessageQueued" && JSON.stringify(e).includes(SECOND_LINE))
+  const id = queued?._tag === "MessageQueued" ? queued.messageId : null
+  const at = own.findIndex((e) => e._tag === "TurnSending" && id !== null && e.messageIds.includes(id))
+  const earlier = at === -1 ? [] : own.slice(0, at)
+  const states = own.flatMap((e) => (e._tag === "ActivityObserved" ? [e.activity] : []))
+  const stateBefore = earlier.flatMap((e) => (e._tag === "ActivityObserved" ? [e.activity] : [])).at(-1)
+  const ended = own.filter((e) => e._tag === "TurnEnded")
+  const queuedAt = all.indexOf(queued!)
+  const firstEnd = all.findIndex((e) => e._tag === "TurnEnded" && e.agentId === "w-hello")
+  const hooksDir = join(world.dataDir, "hooks")
+  return [
+    [
+      "the hooks were installed when it started",
+      own.some((e) => e._tag === "LaunchStarting" && e.hooks === "installed"),
+    ],
+    ["the hook reported that it works", states.some((s) => s.source === "hook" && s.state === "working")],
+    ...(access === "ask"
+      ? [["the hook reported a permission question", states.some((s) => s.waitingFor === "permission")] as const]
+      : []),
+    ["the second message was queued before the first turn ended", queued !== undefined && queuedAt < firstEnd],
+    [
+      "C3Code handed it over only after the hook said the first turn was done",
+      earlier.some((e) => e._tag === "TurnEnded" && e.outcome === "completed") &&
+        stateBefore?.source === "hook" &&
+        stateBefore.state === "idle",
+    ],
+    ["it started a turn", at !== -1 && own.slice(at).some((e) => e._tag === "TurnStarted")],
+    [
+      "both turns ended as completed",
+      ended.filter((e) => e._tag === "TurnEnded" && e.outcome === "completed").length >= 2,
+    ],
+    ["the user never had to say it was waiting", !states.some((s) => s.source === "user")],
+    ["both lines are in notes/hello.txt", record.firstLine === true && record.secondLine === true],
+    ["no hook file is left after the agent ended", !existsSync(hooksDir) || readdirSync(hooksDir).length === 0],
+    [
+      "what the hook was given is not in C3Code's data",
+      !/tool_input|last_assistant_message|transcript_path/.test(filesText(world.dataDir)),
+    ],
+    [`your settings file ${hookPlan.file} is unchanged`, settingsHash() === settingsBefore],
+  ]
+}
+
 const finish = async (why: string) => {
   if (finished) return
   finished = true
@@ -242,6 +360,16 @@ const finish = async (why: string) => {
   await world.user({ _tag: "StopTeam" }).catch(() => null)
   await world.untilTeam("the team to stop", (t) => t.status === "stopped").catch(() => null)
   const after = await world.team().catch(() => null)
+  if (hooked) {
+    // The launch's hook files are deleted when its end is saved.
+    await new Promise((done) => setTimeout(done, 1000))
+    try {
+      const { all } = await noteEvents()
+      record.checks = Object.fromEntries(hookChecks(all))
+    } catch (error) {
+      record.checks = { [`the checks could run (${error instanceof Error ? error.message : String(error)})`]: false }
+    }
+  }
   record.workerEnd =
     after?.agents["w-hello"] === undefined
       ? null
@@ -275,6 +403,16 @@ const finish = async (why: string) => {
       `- Chat stand-in started (should be no): ${record.chatStandInStarted ? "YES" : "no"}`,
       `- Changed in your home folder: ${(record.changedInHome as Array<string>).join(", ") || "nothing"}`,
       "",
+      ...(hooked
+        ? [
+            "## O4 checks",
+            "",
+            ...Object.entries(record.checks as Record<string, boolean>).map(
+              ([what, ok]) => `- ${ok ? "yes" : "NO "} ${what}`,
+            ),
+            "",
+          ]
+        : []),
       "## Events",
       "",
       ...events.map((e) => `- ${e.at} ${e.what}`),
@@ -288,22 +426,41 @@ const finish = async (why: string) => {
   await world.cleanup().catch(() => null)
   say(`\nRecord: ${join(runDir, "record.md")}`)
   say(`First line: ${record.firstLine ? "yes" : "no"}; second line: ${record.secondLine ? "yes" : "no"}`)
+  if (hooked) {
+    const checks = Object.entries(record.checks as Record<string, boolean>)
+    for (const [what, ok] of checks) say(`  ${ok ? "yes" : "NO "} ${what}`)
+    const failed = checks.filter(([, ok]) => !ok).length
+    say(failed === 0 ? `All ${checks.length} checks passed.` : `${failed} of ${checks.length} checks failed.`)
+    process.exit(failed === 0 ? 0 : 1)
+  }
   process.exit(0)
 }
 process.on("SIGINT", () => void finish("Ctrl+C"))
 
 try {
   await world.start({
+    // Ctrl+C here must not stop the server before the record is written.
+    ownGroup: true,
     webDir: DIST,
     repo,
     env,
     extraProviders: { [name]: chatStandIn },
     terminal: { workers: { [name]: worker }, access },
+    ...(hooked ? { home: C3_HOME } : {}),
     ...(standIn
       ? {
           providerEnv: {
             [name]: {
               FAKE_CLI_LOG: join(runDir, "stand-in.jsonl"),
+              // It runs the hooks really installed on this Mac, as the real program would.
+              ...(hooked
+                ? {
+                    FAKE_CLI_HOOKS: name,
+                    FAKE_CLI_CONTROL: control,
+                    CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR ?? join(HOME, ".claude"),
+                    CODEX_HOME: process.env.CODEX_HOME ?? join(HOME, ".codex"),
+                  }
+                : {}),
               ...(replay === undefined ? { FAKE_CLI_HELLO: "1" } : { FAKE_CLI_REPLAY: resolve(replay) }),
             },
           },
@@ -354,6 +511,50 @@ try {
   setTimeout(() => void finish(`${minutes} minute(s) passed`), minutes * 60_000).unref()
   const path = (await world.team()).worktrees["w-hello"]?.path
   let trustNoted = false
+  if (hooked) {
+    const over = () => finished || Date.now() > deadline
+    let now = await noteEvents()
+    if (access === "ask") {
+      standInReports({ hook_event_name: "PermissionRequest", tool_name: "Write", tool_input: { content: "x" } })
+      say("  When it asks to write the file, wait until the runner says the message was queued, then answer yes.")
+    }
+    // The moment a message must wait: a question is open (ask), or it works (full). If the first
+    // turn is already done, the checks say that the message did not have to wait.
+    const moment = () => {
+      const state = now.worker?.activity?.state
+      return state === "idle" || state === (access === "ask" ? "waiting" : "working")
+    }
+    while (!moment() && !over()) {
+      if (!trustNoted && /trust/i.test(await screenText())) {
+        trustNoted = true
+        note("the screen mentions trust (the trust question?)")
+      }
+      await shortWait()
+      now = await noteEvents()
+    }
+    if (over()) await new Promise(() => {})
+    const sent = await world.user({ _tag: "SendToAgent", agentId: "w-hello", text: SECOND })
+    note(`second message given to C3Code while the program is ${now.worker?.activity?.state} (${sent.status})`)
+    await new Promise((done) => setTimeout(done, 5000))
+    now = await noteEvents()
+    const second = now.messages.find((m) => JSON.stringify(m.body).includes(SECOND_LINE))
+    note(`5 seconds later: the program is ${now.worker?.activity?.state}, the message is ${second?.delivery}`)
+    if (access === "ask") say("  Now answer the program's question with yes.")
+    standInReports({ hook_event_name: "PostToolUse", tool_name: "Write" }, { hook_event_name: "Stop" })
+    const done = () =>
+      worktreeFile(path).includes(SECOND_LINE) && now.worker?.turn === null && now.worker.activity?.state === "idle"
+    let standInEnded = false
+    while (!done() && !over()) {
+      await shortWait()
+      now = await noteEvents()
+      if (standIn && !standInEnded && worktreeFile(path).includes(SECOND_LINE)) {
+        standInEnded = true
+        standInReports({ hook_event_name: "Stop" })
+      }
+    }
+    if (over()) await new Promise(() => {})
+    await finish("done")
+  }
   while (!worktreeFile(path).includes(FIRST_LINE)) {
     if (!trustNoted && /trust/i.test(await screenText())) {
       trustNoted = true

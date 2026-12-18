@@ -9,6 +9,8 @@
 //                       does: at start, when a typed message is submitted (Enter), and for each
 //                       JSON line added to $FAKE_CLI_CONTROL (a hook call's own fields; "write"
 //                       prints text to the terminal instead)
+//   FAKE_CLI_BEFORE=<JSON array>  O4: hook calls made before the program's own first ones, as a
+//                       CLI's background agent (another session, another folder) can
 //   FAKE_CLI_REPLAY=<file>  print that file (output a real program printed) instead of the usual
 import { spawnSync } from "node:child_process"
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs"
@@ -74,6 +76,7 @@ const submit = (prompt) => {
   hook({ hook_event_name: "UserPromptSubmit", prompt })
 }
 if (kind !== undefined) {
+  for (const call of JSON.parse(process.env.FAKE_CLI_BEFORE ?? "[]")) hook(call)
   hook({ hook_event_name: "SessionStart", source: "startup" })
   submit(process.argv.at(-1))
   const control = process.env.FAKE_CLI_CONTROL
@@ -96,13 +99,14 @@ process.stdin.on("data", (chunk) => {
   log("input", { data, at: Date.now() })
   typed += data
   if (typed.includes("EXIT")) process.exit(0)
+  const pasted = typed.includes("\x1b[201~\r")
   if (kind !== undefined && typed.endsWith("\r")) {
     const text = typed
     typed = ""
     // A question takes the keys; only an input box submits them.
     if (process.env.FAKE_CLI_NO_SUBMIT !== "1" && text !== "\r") submit(text)
   }
-  if (process.env.FAKE_CLI_HELLO === "1" && typed.includes("\x1b[201~\r")) {
+  if (process.env.FAKE_CLI_HELLO === "1" && pasted) {
     typed = ""
     appendFileSync("notes/hello.txt", "the second message arrived\n")
   }
