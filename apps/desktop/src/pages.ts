@@ -62,3 +62,28 @@ ${page.detail === undefined || page.detail === "" ? "" : `<pre>${escape(page.det
 </main></body></html>`
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`
 }
+
+/** O7: what the app asks before it quits while agents run. `null`: how many is not known. */
+export const quitQuestion = (agents: { readonly chat: number; readonly terminal: number } | null) => {
+  const parts =
+    agents === null
+      ? []
+      : [
+          ...(agents.chat > 0 ? [`${agents.chat} 个在对话里`] : []),
+          ...(agents.terminal > 0 ? [`${agents.terminal} 个在终端里`] : []),
+        ]
+  return {
+    message:
+      agents === null
+        ? "C3Code 的 server 没有回答，可能还有 agent 在运行。退出时怎么办？"
+        : `还有 ${agents.chat + agents.terminal} 个 agent 在运行。退出时怎么办？`,
+    detail: [
+      ...(parts.length === 0 ? [] : [`${parts.join("，")}。`]),
+      "让它们继续：C3Code 的 server 留在后台，agent 照常工作，也照常用你的额度；要你批准的事会等你回来。重新打开 C3Code 就能看到它们。",
+      "停止它们：没做完的这一轮会中断，已经写好的文件还在。重新打开后，你可以让团队继续。",
+    ].join("\n\n"),
+    buttons: ["让它们继续", "停止它们", "取消"],
+  }
+}
+/** The places of those buttons. */
+export const QUIT = { goOn: 0, stop: 1, cancel: 2 } as const

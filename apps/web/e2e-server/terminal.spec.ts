@@ -4,7 +4,7 @@
  * simulated worker's themselves; the last one (O3) has the server start the worker's CLI in one.
  */
 import { expect, test, type Page } from "@playwright/test"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { plan, task, World } from "../../server/test/harness.ts"
 import { openTerminal, startTestPtyd, stopWorldPtyd, type TestPtyd } from "../../server/test/terminalWorld.ts"
@@ -357,5 +357,38 @@ test("O5-3: the user chooses a terminal for a worker on the plan card; chat stay
   )
   expect(team.approved?.inTerminal).toEqual({ tasks: ["api"], reviewer: false })
   expect([team.agents["w-api"]?.runtime, team.agents["w-web"]?.runtime]).toEqual(["terminal", "chat"])
+  expect(errors).toEqual([])
+})
+
+test("O7: the hook is installed and removed from the page, in the settings the CLI uses", async ({ page }) => {
+  const fake = {
+    command: process.execPath,
+    args: [resolve(import.meta.dirname, "../../server/test/fixtures/fake-terminal-cli.mjs")],
+  }
+  const w = (world = new World({ plan: plan([task("api")]), lifetimeMs: 120_000 }))
+  const settings = join(w.dir, "claude-config", "settings.json")
+  const mine = '{\n  "model": "opus"\n}\n'
+  mkdirSync(join(w.dir, "claude-config"))
+  writeFileSync(settings, mine)
+  await w.start({ webDir: DIST, terminal: { programs: { claude: fake } } })
+  const base = `http://127.0.0.1:${w.port}`
+  await page
+    .context()
+    .addCookies([{ name: "c3code_session", value: w.userToken, url: base, httpOnly: true, sameSite: "Strict" }])
+  const errors = errorsOf(page)
+  await page.goto(base)
+  const dialog = page.getByRole("dialog")
+  await page.getByRole("button", { name: "安装 Claude 的 hook" }).click()
+  await expect(dialog).toContainText(settings)
+  await expect(dialog).toContainText(join(w.dir, "c3code", "agent-hooks", "hook.sh"))
+  expect(readFileSync(settings, "utf8")).toBe(mine)
+  await dialog.getByRole("button", { name: "安装" }).click()
+  await expect(dialog).toContainText("hook 已安装")
+  expect(readFileSync(settings, "utf8")).toContain("agent-hooks/hook.sh")
+  await dialog.getByRole("button", { name: "关闭" }).click()
+  await page.getByRole("button", { name: "卸载 Claude 的 hook" }).click()
+  await dialog.getByRole("button", { name: "卸载" }).click()
+  await expect(dialog).toContainText("已经从 Claude 的设置里去掉")
+  expect(readFileSync(settings, "utf8")).toBe(mine)
   expect(errors).toEqual([])
 })

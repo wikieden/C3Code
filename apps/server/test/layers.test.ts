@@ -8,8 +8,8 @@
  *   L5 transport/  RPC, HTTP, MCP, security checks
  *
  * A file may import its own layer and the layers below it, never above. main.ts (the
- * assembly root) and setup.ts (what the user's command gets) may import anything; nothing in src
- * may import them. Every layer may import @c3code/core (L1).
+ * assembly root), setup.ts (what the user's command gets) and endTerminals.ts (what the desktop
+ * app runs when it quits) may import anything; nothing in src may import them. Every layer may import @c3code/core (L1).
  *
  * apps/cli, the user's command (O5-4), is a client: from this repository it imports only
  * @c3code/contracts, @c3code/server/setup and itself, and the server never imports it.
@@ -28,7 +28,7 @@ const CORE = resolve(SERVER, "../../packages/core/src")
 const CLI = resolve(SERVER, "../cli/src")
 
 const LAYERS: Record<string, number> = { app: 2, infra: 3, runtime: 4, transport: 5 }
-const ROOT_FILES = new Set(["main.ts", "setup.ts"])
+const ROOT_FILES = new Set(["main.ts", "setup.ts", "endTerminals.ts"])
 const PROVIDER_NAMES = ["claude", "codex", "dsh", "antigravity"]
 
 /** Violations still allowed; see the header. Empty since step A5. */

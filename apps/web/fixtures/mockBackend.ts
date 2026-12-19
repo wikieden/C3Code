@@ -100,6 +100,9 @@ export const makeMockBackend = (options: MockOptions): { backend: Backend; world
       }, 0)
       return () => (open = false)
     },
+    listHooks: () => later(() => wire(world.hooks.list())),
+    planHooks: (provider, action) => later(() => wire(world.hooks.plan(provider, action)), options.delay),
+    applyHooks: (changes) => later(() => wire(world.hooks.apply(changes)), options.delay),
     writeTerminal: ({ teamId, agentId, launchId, data }) =>
       later(() => world.terminals.get(`${teamId}/${agentId}`)?.write(launchId, data) ?? NO_TERMINAL),
     resizeTerminal: ({ teamId, agentId, launchId, cols, rows }) =>

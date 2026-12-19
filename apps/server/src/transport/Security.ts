@@ -55,6 +55,7 @@ export const ROUTE_CALLERS: Readonly<Record<string, Caller>> = {
   "/rpc": "user",
   "/user/command": "user",
   "/user/teams/:teamId": "user",
+  "/user/running": "user",
   "/": "user",
   "/assets/:file": "user",
 }

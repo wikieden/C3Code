@@ -3,28 +3,41 @@
  * C3Code's web interface, served by the C3Code server the app starts and stops.
  *
  * On start it reads ~/.c3code/config.json (or $C3CODE_CONFIG), the file `pnpm c3code init`
- * writes. If a server already answers at its port, the app uses it and leaves it running on
- * quit; otherwise it starts one from the user's checkout (src/server.ts) and stops it on quit
- * (Cmd-Q), after the server has stopped its agents. Closing the window keeps the app and the
- * server running, as Mac apps do; clicking the Dock icon opens it again.
+ * writes. If a server the user started already answers at its port, the app uses it and leaves
+ * it running on quit; otherwise it starts one from the user's checkout (src/server.ts).
+ *
+ * O7: on quit (Cmd-Q) with agents at work, the app asks whether to stop them or let them go on.
+ * Stopped: its server ends, then every terminal and ptyd. Going on: the server stays in the
+ * background with all its agents, and the app opened again finds it as its own. With no agent
+ * at work everything stops without a question. Closing the window keeps the app and the server
+ * running, as Mac apps do; clicking the Dock icon opens it again.
+ *
+ * This process only shows windows and asks: it never waits for the server or a program in a way
+ * that would stop the window from answering.
  *
  * The window signs in with the server's launch credential, as `pnpm c3code open` does, so no
  * browser is involved. It shows only C3Code's own pages: other links open in the system
  * browser, and every permission request (camera, notifications ...) is refused.
  */
-import { app, BrowserWindow, Menu, type MenuItemConstructorOptions, session, shell } from "electron"
+import { app, BrowserWindow, dialog, Menu, type MenuItemConstructorOptions, session, shell } from "electron"
 import { existsSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
-import { isExternalLink, isOwnPage, statusPage } from "./pages.ts"
+import { isExternalLink, isOwnPage, QUIT, quitQuestion, statusPage } from "./pages.ts"
 import {
   baseUrl,
   type DesktopConfig,
+  endTerminals,
+  findOwnServer,
   isUp,
   launchUrl,
   logTail,
   readConfig,
   readLoginShell,
+  removeRecord,
+  type RunningAgents,
+  runningAgents,
+  saveRecord,
   startServer,
   type Started,
   stopServer,
@@ -50,10 +63,15 @@ const checkoutRoot = () => {
 
 let window: BrowserWindow | null = null
 let config: DesktopConfig | null = null
-/** The server this app started, if it started one. */
+/** The server this app started, now or before it was last quit; null for one the user started. */
 let server: Started | null = null
+/** The server was started just now and never answered, so it can have started no agent yet. */
+let fresh = false
+/** Finding out what runs, asking the user, or stopping. */
 let quitting = false
-let stopped = false
+let stopping = false
+/** Nothing is left to do before the app ends. */
+let done = false
 /** Where starting is: activating the app again neither starts a second server nor shows a stale page. */
 let phase: "idle" | "starting" | "ready" | "failed" = "idle"
 const STARTING = { title: "正在启动 C3Code", busy: true } as const
@@ -124,6 +142,14 @@ const startOnce = async (): Promise<boolean> => {
     )
     return false
   }
+  const own = await findOwnServer(configPath)
+  if (own !== null) {
+    // Left running when the app was last quit. It keeps the config it was started with.
+    config = own.config
+    show(statusPage({ ...STARTING, lines: ["正在连接仍在后台运行的 server……"] }))
+    fresh = false
+    return use(own.started, config)
+  }
   config = read
   if (await isUp(config)) {
     // Started in a terminal: used as it is, and left running when the app quits.
@@ -152,11 +178,17 @@ const startOnce = async (): Promise<boolean> => {
   }
   show(statusPage({ ...STARTING, lines: ["正在启动 server……"] }))
   const started = startServer({ root, node: shellEnv.node, env: shellEnv.env, configPath, logPath })
+  fresh = true
+  void saveRecord(configPath, config, started).catch(console.error)
+  return use(started, config)
+}
+
+/** Opens the interface of the app's own server once it answers, and says so if it ends. */
+const use = async (started: Started, at: DesktopConfig): Promise<boolean> => {
   server = started
   void started.whenExited.then(() => {
-    server = null
     phase = "failed"
-    if (quitting) return
+    if (stopping) return
     const how = started.exited()
     showProblem(
       "C3Code 的 server 已停止",
@@ -164,12 +196,59 @@ const startOnce = async (): Promise<boolean> => {
       logTail(logPath),
     )
   })
-  if (await waitUntilUp(config, started)) {
+  if (await waitUntilUp(at, started)) {
+    fresh = false
     openInterface()
     return true
   }
   if (started.exited() === null) showProblem("C3Code 没有按时响应", [`日志：${logPath}`], logTail(logPath))
   return false
+}
+
+/** What runs now, or null when the server does not say. */
+const agentsNow = async (own: Started, at: DesktopConfig): Promise<RunningAgents | null> => {
+  if (own.exited() === null) {
+    const agents = await runningAgents(at)
+    if (agents !== null || !fresh) return agents
+  }
+  // No server, or not yet: only terminals from before can be running.
+  const terminal = await endTerminals(own, at.ptydSocket, "count")
+  return terminal === null ? null : { chat: 0, terminal }
+}
+
+const ask = async (options: Electron.MessageBoxOptions) =>
+  (await (window === null ? dialog.showMessageBox(options) : dialog.showMessageBox(window, options))).response
+
+/** Before the app ends: the user's choice for agents at work, then stops what is to stop. */
+const beforeQuit = async (own: Started, at: DesktopConfig): Promise<"quit" | "stay"> => {
+  const agents = await agentsNow(own, at)
+  if (agents === null || agents.chat + agents.terminal > 0) {
+    // The question belongs to the window, which may be hidden or in the Dock.
+    app.show()
+    if (window?.isMinimized() === true) window.restore()
+    app.focus({ steal: true })
+    const options = { type: "question", defaultId: QUIT.goOn, cancelId: QUIT.cancel, noLink: true } as const
+    const choice = await ask({ ...options, ...quitQuestion(agents) })
+    if (choice === QUIT.goOn) {
+      await saveRecord(configPath, at, own)
+      return "quit"
+    }
+    if (choice !== QUIT.stop) return "stay"
+  }
+  stopping = true
+  show(statusPage({ title: "正在退出 C3Code", lines: ["正在停止 agent 和 server……"], busy: true }))
+  await stopServer(own)
+  const left = await endTerminals(own, at.ptydSocket, "stop")
+  removeRecord(configPath)
+  if (left !== 0) {
+    await ask({
+      type: "warning",
+      message: "有终端里的程序可能还在运行",
+      detail: "C3Code 没能确认它们都已停止。下次打开 C3Code 时可以查看这些 agent，或者在「活动监视器」里找到它们。",
+      buttons: ["退出"],
+    })
+  }
+  return "quit"
 }
 
 /** A new window: the interface, the starting page, or another try after a failure. */
@@ -235,15 +314,22 @@ else {
     } else window.focus()
   })
   app.on("before-quit", (event) => {
-    if (server === null || stopped) return
+    if (done || server === null || config === null) return
     event.preventDefault()
     if (quitting) return
     quitting = true
-    show(statusPage({ title: "正在退出 C3Code", lines: ["正在停止 agent 和 server……"], busy: true }))
-    void stopServer(server).finally(() => {
-      stopped = true
-      app.quit()
-    })
+    void beforeQuit(server, config)
+      .catch((error: unknown) => {
+        // Quitting always works, whatever went wrong on the way.
+        console.error(error)
+        return "quit" as const
+      })
+      .then((next) => {
+        quitting = false
+        if (next === "stay") return
+        done = true
+        app.quit()
+      })
   })
   // Mac apps keep running with no window; the server keeps running with them.
   app.on("window-all-closed", () => {})

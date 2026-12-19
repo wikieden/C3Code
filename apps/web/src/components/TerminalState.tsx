@@ -21,7 +21,7 @@ export const activityText = (state: State): string =>
   ].join(" · ")
 
 export function TerminalState({ team, agent }: { readonly team: Team; readonly agent: Agent }) {
-  const { act, now } = useApp()
+  const { act, now, state: app, openHooks } = useApp()
   const [busy, setBusy] = useState(false)
   const state = terminalState(agent, now, team.approvals)
   if (state === null) return null
@@ -31,6 +31,8 @@ export function TerminalState({ team, agent }: { readonly team: Team; readonly a
   const held = why !== null && (queued > 0 || why === "draft" || why === "paused")
   const offer = held && launchId !== null && team.status === "active" && canMarkIdle(agent, state, now)
   const missing = agent.hooks === null || agent.hooks === "installed" ? null : T.activity.setup[agent.hooks]
+  /** O7: as it is now. The agent's own state is from when it was started. */
+  const setup = missing === null ? undefined : app.hooks.find((h) => h.provider === agent.provider)?.setup
   const run = async (command: UserCommand) => {
     if (busy) return
     setBusy(true)
@@ -43,8 +45,13 @@ export function TerminalState({ team, agent }: { readonly team: Team; readonly a
       {missing !== null && (
         <p className="note" data-hooks={agent.hooks}>
           {missing}
-          {T.activity.missing}
+          {setup === "installed" ? T.activity.installedSince : T.activity.missing}
         </p>
+      )}
+      {(setup === "not-installed" || setup === "changed") && (
+        <button className="btn sm self-start" onClick={() => openHooks(agent.provider, "install")}>
+          {T.activity.install}
+        </button>
       )}
       {held && (
         <p className="small" data-holding={why}>

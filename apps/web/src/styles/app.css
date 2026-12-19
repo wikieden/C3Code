@@ -247,3 +247,22 @@
     scroll-behavior: auto !important;
   }
 }
+.hookActs {
+  display: flex;
+  gap: 6px;
+  margin: 3px 0 4px;
+}
+.hookActs:empty {
+  display: none;
+}
+dialog.wide {
+  width: min(600px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+}
+dialog .files {
+  margin: 0;
+  padding-left: 18px;
+}
+dialog .files code {
+  overflow-wrap: anywhere;
+}

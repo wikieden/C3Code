@@ -8,6 +8,8 @@ import type {
   FaultReason,
   GitOperation,
   GitWarningKind,
+  HookAction,
+  HookFileChange,
   HookSetup,
   Intent,
   NoticeId,
@@ -264,6 +266,8 @@ export const T = {
     } satisfies Record<Exclude<HookSetup, "installed">, string>,
     missing:
       "所以 C3Code 不知道它什么时候做完一轮，不会自动把消息打进终端。在 C3Code 文件夹里运行 pnpm c3code hooks install，之后启动的 agent 就会报告，也才会出审批卡片、拦住需要批准的命令。",
+    installedSince: "现在已经装好了。这个 agent 重新启动以后才会用上它。",
+    install: "安装 hook……",
     queued: (n: number) => `有 ${n} 条消息在排队。`,
     holding: {
       paused: "它的上一轮被打断或失败了，所以 C3Code 先不发。在终端里接着对它说，或者按「让它继续」。",
@@ -558,6 +562,60 @@ export const T = {
   processDetail: (detail: string): string => {
     const id = processDetailId(detail)
     return id === null ? detail : PROCESS_DETAIL_ZH[id]
+  },
+  /** O7: installing and removing C3Code's hook. */
+  hooks: {
+    heading: "终端 agent 的 hook",
+    setup: {
+      installed: "已安装",
+      "not-installed": "没有安装",
+      changed: "和安装时不一样",
+      disabled: "已安装，但设置关掉了所有 hook",
+      unreadable: "读不懂它的设置文件",
+    } satisfies Record<HookSetup, string>,
+    /** What can be done about each state. */
+    actions: {
+      installed: ["uninstall"],
+      "not-installed": ["install"],
+      changed: ["install", "uninstall"],
+      disabled: ["uninstall"],
+      unreadable: [],
+    } satisfies Record<HookSetup, ReadonlyArray<HookAction>> as Record<HookSetup, ReadonlyArray<HookAction>>,
+    action: (setup: HookSetup, action: HookAction) =>
+      action === "uninstall" ? "卸载……" : setup === "changed" ? "重新安装……" : "安装……",
+    actionOn: (setup: HookSetup, action: HookAction, name: string) =>
+      `${action === "uninstall" ? "卸载" : setup === "changed" ? "重新安装" : "安装"} ${name} 的 hook`,
+    title: (action: HookAction, name: string) =>
+      action === "install" ? `给 ${name} 安装 C3Code 的 hook？` : `卸载 ${name} 里 C3Code 的 hook？`,
+    looking: "正在查看会改哪些文件……",
+    files: "会改这些文件：",
+    nothing: "没有要改的文件。",
+    change: { created: "新建", changed: "修改", removed: "删除" } satisfies Record<HookFileChange["change"], string>,
+    copy: (path: string) => `改之前的副本：${path}`,
+    installNotes: (events: ReadonlyArray<string>) => [
+      "这是你的全局设置。你自己的设置和 hook 不变。",
+      "在 C3Code 的终端里，它告诉 C3Code agent 在做什么；agent 请求权限，或要运行清单里的命令（配置里的 terminal.guarded）时，它等你在 C3Code 里决定。只有你批准的才会运行。这不是安全边界。",
+      "在 C3Code 的终端以外，它什么也不做。",
+      `它在这些时候运行：${events.join("、")}。`,
+    ],
+    uninstallNotes: [
+      "只去掉 C3Code 加的内容，你自己的设置和 hook 不变。安装时留的副本也会删掉；如果你后来改过设置，副本会留下。",
+      "之后，C3Code 不知道终端里的 agent 什么时候做完，不会自动把消息打进终端，也没有审批卡片。",
+    ],
+    confirm: { install: "安装", uninstall: "卸载" } satisfies Record<HookAction, string>,
+    cancel: "取消",
+    close: "关闭",
+    again: "重新查看",
+    working: "正在修改……",
+    failed: (why: string) => `什么也没有改：${why}`,
+    partly: (why: string) => `没有完成：${why}`,
+    done: (action: HookAction, name: string, setup: HookSetup) =>
+      action === "uninstall"
+        ? `已经从 ${name} 的设置里去掉。`
+        : setup === "installed"
+          ? `${name} 的 hook 已安装。之后启动的 agent 会用上它；已经在运行的要重新启动。`
+          : `写好了，但${setup === "disabled" ? `${name} 的设置关掉了所有 hook，它还不会运行。` : "检查没有通过，请重新查看。"}`,
+    kept: "你的设置在安装以后改过，所以这些副本留着：",
   },
   live: {
     newItem: (what: string, total: number) => `新的待处理事项：${what}。共 ${total} 项。`,

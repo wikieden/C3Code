@@ -21,6 +21,15 @@ export const DEV_NODE = "v26.13.1"
 
 const parts = (v: string) => v.replace(/^v/, "").split(".").map(Number)
 
+const numbers = (text: string) => (/\d+(?:\.\d+)+/.exec(text)?.[0] ?? "0").split(".").map(Number)
+
+/** True when what a CLI's `--version` printed is at least `min`. */
+export const atLeast = (version: string, min: string): boolean => {
+  const [a, b] = [numbers(version), numbers(min)]
+  for (let i = 0; i < b.length; i++) if ((a[i] ?? 0) !== b[i]) return (a[i] ?? 0) > b[i]!
+  return true
+}
+
 /** True when `version` (v24.22.3 style) is at least MIN_NODE. */
 export const nodeSupported = (version: string) => {
   const [a, b] = [parts(version), parts(MIN_NODE)]

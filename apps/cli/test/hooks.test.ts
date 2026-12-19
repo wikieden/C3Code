@@ -3,13 +3,12 @@
  * version. Always temporary settings folders: the real ones are never named here. What the
  * installer writes is tested in apps/server/test/o4-install.test.ts.
  */
-import { CLAUDE_HOOKS, CODEX_HOOKS, hookSetup } from "@c3code/server/setup"
+import { atLeast, CLAUDE_HOOKS, CODEX_HOOKS, hookSetup } from "@c3code/server/setup"
 import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
-import { atLeast } from "../src/hooks.ts"
 
 const dirs: Array<string> = []
 afterEach(() => {

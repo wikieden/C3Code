@@ -83,7 +83,17 @@ corepack pnpm --filter @c3code/desktop package
 - 读 `~/.c3code/config.json`（第 3 节生成的）。没有配置时，窗口里会告诉你怎么生成；
 - 用你登录 shell 的环境（包括 `ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY`）和这个目录固定的 Node，从**生成它的这个 C3Code 目录**启动 server，然后自动登录窗口；
 - 如果 server 已经在运行（例如你在终端里启动的），直接用它，退出时也不停它；
-- 关掉窗口时 app 和 server 继续运行，点 Dock 图标重新打开；按 Cmd-Q 退出时，先停 agent 再停它自己启动的 server。
+- 关掉窗口时 app 和 server 继续运行，点 Dock 图标重新打开。
+
+**按 Cmd-Q 退出时**，如果还有 agent 在运行，app 会问你：
+
+| 选择 | 会怎样 |
+| --- | --- |
+| 让它们继续 | 只有 app 退出。server 留在后台，对话和终端里的 agent 都照常工作，**也照常用你的额度**；要你批准的事等你回来。重新打开 app 就接上它们 |
+| 停止它们 | 停止所有 agent、终端和 server。没做完的这一轮会中断，已经写好的文件还在。重新打开后，团队是「已中断」，你可以让它继续 |
+| 取消 | 不退出 |
+
+没有 agent 在运行时不问，直接全部停止。要停止留在后台的 agent，重新打开 app 再退出，选「停止它们」。你自己在终端里启动的 server，app 从不停止，也不问。
 
 server 的输出写在 `~/.c3code/logs/desktop-server.log`（只有你能读），菜单「Server」里可以打开它，也可以改用浏览器打开界面。
 
@@ -98,6 +108,8 @@ pnpm c3code hooks status
 ```bash
 pnpm c3code hooks install
 ```
+
+也可以在界面里装：左下角「终端 agent 的 hook」列出配置里的程序，按「安装……」或「卸载……」。同样先列出要改的每个文件，你确认后才改；你看过以后文件又变了，就什么都不改，要重新看一次。
 
 `install` 先列出要改的每个文件，等你回答 `y` 才改。只装一个时加上名字：`pnpm c3code hooks install claude`（或 `codex`）。需要 Claude Code 2.1.335、Codex 0.174.0 或更新的版本；太旧或没找到的会跳过。
 

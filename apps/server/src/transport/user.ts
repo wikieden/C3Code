@@ -15,7 +15,7 @@ import * as RpcSerialization from "effect/rpc/RpcSerialization"
 import * as RpcServer from "effect/rpc/RpcServer"
 import * as Stream from "effect/Stream"
 import { C3Rpcs, StrictParse, type UserRequest, UserRequest as UserRequestSchema } from "@c3code/contracts"
-import { Changes, Providers, Recheck, Terminals } from "../app/services.ts"
+import { AgentHooks, Changes, Providers, Recheck, RunningAgents, Terminals } from "../app/services.ts"
 import { TeamStore } from "../app/store/TeamStore.ts"
 
 export { Changes, Providers, Recheck }
@@ -54,6 +54,14 @@ export const httpUserRoutes = Layer.mergeAll(
       return HttpServerResponse.jsonUnsafe({ seq, team, events: yield* store.events(teamId) })
     }).pipe(Effect.orDie),
   ),
+  // O7: the desktop app asks before it quits.
+  HttpRouter.add(
+    "GET",
+    "/user/running",
+    Effect.gen(function* () {
+      return HttpServerResponse.jsonUnsafe(yield* (yield* RunningAgents).count)
+    }),
+  ),
 )
 
 const RpcHandlers = C3Rpcs.toLayer(
@@ -63,6 +71,7 @@ const RpcHandlers = C3Rpcs.toLayer(
     const providers = yield* Providers
     const changes = yield* Changes
     const terminals = yield* Terminals
+    const hooks = yield* AgentHooks
     const services = Context.make(TeamStore, store).pipe(Context.add(Recheck, recheck))
     return C3Rpcs.of({
       Command: (body) => Effect.provideContext(runCommand(body), services),
@@ -87,6 +96,9 @@ const RpcHandlers = C3Rpcs.toLayer(
       WriteTerminal: ({ teamId, agentId, launchId, data }) => terminals.write(teamId, agentId, launchId, data),
       ResizeTerminal: ({ teamId, agentId, launchId, cols, rows }) =>
         terminals.resize(teamId, agentId, launchId, cols, rows),
+      ListHooks: () => hooks.list,
+      PlanHooks: ({ provider, action }) => hooks.plan(provider, action),
+      ApplyHooks: ({ provider, action, seen }) => hooks.apply(provider, action, seen),
       ListTeams: () => Effect.orDie(store.teamIds),
       ListProviders: () =>
         Effect.succeed(

@@ -44,7 +44,7 @@
 | **O4 hook 和状态**（2026-12-16 完成，还没有真实安装） | hook 脚本、本机 hook server（token）、安装/备份/卸载、OSC 7501 后备；状态标明来源（hook 还是终端输出） | 假 CLI 调 hook；不在 C3Code 终端里时 hook 什么都不做；已有的用户 hook 保持不变 |
 | **O5 协作** | `c3code` 命令（发消息、查信箱、提交结果、请求审阅）+ skill 文档 + 信箱；空闲时投递提示行 | 假 agent 完成主导 → 执行 → 审阅的完整流程 |
 | **O6 审批（询问模式）** | Claude 的 PermissionRequest hook 挂起 → C3Code 卡片 → 回答 | 假 Claude：允许、拒绝、超时 |
-| **O7 桌面 app** | app 启动并管理 ptyd；退出时问是否停止 agent（同 Orca） | 打包后的 app e2e |
+| **O7 桌面 app** | app 管理 ptyd；退出时问是否停止 agent（同 Orca）；选继续时 server 也留在后台（2026-12-18 决定） | 打包后的 app e2e |
 | **O8 真实运行** | Claude 主导 Codex、Codex 主导 Claude，各 2 次（花钱或用订阅额度，**每次先问你**） | 同 M8 的检查项，去掉「每次写文件都经过批准」，加上「聊天视图里看得到全过程，切到终端视图也看得到」（第 8 节） |
 
 ## 4. 怎样算通过

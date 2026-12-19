@@ -3,7 +3,7 @@
  * team strip and the message box above it, and one optional panel on the right
  * (ui-design section 2).
  */
-import type { ProviderInfo, UserCommand } from "@c3code/contracts"
+import type { HookAction, Provider, ProviderInfo, UserCommand } from "@c3code/contracts"
 import {
   createContext,
   useCallback,
@@ -18,6 +18,7 @@ import { newRequestId, type Backend, type CommandOutcome } from "../data/backend
 import type { State, Store, TeamState } from "../data/store.ts"
 import { useAnnounce } from "../a11y/live.tsx"
 import { Composer } from "../components/Composer.tsx"
+import { HookDialog, type HookRequest } from "../components/HookDialog.tsx"
 import { Panel, type PanelView } from "../components/Panel.tsx"
 import { Sidebar } from "../components/Sidebar.tsx"
 import { Stream } from "../components/Stream.tsx"
@@ -45,6 +46,8 @@ export interface AppApi {
   readonly openPanel: (view: PanelView, opener?: HTMLElement | null) => void
   readonly closePanel: () => void
   readonly openTeam: (teamId: string | null) => void
+  /** O7: shows what installing or removing the hook would change, and asks. */
+  readonly openHooks: (provider: Provider, action: HookAction) => void
   /** Items the user has acknowledged that the server keeps no state for (local only). */
   readonly dismissed: ReadonlySet<string>
   readonly dismiss: (id: string) => void
@@ -69,6 +72,7 @@ export function App({ store, scenes }: { readonly store: Store; readonly scenes:
   const [panel, setPanel] = useState<PanelView | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set())
+  const [hooks, setHooks] = useState<HookRequest | null>(null)
   const opener = useRef<HTMLElement | null>(null)
   const composerRef = useRef<HTMLTextAreaElement | null>(null)
   const team = teamId === null ? null : (state.teams.get(teamId) ?? null)
@@ -127,6 +131,7 @@ export function App({ store, scenes }: { readonly store: Store; readonly scenes:
       },
       closePanel,
       openTeam,
+      openHooks: (provider, action) => setHooks({ provider, action }),
       dismissed,
       dismiss: (id) => setDismissed((d) => new Set([...d, id])),
       focusComposer: () => composerRef.current?.focus(),
@@ -194,6 +199,7 @@ export function App({ store, scenes }: { readonly store: Store; readonly scenes:
           </div>
         </main>
         {panel !== null && team !== null && <Panel view={panel} />}
+        <HookDialog request={hooks} onClose={() => setHooks(null)} onApplied={() => void store.reloadHooks()} />
       </div>
     </AppContext.Provider>
   )

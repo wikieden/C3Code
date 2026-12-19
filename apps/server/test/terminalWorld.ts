@@ -8,7 +8,7 @@ import * as Layer from "effect/Layer"
 import * as Stream from "effect/Stream"
 import { ensurePtyd, findPtyd, type PtydClient } from "@c3code/ptyd/client"
 import { Rejected } from "@c3code/contracts"
-import { Terminals } from "../src/app/services.ts"
+import { AgentHooks, RunningAgents, Terminals } from "../src/app/services.ts"
 import * as TerminalWatch from "../src/app/terminalWatch.ts"
 import type { World } from "./harness.ts"
 
@@ -19,6 +19,12 @@ export const noTerminals = Layer.mergeAll(
     watch: () => Stream.succeed({ _tag: "Absent" as const, reason: "no-terminal" as const }),
     write: () => Effect.fail(new Rejected({ reason: "no terminal" })),
     resize: () => Effect.fail(new Rejected({ reason: "no terminal" })),
+  }),
+  Layer.succeed(RunningAgents, { count: Effect.succeed({ chat: 0, terminal: 0 }) }),
+  Layer.succeed(AgentHooks, {
+    list: Effect.succeed([]),
+    plan: () => Effect.fail(new Rejected({ reason: "no terminal" })),
+    apply: () => Effect.fail(new Rejected({ reason: "no terminal" })),
   }),
 )
 

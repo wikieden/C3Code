@@ -26,6 +26,10 @@ The "Terminal" tab of an agent's panel shows the terminal that agent runs in. It
 
 - **A state always names its source** (O4): the agent's hook, the terminal's report, or the user. A question in the terminal counts as "needs you" only after `ASK_SETTLES_MS`, because a CLI that approves an action by itself also reports a question for a moment. `useNow` draws the page again at that time.
 
+## The hook's dialog (O7)
+
+`src/components/HookDialog.tsx` installs and removes C3Code's hook. It shows every file first and changes nothing until the user confirms; after a refusal the user looks again. Tests: `e2e/hooks.spec.ts` (simulated settings, `fixtures/hooks.ts`) and one test in `e2e-server/terminal.spec.ts` with a real server and a temporary settings folder.
+
 ## Tests
 
 - `test/terminal.test.ts`: typing, paste, following, the build step.

@@ -18,6 +18,12 @@ import { spawn, spawnSync } from "node:child_process"
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
+// O7: asked before C3Code installs its hook. FAKE_CLI_VERSION=<text> answers something else.
+if (process.argv.includes("--version")) {
+  console.log(process.env.FAKE_CLI_VERSION ?? "99.0.0")
+  process.exit(0)
+}
+
 const log = (event, data = {}) =>
   appendFileSync(process.env.FAKE_CLI_LOG, `${JSON.stringify({ event, pid: process.pid, ...data })}\n`)
 

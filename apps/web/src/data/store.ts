@@ -13,7 +13,7 @@
  *   - the merged changes (M6 `GetChanges`) are read again only when the merged result or
  *     the conflict changed, since they are read from the repository each time.
  */
-import type { ChangesView, ProviderInfo, Team } from "@c3code/contracts"
+import type { ChangesView, HookInfo, ProviderInfo, Team } from "@c3code/contracts"
 import type { Backend, CommandOutcome, Entry, Request } from "./backend.ts"
 
 export type Connection = "loading" | "live" | "reconnecting" | "session-expired" | "error"
@@ -30,6 +30,8 @@ export interface TeamState {
 export interface State {
   readonly connection: Connection
   readonly providers: ReadonlyArray<ProviderInfo>
+  /** O7: whether C3Code's hook is installed, for each CLI that can run in a terminal. */
+  readonly hooks: ReadonlyArray<HookInfo>
   readonly teams: ReadonlyMap<string, TeamState>
 }
 
@@ -46,7 +48,7 @@ const within = <A>(promise: Promise<A>, ms: number): Promise<A> =>
   })
 
 export class Store {
-  private state: State = { connection: "loading", providers: [], teams: new Map() }
+  private state: State = { connection: "loading", providers: [], hooks: [], teams: new Map() }
   private readonly listeners = new Set<() => void>()
   private readonly unwatch = new Map<string, () => void>()
   private readonly refreshing = new Map<string, Promise<void>>()
@@ -88,13 +90,24 @@ export class Store {
 
   async start(): Promise<void> {
     try {
-      const [providers, ids] = await Promise.all([this.backend.listProviders(), this.backend.listTeams()])
-      this.set({ providers })
+      const [providers, hooks, ids] = await this.once()
+      this.set({ providers, hooks })
       await Promise.all(ids.map((id) => this.follow(id)))
       if (this.state.connection !== "session-expired") this.set({ connection: "live" })
     } catch {
       this.lost({ _tag: "error" })
     }
+  }
+
+  /** What is loaded once, and again after a drop. */
+  private once() {
+    return Promise.all([this.backend.listProviders(), this.backend.listHooks(), this.backend.listTeams()])
+  }
+
+  /** O7: looks at the CLIs' settings again, after the user changed them. A lost connection reloads them anyway. */
+  async reloadHooks(): Promise<void> {
+    const hooks = await this.backend.listHooks().catch(() => null)
+    if (hooks !== null) this.set({ hooks })
   }
 
   close(): void {
@@ -178,11 +191,8 @@ export class Store {
     if (session === "gone") return this.lost({ _tag: "session" })
     if (session === "unreachable") return this.lost({ _tag: "error" })
     try {
-      const [providers, ids] = await within(
-        Promise.all([this.backend.listProviders(), this.backend.listTeams()]),
-        RESUME_TIMEOUT_MS,
-      )
-      this.set({ providers })
+      const [providers, hooks, ids] = await within(this.once(), RESUME_TIMEOUT_MS)
+      this.set({ providers, hooks })
       const all = new Set([...ids, ...this.state.teams.keys()])
       await Promise.all([...all].map((id) => this.follow(id)))
       if (this.state.connection === "reconnecting") this.set({ connection: "live" })

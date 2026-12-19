@@ -5,6 +5,7 @@
 export * from "./activity.ts"
 export * from "./base.ts"
 export * from "./capabilities.ts"
+export * from "./hooks.ts"
 export * from "./mcp.ts"
 export * from "./processDetail.ts"
 export * from "./rpc.ts"
