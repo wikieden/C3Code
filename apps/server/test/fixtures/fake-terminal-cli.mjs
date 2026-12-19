@@ -13,6 +13,10 @@
 //                       use a tool as the real one does, see `act` below)
 //   FAKE_CLI_BEFORE=<JSON array>  O4: hook calls made before the program's own first ones, as a
 //                       CLI's background agent (another session, another folder) can
+//   FAKE_CLI_M8=1       O8: act out the real runs' task by itself (fake-role.ts "fake-m8"), with
+//                       `c3code` and its own tools, as a well-behaved agent would. Needs
+//                       FAKE_CLI_HOOKS. In ask mode the Claude stand-in asks about each command and
+//                       file; the Codex one does not, since its sandbox allows its folder
 //   FAKE_CLI_REPLAY=<file>  print that file (output a real program printed) instead of the usual
 import { spawn, spawnSync } from "node:child_process"
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs"
@@ -116,11 +120,17 @@ const hookDecision = (call) =>
     })
     child.stdin.end(found.input)
   })
-/** {tool_name, tool_input, ask: whether it asks before using it, run: what the tool really does, response} */
+/**
+ * {tool_name, tool_input, ask: whether it asks before using it, run: what the tool really does (a
+ * shell command, or a function), response}. Returns "ran", "refused" or "interrupted".
+ */
 const act = async ({ ask, run, response, ...tool }) => {
   stopped = false
   const base = { ...tool, permission_mode: ask ? "default" : "bypassPermissions" }
-  const end = (result, message) => log("act", { tool_input: tool.tool_input, result, message })
+  const end = (result, message) => {
+    log("act", { tool_input: tool.tool_input, result, message })
+    return result
+  }
   const before = await hookDecision({ hook_event_name: "PreToolUse", tool_use_id: "use-1", ...base })
   if (stopped) return end("interrupted")
   if (before.behavior === "deny") return end("refused", before.message)
@@ -141,13 +151,77 @@ const act = async ({ ask, run, response, ...tool }) => {
     if (stopped) return end("interrupted")
     if (answer.behavior === "deny") return end("refused", answer.message)
   }
-  if (run !== undefined) spawnSync("/bin/sh", ["-c", run])
+  if (typeof run === "function") await run()
+  else if (run !== undefined) spawnSync("/bin/sh", ["-c", run])
   await hookDecision({ hook_event_name: "PostToolUse", tool_use_id: "use-1", ...base, tool_response: response ?? "" })
-  end("ran")
+  return end("ran")
 }
+
+// O8: the real runs' task. The role comes from the first turn's text; later turns are read with
+// `c3code check`, as C3Code's one line asks.
+const m8Turn = process.env.FAKE_CLI_M8 === "1" ? (await import("./fake-role.ts")).m8Turn : null
+const C3CODE = {
+  propose_plan: ({ plan }) => ["plan", JSON.stringify(plan)],
+  assign_task: ({ taskId }) => ["assign", taskId],
+  ask_user: ({ questionId, text }) => ["ask-user", questionId, text],
+  propose_resolution: ({ text }) => ["resolve", text],
+  start_review: () => ["start-review"],
+  ask_lead: ({ text }) => ["ask", text],
+  submit_result: ({ summary }) => ["submit", summary],
+  submit_review: (review) => ["submit-review", JSON.stringify(review)],
+}
+const shell = (command) =>
+  new Promise((done) => {
+    const child = spawn("/bin/sh", ["-c", command], { stdio: ["ignore", "pipe", "pipe"] })
+    let out = ""
+    child.stdout.on("data", (chunk) => (out += chunk))
+    child.stderr.on("data", (chunk) => (out += chunk))
+    child.on("close", () => done(out))
+  })
+const asks = kind === "claude" && !process.argv.includes("bypassPermissions")
+const bash = async (command, ask) => {
+  let out = ""
+  const run = async () => (out = await shell(command))
+  const result = await act({ tool_name: "Bash", tool_input: { command }, ask, run })
+  process.stdout.write(`\r\n$ ${command.slice(0, 80)}: ${result}\r\n`)
+  return out
+}
+const c3code = (...words) => bash(`c3code ${words.map((w) => `'${w.replaceAll("'", "'\\''")}'`).join(" ")}`, false)
+const write = (path, content) =>
+  act({
+    ...(kind === "claude"
+      ? { tool_name: "Write", tool_input: { file_path: join(process.cwd(), path), content } }
+      : {
+          tool_name: "apply_patch",
+          tool_input: { command: `*** Begin Patch\n*** Update File: ${path}\n*** End Patch` },
+        }),
+    ask: asks,
+    run: () => writeFileSync(path, content),
+  })
+const ROLES = { "the lead": "lead", "a worker": "worker", "the reviewer": "reviewer" }
+let role = null
+const play = async (prompt) => {
+  let text = prompt
+  if (role === null) role = ROLES[/^You are (the lead|a worker|the reviewer)/.exec(prompt)?.[1]]
+  else text = await c3code("check")
+  const { steps, calls } = m8Turn(role, text)
+  for (const step of steps) {
+    await new Promise((done) => setTimeout(done, Number(process.env.FAKE_CLI_M8_PAUSE ?? 200)))
+    if (step.kind === "command") await bash(step.command, asks)
+    else if (step.kind === "file") await write(step.path, step.content)
+    else {
+      await act({ tool_name: "Read", tool_input: { file_path: step.path }, ask: false })
+      process.stdout.write(`\r\nRead ${step.path}\r\n`)
+    }
+  }
+  for (const { tool, args } of calls) await c3code(...C3CODE[tool](args))
+  hook({ hook_event_name: "Stop" })
+}
+
 const submit = (prompt) => {
   prompts++
   hook({ hook_event_name: "UserPromptSubmit", prompt })
+  if (m8Turn !== null) void play(prompt)
 }
 if (kind !== undefined) {
   for (const call of JSON.parse(process.env.FAKE_CLI_BEFORE ?? "[]")) hook(call)
@@ -156,7 +230,8 @@ if (kind !== undefined) {
   const control = process.env.FAKE_CLI_CONTROL
   let done = 0
   setInterval(() => {
-    const lines = existsSync(control) ? readFileSync(control, "utf8").split("\n").slice(0, -1) : []
+    const lines =
+      control !== undefined && existsSync(control) ? readFileSync(control, "utf8").split("\n").slice(0, -1) : []
     for (; done < lines.length; done++) {
       const call = JSON.parse(lines[done])
       if (call.write !== undefined) process.stdout.write(call.write)

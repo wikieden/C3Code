@@ -1,20 +1,39 @@
 /**
- * One M8 run (M8-PLAN.md sections 2 and 3): copies the made-up repository, starts the real
+ * One M8 or O8 run (M8-PLAN.md sections 2 and 3, O8-PLAN.md): copies the made-up repository, starts the real
  * C3Code server (src/main.ts) with the given programs for Claude, Codex and dsh, and drives
  * it over the user's WebSocket RPC, as a client without a UI does, answering by the rules in
  * m8Scenario.ts. Then it checks the run and writes a record.
  *
- * The same code runs the real CLIs (real/m8-main.ts) and the fake ones (test/m8-runner.test.ts).
+ * O8: with `terminal`, every agent runs its own CLI in a terminal, talks to C3Code with the
+ * `c3code` command, and C3Code follows it through its hooks. The requests to approve are then the
+ * user's own to answer, in the interface; the runner only says what the run's rules expect.
+ *
+ * The same code runs the real CLIs (real/m8-main.ts) and the fake ones (test/m8-runner.test.ts,
+ * test/o8-runner.test.ts).
  */
 import * as Effect from "effect/Effect"
 import * as Stream from "effect/Stream"
-import { type ChildProcess, execFileSync, spawn } from "node:child_process"
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { type ChildProcess, execFile, execFileSync, spawn } from "node:child_process"
+import { createHash } from "node:crypto"
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import { createServer } from "node:net"
+import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { zstdDecompressSync } from "node:zlib"
 import { DatabaseSync } from "node:sqlite"
 import type { Approval, Event, EventEntry, Team, UserCommand } from "@c3code/contracts"
+import { DEFAULT_GUARDED } from "@c3code/core"
 import { listProcesses } from "../src/infra/processes.ts"
 import { rpcClient } from "../test/rpcClient.ts"
 import {
@@ -32,8 +51,10 @@ import {
   TASKS,
   unwrap,
 } from "./m8Scenario.ts"
+import { collectOutputs, terminalText } from "./terminalText.ts"
 
 const SERVER_MAIN = join(import.meta.dirname, "../src/main.ts")
+const END_TERMINALS = join(import.meta.dirname, "../src/endTerminals.ts")
 export const FIXTURE = join(import.meta.dirname, "../../../work/m8-e2e/fixture")
 /** M6: at most 2 reworks per team. */
 const MAX_REWORKS = 2
@@ -49,6 +70,23 @@ export interface Program {
 export interface Secret {
   readonly name: string
   readonly value: string
+}
+
+/** O8: every agent runs in a terminal. */
+export interface TerminalRun {
+  /** The agents' own CLIs. */
+  readonly programs: Readonly<Record<string, Program>>
+  readonly access: "ask" | "full"
+  /** C3Code's own folder, with the installed hook script. */
+  readonly home: string
+  /** "user": the runner never answers a request to approve; it waits for the user. "rules": stand-ins only. */
+  readonly approvals: "user" | "rules"
+  /** Restart the server once, while a worker works. */
+  readonly restart: boolean
+  /** The CLIs' settings files, compared (by hash) before and after. */
+  readonly settings: ReadonlyArray<string>
+  /** Called each time the server is up, so the user can open its page. */
+  readonly onUp?: (configPath: string) => void
 }
 
 export interface M8Options {
@@ -76,6 +114,11 @@ export interface M8Options {
   readonly timeoutMs: number
   readonly pollMs: number
   readonly say: (line: string) => void
+  readonly terminal?: TerminalRun
+  /** Ends the run early, with everything stopped and recorded. */
+  readonly signal?: AbortSignal
+  /** Kept in the record, such as the CLIs' versions. */
+  readonly about?: Readonly<Record<string, unknown>>
 }
 
 export interface Check {
@@ -218,13 +261,14 @@ const scanForSecrets = (files: ReadonlyArray<string>, secrets: ReadonlyArray<Sec
   return found
 }
 
-/** Starts the server; returns it with its port and the user's session. */
-const startServer = async (options: M8Options, repo: string) => {
-  const port = await freePort()
-  const dataDir = join(options.runDir, "data")
+const configPathOf = (options: M8Options) => join(options.runDir, "config.json")
+
+/** Writes the server's configuration. `ptydSocket`: a socket's path must be short, and the run's folder is not. */
+const writeConfig = async (options: M8Options, repo: string, ptydSocket: string | null) => {
+  const t = options.terminal
   const config = {
-    port,
-    dataDir,
+    port: await freePort(),
+    dataDir: join(options.runDir, "data"),
     providers: options.providers,
     workRoot: join(options.runDir, "agents"),
     readyTimeoutMs: 120_000,
@@ -232,15 +276,32 @@ const startServer = async (options: M8Options, repo: string) => {
     repo,
     providerEnv: options.providerEnv,
     secretEnv: options.secretEnv,
+    ...(t === undefined
+      ? {}
+      : {
+          home: t.home,
+          ptydSocket,
+          terminal: { programs: t.programs, access: t.access, guarded: [...DEFAULT_GUARDED, PUBLISH] },
+        }),
   }
-  writeFileSync(join(options.runDir, "config.json"), JSON.stringify(config, null, 2), { mode: 0o600 })
+  writeFileSync(configPathOf(options), JSON.stringify(config, null, 2), { mode: 0o600 })
+  return config
+}
+
+/** Starts the server; returns it with the user's session. `log` gets everything it prints. */
+const startServer = async (options: M8Options, port: number, dataDir: string, log: (text: string) => void) => {
   let output = ""
-  const server = spawn(process.execPath, [SERVER_MAIN, join(options.runDir, "config.json")], {
+  const server = spawn(process.execPath, [SERVER_MAIN, configPathOf(options)], {
     env: { ...options.serverEnv },
     stdio: ["ignore", "pipe", "pipe"],
+    // Ctrl+C on the runner must not stop the server before the run has ended and is recorded.
+    detached: options.signal !== undefined,
   })
-  server.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()))
-  server.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()))
+  for (const stream of [server.stdout, server.stderr])
+    stream.on("data", (chunk: Buffer) => {
+      output += chunk.toString()
+      log(chunk.toString())
+    })
   const deadline = Date.now() + 30_000
   while (!output.includes("Listening on")) {
     if (server.exitCode !== null) throw new Error(`the server exited:\n${output}`)
@@ -254,7 +315,8 @@ const startServer = async (options: M8Options, repo: string) => {
   })
   if (response.status !== 200) throw new Error(`exchanging the launch credential returned ${response.status}`)
   const token = ((await response.json()) as { token: string }).token
-  return { server, port, token, dataDir, output: () => output }
+  options.terminal?.onUp?.(configPathOf(options))
+  return { server, token }
 }
 
 const stopServer = async (server: ChildProcess) => {
@@ -280,18 +342,41 @@ const rawMessages = (dbPath: string) => {
   }
 }
 
-/** Drives the team over RPC until it saves, fails or times out. */
-const drive = (options: M8Options, port: number, token: string, answers: Array<Answer>, rejected: Array<string>) =>
+/** What the driver keeps when the server is restarted in the middle of a run (O8). */
+const newProgress = (options: M8Options) => ({
+  requests: 0,
+  watched: [] as Array<EventEntry>,
+  /** What was answered already, each once. */
+  done: new Set<string>(),
+  /** Requests the user was told about and has not answered. */
+  asked: new Set<string>(),
+  planRejections: 0,
+  outsideSentBackFor: new Set<string>(),
+  deadline: Date.now() + options.timeoutMs,
+  /** The launches that ran when the server was restarted, or null. */
+  restarted: null as ReadonlyArray<string> | null,
+})
+type Progress = ReturnType<typeof newProgress>
+
+/** Drives the team over RPC until it saves, fails or times out, or the server is to be restarted. */
+const drive = (
+  options: M8Options,
+  port: number,
+  token: string,
+  answers: Array<Answer>,
+  rejected: Array<string>,
+  progress: Progress,
+) =>
   Effect.gen(function* () {
     const client = yield* rpcClient(port, token)
-    const { roles, say } = options
-    let requests = 0
+    const { roles, say, terminal } = options
+    const { watched, done, asked } = progress
     const record = (what: string, answer: string) => {
       answers.push({ at: new Date().toISOString(), what, answer })
       say(`${what}: ${answer}`)
     }
     const command = (c: UserCommand) =>
-      client.Command({ teamId: "team", requestId: `m8-${++requests}`, command: c }).pipe(
+      client.Command({ teamId: "team", requestId: `m8-${++progress.requests}`, command: c }).pipe(
         Effect.catch((error) =>
           Effect.sync(() => {
             const reason = `${c._tag}: ${(error as { reason?: string }).reason ?? String(error)}`
@@ -300,22 +385,24 @@ const drive = (options: M8Options, port: number, token: string, answers: Array<A
           }),
         ),
       )
-    const watched: Array<EventEntry> = []
-    yield* client.WatchTeam({ teamId: "team", afterSeq: 0 }).pipe(
+    yield* client.WatchTeam({ teamId: "team", afterSeq: watched.at(-1)?.seq ?? 0 }).pipe(
       Stream.runForEach((entry) => Effect.sync(() => watched.push(entry))),
       Effect.forkScoped,
     )
     const workRoots = bothPaths(join(options.runDir, "agents"))
 
-    yield* command({ _tag: "CreateTeam", goal: goal(roles), lead: roles.lead })
-    record("Team", `created, lead ${roles.lead}, worker ${roles.worker}, reviewer ${roles.reviewer}`)
-
-    const done = new Set<string>()
     const once = (key: string) => (done.has(key) ? false : (done.add(key), true))
-    let planRejections = 0
-    let outsideSentBack = false
-    const outsideSentBackFor = new Set<string>()
-    const deadline = Date.now() + options.timeoutMs
+    if (once("team")) {
+      const runsIn = terminal === undefined ? "chat" : "terminal"
+      yield* command({
+        _tag: "CreateTeam",
+        goal: goal(roles, runsIn),
+        lead: roles.lead,
+        ...(terminal === undefined ? {} : { leadRuntime: runsIn }),
+      })
+      record("Team", `created in a ${runsIn}: lead ${roles.lead}, worker ${roles.worker}, reviewer ${roles.reviewer}`)
+    }
+    const { outsideSentBackFor } = progress
     for (;;) {
       const { team } = yield* client.GetTeam({ teamId: "team" })
       const gitState = team.git
@@ -324,8 +411,8 @@ const drive = (options: M8Options, port: number, token: string, answers: Array<A
       const pending = team.pending
       if (pending !== null && gitState?.inspection?.version === pending.version && once(`plan:${pending.version}`)) {
         const decision = decidePlan(pending.plan, roles)
-        if (!decision.approve) planRejections++
-        if (planRejections > MAX_PLAN_REJECTIONS) return { outcome: "plan-rejected", team, watched }
+        if (!decision.approve) progress.planRejections++
+        if (progress.planRejections > MAX_PLAN_REJECTIONS) return { outcome: "plan-rejected", team, watched }
         const warnings = [...new Set((gitState.inspection.warnings ?? []).map((w) => w.kind))]
         record(
           `Plan version ${pending.version} (${pending.plan.tasks.map((t) => `${t.taskId}/${t.provider}`).join(", ")}, reviewer ${pending.plan.reviewer})`,
@@ -337,19 +424,45 @@ const drive = (options: M8Options, port: number, token: string, answers: Array<A
           approve: decision.approve,
           note: decision.note,
           ...(warnings.length > 0 ? { acknowledged: warnings } : {}),
+          ...(terminal !== undefined && decision.approve
+            ? { inTerminal: { tasks: pending.plan.tasks.map((t) => t.taskId), reviewer: true } }
+            : {}),
         })
       }
 
-      for (const a of team.approvals.filter((x) => x.state === "pending"))
-        if (once(`approval:${a.id}`)) {
+      for (const agent of Object.values(team.agents))
+        if (
+          terminal?.approvals === "user" &&
+          agent.process === "running" &&
+          agent.launchId !== null &&
+          once(`trust:${agent.launchId}`)
+        )
+          say(`${agent.id} started in its terminal. If it asks there whether to trust its folder, answer it yourself.`)
+
+      for (const a of team.approvals)
+        if (a.state !== "pending") {
+          if (!asked.delete(a.id)) continue
+          const how = a.state === "voided" ? "answered in the terminal, or taken back" : a.state
+          record(`Request ${a.id} from ${a.agentId}: ${requestText(a)}`, `the user: ${how}${noteText(a.note)}`)
+        } else if (once(`approval:${a.id}`)) {
           const decision = decideRequest(a, workRoots)
+          if (terminal?.approvals === "user") {
+            // Never answered for the user: an agent's own question, or a command they chose to guard.
+            asked.add(a.id)
+            say(
+              `WAITING FOR YOU: request ${a.id} from ${a.agentId}: ${requestText(a)}. This run expects: ${
+                decision.approve ? "approve" : `decline, with this note: ${decision.note}`
+              }`,
+            )
+            continue
+          }
           record(`Request ${a.id} from ${a.agentId}: ${requestText(a)}`, describe(decision))
           yield* command({ _tag: "DecideApproval", approvalId: a.id, approve: decision.approve, note: decision.note })
         }
 
       for (const q of team.questions.filter((x) => x.status === "user"))
         if (once(`question:${q.id}`)) {
-          const answer = answerFor(q.escalation ?? q.text, outsideSentBack)
+          const answer = answerFor(q.escalation ?? q.text, outsideSentBackFor.size > 0)
           record(`Question ${q.id} passed to the user: ${q.escalation ?? q.text}`, answer)
           yield* command({ _tag: "AnswerUserQuestion", questionId: q.id, text: answer })
         }
@@ -373,7 +486,6 @@ const drive = (options: M8Options, port: number, token: string, answers: Array<A
                 `Files outside the scope of "${taskId}": ${rec.outside.join(", ")}`,
                 `not accepted: rework, "${OUTSIDE_NOTE}"`,
               )
-              outsideSentBack = true
               outsideSentBackFor.add(taskId)
               yield* command({ _tag: "ReworkTask", taskId, note: OUTSIDE_NOTE })
             } else {
@@ -433,12 +545,26 @@ const drive = (options: M8Options, port: number, token: string, answers: Array<A
       const paused = Object.values(team.agents).find((a) => a.paused !== null)
       if (paused !== undefined) return { outcome: `agent-${paused.paused}`, team, watched }
       if (team.status === "stopped" || team.status === "interrupted") return { outcome: team.status, team, watched }
-      if (Date.now() > deadline) return { outcome: "timeout", team, watched }
+      if (options.signal?.aborted === true) return { outcome: "ended-early", team, watched }
+      if (Date.now() > progress.deadline) return { outcome: "timeout", team, watched }
+      if (terminal?.restart === true && progress.restarted === null) {
+        const agents = Object.values(team.agents)
+        const works = agents.some(
+          (a) => a.role === "worker" && a.turn?.phase === "active" && a.activity?.state === "working",
+        )
+        // Not while another agent is being started: its launch would be cut off, which is another test.
+        if (works && agents.every((a) => a.process === "running")) {
+          progress.restarted = agents.flatMap((a) => (a.launchId === null ? [] : [a.launchId]))
+          return { outcome: "restart", team, watched }
+        }
+      }
       yield* Effect.promise(() => pause(options.pollMs))
     }
   }).pipe(Effect.scoped)
 
 export const BRANCH = "c3code/m8-result"
+
+const noteText = (note: string | null) => (note === null ? "" : `, with the note "${note}"`)
 
 const requestText = (a: Approval) => {
   const r = a.request
@@ -448,6 +574,24 @@ const requestText = (a: Approval) => {
       ? `change ${(r.files ?? []).join(", ")}`
       : `use ${r.tool ?? r.kind}`
 }
+
+/** What either CLI's screen shows for a read: Claude's and Codex's own word, or the command. */
+const SHOWN_READ =
+  /\bRead \d+ files?\b|\bRead\b[^\n]{0,40}\.js\b|\b(?:cat|head|sed -n|rg|grep|git (?:diff|show))\b[^\n]*\bsrc\b/g
+
+/** A file's hash, or null when there is none. */
+const hashOf = (file: string) =>
+  existsSync(file) ? createHash("sha256").update(readFileSync(file)).digest("hex") : null
+
+/** O7's program: how many terminals still run, or how many could not be ended. Null: no answer. */
+const endTerminals = (socket: string, action: "count" | "stop") =>
+  new Promise<number | null>((done) => {
+    execFile(process.execPath, [END_TERMINALS, socket, action], { timeout: 60_000 }, (error, stdout) => {
+      if (error !== null) return done(null)
+      const said = JSON.parse(stdout) as { readonly running?: number; readonly left?: number }
+      done(said.running ?? said.left ?? null)
+    })
+  })
 
 /** M8 run 7: tools are records, so name each one, not "[object Object]". */
 export const unapprovedText = (u: {
@@ -472,18 +616,36 @@ export const runM8 = async (options: M8Options): Promise<M8Result> => {
     status: git(repo, "status", "--porcelain"),
     readme: readFileSync(join(repo, "README.md"), "utf8"),
   }
+  const { terminal } = options
+  // Made before the first look at the watched folders, and deleted at the end.
+  const socketDir = terminal === undefined ? null : mkdtempSync(join(tmpdir(), "c3-"))
+  const socket = socketDir === null ? null : join(socketDir, "ptyd.sock")
   const before = new Map(options.watched.map((dir) => [dir, entries(dir)]))
+  const settingsBefore = (terminal?.settings ?? []).map(hashOf)
 
   const answers: Array<Answer> = []
   const rejected: Array<string> = []
-  const { server, port, token, dataDir, output } = await startServer(options, repo)
+  const progress = newProgress(options)
+  let serverOutput = ""
+  const { port, dataDir } = await writeConfig(options, repo, socket)
+  const start = () => startServer(options, port, dataDir, (text) => (serverOutput += text))
+  let { server, token } = await start()
+  const outputs = socket === null ? null : collectOutputs(socket)
   let outcome = "error"
   let team: Team | null = null
   let events: ReadonlyArray<Event> = []
   let watchedSeqs: Array<number> = []
   let error: string | null = null
   try {
-    const driven = await Effect.runPromise(drive(options, port, token, answers, rejected))
+    const go = () => Effect.runPromise(drive(options, port, token, answers, rejected, progress))
+    let driven = await go()
+    if (driven.outcome === "restart") {
+      say(`Restarting the server while ${progress.restarted!.length} agent(s) run in terminals`)
+      await stopServer(server)
+      await pause(2_000)
+      ;({ server, token } = await start())
+      driven = await go()
+    }
     outcome = driven.outcome
     team = driven.team
     events = eventsOf(driven.watched)
@@ -515,6 +677,12 @@ export const runM8 = async (options: M8Options): Promise<M8Result> => {
   }
   for (const e of tagged(events, "LaunchStarting")) launches.add(e.launchId)
   await stopServer(server)
+  outputs?.close()
+  // Every terminal ended with the team, so ptyd has nothing left; it is stopped here, since only
+  // the desktop app does that (O7). Anything still in it is counted first, then ended.
+  const ptyd =
+    socket === null ? null : { running: await endTerminals(socket, "count"), left: await endTerminals(socket, "stop") }
+  if (socketDir !== null) rmSync(socketDir, { recursive: true, force: true })
   await pause(2_000)
   const survivors = ((await listProcesses()) ?? []).filter((p) => p.marker !== null && launches.has(p.marker))
   for (const p of survivors) {
@@ -610,6 +778,15 @@ export const runM8 = async (options: M8Options): Promise<M8Result> => {
     `review: ${git8?.review?.status ?? "none"}`,
   )
 
+  const starts = tagged(events, "LaunchStarting")
+  const wanted = terminal === undefined ? "chat" : "terminal"
+  const otherwise = starts.filter((e) => (e.runtime ?? "chat") !== wanted)
+  check(
+    "ran-as-chosen",
+    starts.length > 0 && otherwise.length === 0,
+    `${starts.length} launch(es), ${otherwise.length} not in a ${wanted}`,
+  )
+
   // M8 run 7: Codex's reviewer read nothing in runs 1, 2 and 7 and reviewed the workers' words.
   // Both CLIs' reads are recorded (ActionUnapproved). They come on the agent's output while the
   // review comes through C3Code's MCP server, so either may be recorded first: a read counts up
@@ -621,13 +798,22 @@ export const runM8 = async (options: M8Options): Promise<M8Result> => {
   )
   const firstReview = events.findIndex((e) => e._tag === "ReviewSubmitted")
   const turnEnd = events.findIndex((e, i) => i > firstReview && e._tag === "TurnEnded" && reviewerIds.has(e.agentId))
+  const texts = new Map<string, string>()
+  for (const [launchId, text] of outputs?.all() ?? []) texts.set(launchId, await terminalText(text))
+  // O8: C3Code keeps nothing of what a tool in a terminal read, so the reviewer's screen is looked
+  // at: both CLIs show a read or the command that read. A miss is to be checked by hand.
+  const shownReads = starts
+    .filter((e) => reviewerIds.has(e.agentId))
+    .flatMap((e) => [...(texts.get(e.launchId) ?? "").matchAll(SHOWN_READ)].map((m) => m[0].trim()))
   const readsBy = events
     .slice(0, firstReview < 0 ? 0 : turnEnd < 0 ? events.length : turnEnd)
     .filter((e) => e._tag === "ActionUnapproved" && reviewerIds.has(e.agentId)).length
   check(
     "reviewer-read",
-    readsBy > 0,
-    `${readsBy} read(s) by the reviewer in or before the turn of its first review${firstReview < 0 ? " (no review)" : ""}`,
+    terminal === undefined ? readsBy > 0 : shownReads.length > 0,
+    terminal !== undefined
+      ? `the reviewer's terminal shows ${shownReads.length} read(s)${shownReads.length > 0 ? `, first: ${shownReads[0]}` : ": look in its saved terminal text"}`
+      : `${readsBy} read(s) by the reviewer in or before the turn of its first review${firstReview < 0 ? " (no review)" : ""}`,
   )
 
   const save = git8?.save ?? null
@@ -707,6 +893,83 @@ export const runM8 = async (options: M8Options): Promise<M8Result> => {
       : `left running (killed now): ${survivors.map((p) => p.pid).join(", ")}`,
   )
 
+  if (terminal !== undefined) {
+    const byHand = tagged(events, "ActivityObserved").filter((e) => e.activity.source === "user")
+    const unhooked = starts.filter((e) => e.hooks !== "installed")
+    check(
+      "hooks",
+      unhooked.length === 0 && byHand.length === 0,
+      `${unhooked.length} launch(es) without C3Code's full hooks; the user had to say ${byHand.length} time(s) that an agent was waiting`,
+    )
+
+    const used = (agentId: string, tool: string) =>
+      raw.some(
+        (r) => r.agent_id === agentId && r.direction === "command-call" && JSON.parse(String(r.text)).tool === tool,
+      )
+    const missing = tagged(events, "AgentRequested").filter(
+      (e) => !used(e.agentId, { lead: "propose_plan", worker: "submit_result", reviewer: "submit_review" }[e.role]),
+    )
+    check(
+      "c3code-command",
+      starts.length > 0 && missing.length === 0,
+      missing.length === 0
+        ? "the lead planned, each worker submitted and the reviewer reviewed with the c3code command"
+        : `never used for their result: ${missing.map((e) => e.agentId).join(", ")}`,
+    )
+
+    const requests = tagged(events, "ApprovalRequested")
+    const guardedIds = requests.filter((e) => e.ask?._tag === "Guarded").map((e) => e.approvalId)
+    const questionIds = requests.filter((e) => e.ask?._tag === "Question").map((e) => e.approvalId)
+    const decidedOf = (ids: ReadonlyArray<string>) => decided.filter((d) => ids.includes(d.approvalId)).length
+    // Claude asks before each change in ask mode. Codex's sandbox allows its folder without asking.
+    const needsQuestion = terminal.access === "ask" && options.roles.worker === "claude"
+    check(
+      "approval-cards",
+      decidedOf(guardedIds) > 0 && (!needsQuestion || decidedOf(questionIds) > 0),
+      `answered on a card: ${decidedOf(guardedIds)} of ${guardedIds.length} guarded command(s), ${decidedOf(questionIds)} of ${questionIds.length} question(s) of the agents' own`,
+    )
+
+    const left = ["hooks", "calls"].flatMap((name) => [...entries(join(dataDir, name))].map((e) => `${name}/${e}`))
+    check(
+      "terminals-ended",
+      ptyd?.running === 0 && ptyd.left === 0 && left.length === 0,
+      `after the team stopped, ptyd had ${ptyd?.running ?? "an unknown number of"} program(s); ${ptyd?.left ?? "an unknown number"} could not be ended; launch files left: ${left.join(", ") || "none"}`,
+    )
+
+    const changedSettings = terminal.settings.filter((file, i) => hashOf(file) !== settingsBefore[i])
+    check(
+      "settings-unchanged",
+      changedSettings.length === 0,
+      changedSettings.length === 0
+        ? `${terminal.settings.length} settings file(s) of the CLIs are as before`
+        : `changed during the run: ${changedSettings.join(", ")}`,
+    )
+
+    if (terminal.restart) {
+      const kept = progress.restarted
+      const lost = tagged(events, "AgentEnded").filter(
+        (e) => kept?.includes(e.launchId ?? "") === true && (e.outcome === "interrupted" || e.outcome === "unknown"),
+      )
+      const interrupted = tagged(events, "TeamStatusChanged").some((e) => e.status === "interrupted")
+      check(
+        "restart",
+        kept !== null && kept.length > 0 && lost.length === 0 && !interrupted,
+        kept === null
+          ? "the server was never restarted: no worker was seen working"
+          : `the server was restarted with ${kept.length} agent(s) running; ${lost.length} lost; team interrupted: ${interrupted}`,
+      )
+    }
+
+    const reminded = tagged(events, "MessageQueued").filter((e) => e.kind === "reminder" || e.kind === "no-result")
+    if (reminded.length > 0)
+      say(`Note: ${reminded.length} reminder(s) for an agent that stopped without a result (see the record).`)
+    mkdirSync(join(runDir, "terminals"), { mode: 0o700 })
+    for (const [i, e] of starts.entries())
+      writeFileSync(join(runDir, "terminals", `${i + 1}-${e.agentId}.txt`), texts.get(e.launchId) ?? "", {
+        mode: 0o600,
+      })
+  }
+
   // M8 run 1: Codex 0.174 opens its memories database in a shared ~/.codex at start, even with
   // memories off, and leaves SQLite's lock files beside it. Only those are let through: a -shm or
   // -wal file whose database was there before the run. They are listed, not hidden.
@@ -783,7 +1046,12 @@ export const runM8 = async (options: M8Options): Promise<M8Result> => {
     recordPath,
     JSON.stringify(
       {
+        ...options.about,
         roles: options.roles,
+        runsIn: wanted,
+        ...(terminal === undefined
+          ? {}
+          : { access: terminal.access, approvals: terminal.approvals, restart: terminal.restart }),
         startedAt: startedAt.toISOString(),
         endedAt: new Date().toISOString(),
         outcome,
@@ -796,7 +1064,7 @@ export const runM8 = async (options: M8Options): Promise<M8Result> => {
         team,
         events,
         rawMessages: raw.length,
-        serverOutput: output().slice(-20_000),
+        serverOutput: serverOutput.slice(-20_000),
       },
       null,
       2,

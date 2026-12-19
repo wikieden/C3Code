@@ -43,7 +43,6 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs"
-import { createRequire } from "node:module"
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 import { findPtyd, type PtydClient } from "@c3code/ptyd/client"
@@ -56,6 +55,7 @@ import { CLI_PLACES, DEV_NODE, MIN_NODE, TESTED_CLIS } from "../src/runtime/prov
 import { pasteReady, pasteSteps, typePaste } from "../src/runtime/terminal/paste.ts"
 import { plan, World } from "../test/harness.ts"
 import { ptydSocket, stopWorldPtyd } from "../test/terminalWorld.ts"
+import { terminalText } from "./terminalText.ts"
 
 const ROOT = resolve(import.meta.dirname, "../../..")
 const RUNS = join(ROOT, "work/o3-real/runs")
@@ -66,24 +66,6 @@ const PROGRAMS = { claude: CLAUDE_TERMINAL, codex: CODEX_TERMINAL } as const
 const HOOKS = { claude: CLAUDE_HOOKS, codex: CODEX_HOOKS } as const
 /** Where `pnpm c3code hooks install` puts the script. */
 const C3_HOME = join(HOME, ".c3code")
-
-/** The part of @xterm/headless used here (a dependency of ptyd, not of the server). */
-type HeadlessTerminal = new (options: {
-  cols: number
-  rows: number
-  scrollback: number
-  allowProposedApi: boolean
-  logLevel: "off"
-}) => {
-  write(data: string, done: () => void): void
-  dispose(): void
-  readonly buffer: {
-    readonly active: {
-      readonly length: number
-      getLine(i: number): { translateToString(trimRight: boolean): string } | undefined
-    }
-  }
-}
 
 const FIRST_LINE = "hello from the worker"
 const SECOND_LINE = "the second message arrived"
@@ -242,21 +224,7 @@ const worktreeFile = (path: string | undefined) =>
     ? ""
     : readFileSync(join(path, "notes", "hello.txt"), "utf8")
 
-/** The terminal as text, drawn by the same terminal emulator ptyd uses. */
-const screenText = () => {
-  const require = createRequire(join(ROOT, "apps/ptyd/package.json"))
-  const { Terminal } = require("@xterm/headless") as { Terminal: HeadlessTerminal }
-  const terminal = new Terminal({ cols: 120, rows: 32, scrollback: 10_000, allowProposedApi: true, logLevel: "off" })
-  return new Promise<string>((done) =>
-    terminal.write(output, () => {
-      const buffer = terminal.buffer.active
-      const lines: Array<string> = []
-      for (let i = 0; i < buffer.length; i++) lines.push(buffer.getLine(i)?.translateToString(true) ?? "")
-      terminal.dispose()
-      done(lines.join("\n").replace(/\n+$/, "\n"))
-    }),
-  )
-}
+const screenText = () => terminalText(output)
 
 // O4: what the hooks reported and what C3Code did with it, from the saved team events.
 let shown = 0

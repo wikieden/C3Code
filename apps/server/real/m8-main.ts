@@ -1,9 +1,19 @@
 /**
- * Runs one M8 real run (M8-PLAN.md section 3) in the user's own terminal, from the project:
+ * Runs one M8 or O8 real run (M8-PLAN.md section 3, O8-PLAN.md) in the user's own terminal, from
+ * the project:
  *
  *   node apps/server/real/m8-main.ts --pairing claude-codex|codex-claude|claude-dsh-codex \
  *     --claude-model <id> --codex-model <id> [--claude-auth subscription|api-key] [--check-only]
  *     [--ignore-new <regex>]
+ *   node apps/server/real/m8-main.ts --pairing claude-codex|codex-claude --runs-in terminal \
+ *     --access ask|full [--restart] [--check-only] [--ignore-new <regex>] [--stand-in [--by-hand]]
+ *
+ * The second form is O8's: every agent runs its own CLI in a terminal, with the model the user
+ * set in it, and C3Code's hooks as the user installed them. The page opens in the browser. Each
+ * trust question and each request to approve is the user's to answer; the runner says what the
+ * run expects and answers the rest. `--restart` restarts the server once while a worker works.
+ * `--stand-in` runs simulated CLIs with settings of their own, to try the runner without a model;
+ * with `--by-hand` the requests to approve wait for the user there too.
  *
  * The CLIs use the logins the user already has (decision A): Claude's and Codex's own, and for
  * dsh DEEPSEEK_API_KEY from the login shell, given to dsh alone. `--claude-auth api-key` (M8 §6,
@@ -19,12 +29,19 @@ import { join, resolve } from "node:path"
 import { checkDshProgram, DSH_TESTED_VERSION, findDsh } from "../src/runtime/providers/dsh.ts"
 import { captureShellEnv } from "../src/infra/shellEnv.ts"
 import { CLI_PLACES, DEV_NODE, MIN_NODE, TESTED_CLIS } from "../src/runtime/providers/tested.ts"
+import { hookSetup } from "../src/infra/hooks/install.ts"
+import { CLAUDE_HOOKS } from "../src/runtime/providers/claude.ts"
+import { CODEX_HOOKS } from "../src/runtime/providers/codex.ts"
+import { standInTerminals } from "../test/m8Terminals.ts"
 import { runM8, type Program, type Secret } from "./m8.ts"
 import { PAIRINGS, type Pairing } from "./m8Scenario.ts"
 
 const AGENTS = resolve(import.meta.dirname, "../agents")
 const RUNS = resolve(import.meta.dirname, "../../../work/m8-e2e/runs")
+const ROOT = resolve(import.meta.dirname, "../../..")
 const HOME = homedir()
+/** Where `pnpm c3code hooks install` puts the script. */
+const C3_HOME = join(HOME, ".c3code")
 const CODEX_HOME = join(HOME, ".codex")
 
 /** The CLIs and versions M3–M5 tested (release-plan 4.5). Another version only warns (decision D). */
@@ -49,9 +66,26 @@ const fail = (message: string): never => {
 const pairing = option("pairing") as Pairing | undefined
 if (pairing === undefined || !(pairing in PAIRINGS)) fail(`use --pairing ${Object.keys(PAIRINGS).join(" | ")}`)
 const roles = PAIRINGS[pairing!]
+const runsIn = option("runs-in") ?? "chat"
+if (runsIn !== "chat" && runsIn !== "terminal") fail("--runs-in must be chat or terminal")
+const inTerminal = runsIn === "terminal"
+const access = option("access")
+const restart = argv.includes("--restart")
+const standIn = argv.includes("--stand-in")
+const byHand = !standIn || argv.includes("--by-hand")
+if (inTerminal) {
+  if (access !== "ask" && access !== "full")
+    fail("with --runs-in terminal use --access ask | full (full skips the programs' own approvals)")
+  if (roles.worker === "dsh") fail("dsh does not run in a terminal here")
+  for (const name of ["claude-model", "codex-model", "claude-auth"])
+    if (option(name) !== undefined)
+      fail(`--${name} is for chat: in a terminal each CLI uses your own settings and login`)
+} else if (access !== undefined || restart || standIn)
+  fail("--access, --restart and --stand-in are for --runs-in terminal")
 const models = { claude: option("claude-model"), codex: option("codex-model") }
-for (const [name, model] of Object.entries(models))
-  if (model === undefined || !/^[A-Za-z0-9._:-]{2,80}$/.test(model)) fail(`give the model id with --${name}-model`)
+if (!inTerminal)
+  for (const [name, model] of Object.entries(models))
+    if (model === undefined || !/^[A-Za-z0-9._:-]{2,80}$/.test(model)) fail(`give the model id with --${name}-model`)
 const ignoreNew = option("ignore-new")
 const claudeAuth = option("claude-auth") ?? "subscription"
 if (claudeAuth !== "subscription" && claudeAuth !== "api-key") fail("--claude-auth must be subscription or api-key")
@@ -72,12 +106,13 @@ const version = (path: string) => {
 }
 const versions = Object.fromEntries(
   (["claude", "codex"] as const).map((p) => {
+    if (standIn) return [p, "(stand-in)"]
     const found = version(CLIS[p].path)
     if (found === null) fail(`could not run ${CLIS[p].path} --version`)
     return [p, found!]
   }),
 ) as Record<"claude" | "codex", string>
-const untested = (["claude", "codex"] as const).filter((p) => versions[p] !== CLIS[p].tested)
+const untested = standIn ? [] : (["claude", "codex"] as const).filter((p) => versions[p] !== CLIS[p].tested)
 if (!existsSync(CODEX_HOME)) fail(`${CODEX_HOME} does not exist. Sign in to Codex first.`)
 
 const shellEnv = await captureShellEnv()
@@ -87,7 +122,7 @@ const secrets: ReadonlyArray<Secret> = Object.entries(shellEnv.env)
   .map(([name, value]) => ({ name, value }))
 
 const stamp = new Date().toISOString().replace(/[:.]/g, "-")
-const runDir = join(RUNS, `${pairing}-${stamp}`)
+const runDir = join(RUNS, `${pairing}${inTerminal ? `-terminal-${access}${standIn ? "-stand-in" : ""}` : ""}-${stamp}`)
 
 /** Files under `dir` changed since `since`, at most `depth` folders down. */
 const changedSince = (dir: string, since: number, depth = 6, keep: (path: string) => boolean = () => true) => {
@@ -153,6 +188,15 @@ if (usesDsh) {
   }
   if (dshKey === "") problems.push("DEEPSEEK_API_KEY is not set in your login shell")
 }
+const hookPlans = [CLAUDE_HOOKS.plan(shellEnv.env), CODEX_HOOKS.plan(shellEnv.env)]
+if (inTerminal) {
+  if (!existsSync(join(ROOT, "apps/web/dist/index.html"))) problems.push("the interface is not built: run pnpm build")
+  for (const plan of standIn ? [] : hookPlans) {
+    const setup = hookSetup(plan, C3_HOME)
+    if (setup !== "installed")
+      problems.push(`C3Code's hooks are ${setup} in ${plan.file}: run pnpm c3code hooks install`)
+  }
+}
 const claudeKey = shellEnv.env.ANTHROPIC_API_KEY ?? ""
 if (claudeKeyed && claudeKey === "") problems.push("ANTHROPIC_API_KEY is not set in your login shell")
 const claudeSeen = claudeKeyed && claudeKey !== "" ? keySeenIn(claudeKey) : []
@@ -168,10 +212,17 @@ if (seen.length > 0)
 
 const watched = [HOME, CODEX_HOME, join(HOME, ".claude"), ...new Set(["/tmp", tmpdir()].map((f) => realpathSync(f)))]
 const lines = [
-  `${checkOnly ? "Check only" : "M8 real run"} (${pairing}): lead ${roles.lead}, two ${roles.worker} workers, reviewer ${roles.reviewer}.`,
+  `${checkOnly ? "Check only" : inTerminal ? "O8 real run" : "M8 real run"} (${pairing}, in ${inTerminal ? "terminals" : "chat"}): lead ${roles.lead}, two ${roles.worker} workers, reviewer ${roles.reviewer}.`,
   `  Node: ${process.version} (ok)`,
-  `  claude: ${versions.claude}${versions.claude === CLIS.claude.tested ? "" : ` (NOT the tested ${CLIS.claude.tested})`}, model ${models.claude}`,
-  `  codex:  ${versions.codex}${versions.codex === CLIS.codex.tested ? "" : ` (NOT the tested ${CLIS.codex.tested})`}, model ${models.codex}`,
+  `  claude: ${versions.claude}${versions.claude === CLIS.claude.tested ? "" : ` (NOT the tested ${CLIS.claude.tested})`}, model ${models.claude ?? "as you set it"}`,
+  `  codex:  ${versions.codex}${versions.codex === CLIS.codex.tested ? "" : ` (NOT the tested ${CLIS.codex.tested})`}, model ${models.codex ?? "as you set it"}`,
+  ...(inTerminal
+    ? [
+        `  Access: ${access}${access === "full" ? " (the agents do not ask before they write or run commands; only guarded commands wait for you)" : ""}`,
+        `  Hooks: ${standIn ? "installed in settings made for this run" : hookPlans.map((p) => `${p.file}: ${hookSetup(p, C3_HOME)}`).join(", ")}`,
+        `  Server restart in the middle: ${restart ? "once" : "no"}`,
+      ]
+    : []),
   ...(usesDsh
     ? [
         `  dsh: ${dsh !== null && !("problem" in dsh) ? `found, version ${DSH_TESTED_VERSION} as tested, C3Code's ask plugin and patch as tested` : "PROBLEM"}`,
@@ -184,7 +235,9 @@ const lines = [
   `  Shell environment: ${shellEnv.source}, ${Object.keys(shellEnv.env).length} variables; ${secrets.length} credential value(s) looked for in the run's files (names: ${secrets.map((s) => s.name).join(", ") || "none"})`,
   `  Run folder: ${runDir}`,
   `  New entries reported in: ${watched.join(", ")}${ignoreNew === undefined ? "" : ` (ignoring /${ignoreNew}/)`}`,
-  "  Answers: automatic, by the run's rules; nothing to type.",
+  inTerminal && byHand
+    ? "  Answers: YOU answer each trust question (in the agent's Terminal tab) and each request to approve (on its card); the rest is automatic."
+    : "  Answers: automatic, by the run's rules; nothing to type.",
   ...problems.map((p) => `  PROBLEM: ${p}`),
   "",
 ]
@@ -203,10 +256,11 @@ if (checkOnly) {
 }
 if (problems.length > 0) fail(problems.join("; "))
 
-process.stdout.write(
-  `THIS USES THE MODELS (${claudeKeyed ? "Claude: your Anthropic API key, billed per token; Codex: your subscription" : "your subscriptions"}; dsh uses the DeepSeek API). The team stops on its own limits:\n` +
-    "at most 3 agents besides the lead, 2 reworks, 30 minutes per agent. The run gives up after 45 minutes.\n\n",
-)
+if (!standIn)
+  process.stdout.write(
+    `THIS USES THE MODELS (${claudeKeyed ? "Claude: your Anthropic API key, billed per token; Codex: your subscription" : "your subscriptions"}; dsh uses the DeepSeek API). The team stops on its own limits:\n` +
+      `at most 3 agents besides the lead, 2 reworks, 30 minutes per agent. The run gives up after ${inTerminal ? 60 : 45} minutes.\n\n`,
+  )
 mkdirSync(join(runDir, "homes"), { recursive: true, mode: 0o700 })
 const report = join(runDir, "bridge-{launch}.json")
 const bridge = (provider: "claude" | "codex"): Program => ({
@@ -233,17 +287,53 @@ const bridge = (provider: "claude" | "codex"): Program => ({
   ],
 })
 const started = Date.now()
+const fake = standIn ? standInTerminals(join(runDir, "stand-in")) : null
+/** In a terminal run nobody starts an agent in chat. If one did, it would end at once, and the run fails. */
+const noChat: Program = { command: process.execPath, args: ["-e", "process.exit(1)"] }
+const stop = new AbortController()
+process.on("SIGINT", () => {
+  process.stdout.write("\nEnding the run: stopping the agents and writing the record…\n")
+  stop.abort()
+})
+/** Opens C3Code's own page, signed in, as `pnpm c3code open` does. */
+const openPage = (configPath: string) => {
+  execFileSync(process.execPath, [join(ROOT, "apps/cli/src/main.ts"), "open", configPath], { stdio: "inherit" })
+  process.stdout.write("C3Code's page was opened in your browser. After a server restart, use the newest one.\n")
+}
 const result = await runM8({
   roles,
   runDir,
   providers: {
-    claude: bridge("claude"),
-    codex: bridge("codex"),
+    claude: inTerminal ? noChat : bridge("claude"),
+    codex: inTerminal ? noChat : bridge("codex"),
     ...(dsh !== null && !("problem" in dsh) ? { dsh: dsh.program } : {}),
   },
   ...(dsh !== null && !("problem" in dsh) ? { providerEnv: { dsh: dsh.env } } : {}),
   ...(claudeKeyed ? { secretEnv: { claude: "ANTHROPIC_API_KEY" } } : {}),
-  serverEnv: shellEnv.env,
+  ...(fake !== null ? { providerEnv: fake.providerEnv } : {}),
+  serverEnv: { ...shellEnv.env, ...fake?.env },
+  signal: stop.signal,
+  about: { versions },
+  ...(inTerminal
+    ? {
+        terminal: {
+          programs: fake?.programs ?? {
+            claude: { command: CLIS.claude.path, args: [] },
+            codex: { command: CLIS.codex.path, args: [] },
+          },
+          access: access as "ask" | "full",
+          home: fake?.home ?? C3_HOME,
+          approvals: byHand ? "user" : "rules",
+          restart,
+          settings:
+            fake?.settings ?? hookPlans.flatMap((p) => [p.file, ...(p.approvals === null ? [] : [p.approvals.file])]),
+          onUp: standIn
+            ? // A stand-in run never opens the user's browser by itself.
+              (path: string) => process.stdout.write(`To see it: pnpm c3code open ${path}\n`)
+            : openPage,
+        },
+      }
+    : {}),
   secrets,
   watched,
   ...(ignoreNew === undefined ? {} : { ignoreNew: new RegExp(ignoreNew) }),
@@ -252,10 +342,12 @@ const result = await runM8({
     ...changedSince(join(HOME, ".claude", "projects"), started, 2, (p) => p.includes("m8-e2e-runs")),
   ],
   reportPattern: report,
-  timeoutMs: 45 * 60_000,
+  timeoutMs: (inTerminal ? 60 : 45) * 60_000,
   pollMs: 500,
   say: (line) => process.stdout.write(`${line}\n`),
 })
 for (const c of result.checks) process.stdout.write(`${c.ok ? "PASS" : "FAIL"}  ${c.id}: ${c.detail}\n`)
-process.stdout.write(`\nM8 ${pairing} ${result.passed ? "passed" : "did not pass"}. Record: ${result.recordPath}\n`)
+process.stdout.write(
+  `\n${inTerminal ? "O8" : "M8"} ${pairing} ${result.passed ? "passed" : "did not pass"}. Record: ${result.recordPath}\n`,
+)
 process.exit(result.passed ? 0 : 1)

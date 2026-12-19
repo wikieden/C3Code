@@ -26,6 +26,7 @@ const activity = (t: T, state: string) =>
   t.w.untilTeam(`the worker to be ${state}`, (team) => t.worker(team)?.activity?.state === state)
 /** Long enough for a message that may be typed to be typed. */
 const typedByNow = () => pauseFor(700)
+const enters = (t: T) => t.input().split("\r").length - 1
 const delivery = (team: Team, text: string) =>
   team.messages.find((m) => m.to === "w-api" && JSON.stringify(m.body).includes(text))?.delivery
 
@@ -203,6 +204,65 @@ describe("O4: what must be solved before C3Code types by itself", () => {
     const { launchId } = t.worker(await t.w.team())
     expect((await t.w.user({ _tag: "MarkIdle", agentId: "w-api", launchId: launchId! })).status).toBe(200)
     await t.w.untilTeam("the message", (x) => delivery(x, "held back") === "delivered")
+  })
+})
+
+/** A message for a worker whose turn then ends, so C3Code types it. */
+const sendSecond = async (t: T) => {
+  await t.w.begin()
+  await activity(t, "working")
+  await t.say("second message")
+  await t.hook("Stop")
+}
+
+describe.each(["claude", "codex"] as const)("O8: %s, the server ends while it types a message", (provider) => {
+  it("killed between the text and its Enter: the next server presses it", async () => {
+    const t = await setup(provider, { crashAt: "pasted:worker" })
+    await sendSecond(t)
+    expect(await t.w.serverExit()).toBe("SIGKILL")
+    expect(t.input().endsWith("\x1b[201~")).toBe(true)
+    await t.w.start(t.server)
+    await t.w.untilTeam("the message to be taken", (x) => delivery(x, "second message") === "delivered")
+    expect(enters(t)).toBe(1)
+    expect(t.worker(await t.w.team())).toMatchObject({ turn: { phase: "active" }, activity: { state: "working" } })
+  })
+
+  it("killed before the text: the agent is not left waiting without a word", async () => {
+    const t = await setup(provider, { crashAt: "before-send:worker" })
+    await sendSecond(t)
+    expect(await t.w.serverExit()).toBe("SIGKILL")
+    expect(t.input()).toBe("")
+    await t.w.start(t.server)
+    await t.w.until("the turn to end", async () => t.worker(await t.w.team()).turn === null, 20_000)
+    const team = await t.w.team()
+    expect(t.worker(team)).toMatchObject({ paused: "failed", process: "running" })
+    expect(delivery(team, "second message")).toBe("unknown")
+    expect(t.input()).toBe("\r")
+  })
+
+  it("the user's own text is never submitted for them", async () => {
+    const t = await setup(provider, { crashAt: "before-send:worker" })
+    await sendSecond(t)
+    await t.w.serverExit()
+    await t.w.start(t.server)
+    await t.type("a half-written note")
+    await pauseFor(6_000)
+    expect(enters(t)).toBe(0)
+    expect(t.worker(await t.w.team())).toMatchObject({ draft: true, turn: { phase: "sending" } })
+  })
+})
+
+describe("O8: the server is stopped while it types a message", () => {
+  it("it finishes first, with the extra Enter Codex may need", async () => {
+    const t = await setup("codex", { noSubmit: true })
+    await t.w.begin()
+    await activity(t, "working")
+    await t.say("second message")
+    await t.hook("Stop")
+    await t.w.until("the text to be typed", () => t.input().includes("\x1b[201~"))
+    t.w.server!.kill("SIGTERM")
+    await t.w.serverExit()
+    expect(t.input().endsWith("\x1b[201~\r\r")).toBe(true)
   })
 })
 
