@@ -156,8 +156,9 @@ describe("pre-start notices (M7 plan 2.5)", () => {
     expect(planNotices(onClaude, providers).some((n) => n.id === "terminal-workers")).toBe(false)
     const picked = terminalChoice(onClaude, { tasks: new Set([taskId]), reviewer: false }, providers)
     expect(picked).toEqual({ tasks: [taskId], reviewer: false })
+    // O6: with what C3Code holds back there.
     expect(planNotices(onClaude, providers, picked).filter((n) => n.id === "terminal-workers")).toEqual([
-      { id: "terminal-workers", provider: "claude" },
+      { id: "terminal-workers", provider: "claude", gate: claude.terminalGate },
     ])
   })
 

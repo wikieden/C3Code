@@ -129,7 +129,9 @@ export type AgentCommand = typeof AgentCommand.Type
  * What an agent asks to do, as shown to the user (M3). The text comes from the agent and is
  * saved, so C3Code removes the agent's credential from it first. Long values are cut.
  */
-const Detail = Schema.NullOr(Schema.String.check(Schema.isMaxLength(4000)))
+/** A request's texts are cut at this length. */
+export const REQUEST_TEXT_MAX = 4000
+const Detail = Schema.NullOr(Schema.String.check(Schema.isMaxLength(REQUEST_TEXT_MAX)))
 export const ApprovalRequest = Schema.Struct({
   kind: ApprovalKind,
   /** The CLI's tool name, such as `Bash` or `Edit`, when it has one. */
@@ -140,6 +142,19 @@ export const ApprovalRequest = Schema.Struct({
   files: Schema.NullOr(Schema.Array(Schema.String.check(Schema.isMaxLength(1000))).check(Schema.isMaxLength(50))),
 })
 export type ApprovalRequest = typeof ApprovalRequest.Type
+
+/**
+ * O6: how an agent in a terminal asks, through its CLI's hook; absent for an agent in chat.
+ *   Question  its CLI asks for permission. `open`: the same question is in its terminal now, and
+ *             the first answer counts. Otherwise the CLI waits for C3Code, and asks in the
+ *             terminal only when C3Code gives no answer.
+ *   Guarded   a command on the user's list (`entry`), which waits for approval in every mode
+ */
+export const TerminalAsk = Schema.Union([
+  Schema.TaggedStruct("Question", { open: Schema.Boolean }),
+  Schema.TaggedStruct("Guarded", { entry: Schema.String }),
+])
+export type TerminalAsk = typeof TerminalAsk.Type
 
 /** Commands only the user may send. They have no MCP tools. */
 export const UserCommand = Schema.Union([
@@ -182,6 +197,8 @@ export const UserCommand = Schema.Union([
   Schema.TaggedStruct("MarkIdle", { agentId: Id, launchId: Schema.String }),
   /** Approves or declines one waiting request, once. There is no "for the session" (M3 plan 3.2). */
   Schema.TaggedStruct("DecideApproval", { approvalId: Id, approve: Schema.Boolean, note: Schema.NullOr(Text) }),
+  /** O6: the user answers a terminal agent's question in its terminal instead. Not for a guarded command. */
+  Schema.TaggedStruct("AnswerInTerminal", { approvalId: Id }),
   Schema.TaggedStruct("StopTeam", {}),
   Schema.TaggedStruct("ResumeTeam", {}),
   /** M6: merge a task although it changed files outside its scope. */
@@ -254,6 +271,8 @@ export type SystemCommand =
       readonly launchId: string
       readonly at: string
       readonly fact: HookFact
+      /** O6: the action a finished tool call was, to find the request about it. */
+      readonly action?: Pick<ApprovalRequest, "tool" | "command" | "files"> | undefined
     }
   /** O5-2: a terminal agent ran `c3code check`; its unread messages are shown and marked read. */
   | { readonly _tag: "CheckMail"; readonly agentId: string; readonly launchId: string }
@@ -307,7 +326,11 @@ export type SystemCommand =
       readonly launchId: string
       readonly key: string
       readonly request: ApprovalRequest
+      /** O6: only for an agent in a terminal. */
+      readonly ask?: TerminalAsk | undefined
     }
+  /** O6: nothing waits for the answer to this request any more: its hook ended, or the user answered in the terminal. */
+  | { readonly _tag: "WithdrawApproval"; readonly agentId: string; readonly launchId: string; readonly key: string }
   /** The provider reported that an approved action finished. */
   | { readonly _tag: "RecordActionDone"; readonly agentId: string; readonly launchId: string; readonly key: string }
   /** The agent read something without asking, which its CLI allows (M3 plan 0, question 5). */
@@ -630,13 +653,16 @@ export const Event = Schema.Union([
     ...launch,
     approvalId: Id,
     key: Schema.String,
+    /** Empty for an agent in a terminal that works on something the user typed there (O6). */
     turnId: Schema.String,
     request: ApprovalRequest,
+    ask: Schema.optionalKey(TerminalAsk),
   }),
   Schema.TaggedStruct("ApprovalDecided", { approvalId: Id, approve: Schema.Boolean, note: Schema.NullOr(Text) }),
   /**
-   * done: an approved action finished. voided: its launch ended before the user answered.
-   * uncertain: approved, but its launch ended before it was seen to finish (M3 plan 3.5).
+   * done: an approved action finished. voided: it ended without an answer from C3Code: its
+   * launch ended first, or (O6) it was answered in the terminal or nothing waited for it any more.
+   * uncertain: approved, but its launch or turn ended before it was seen to finish (M3 plan 3.5).
    */
   Schema.TaggedStruct("ApprovalSettled", {
     approvalId: Id,

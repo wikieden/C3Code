@@ -49,14 +49,14 @@
 
 在配置的 `terminal.programs` 里给某个 provider 指定程序后（O5-3 之前叫 `terminal.workers`，旧名字仍然认），这个 provider 的 agent **可以**在 ptyd 的终端里运行它自己的命令行程序（`claude` 或 `codex`），在面板的「终端」标签里看得到、可以直接输入。每个 agent 启动前由你选对话还是终端，**默认是对话**：主 agent 在新建团队时选，执行 agent 和审阅 agent 在确认计划时选；选了终端，界面上会提示下面这些。运行中不能切换。dsh 只能在对话里。选了终端后：
 
-- **默认是完全访问**：Claude 用 `--permission-mode bypassPermissions`，Codex 用 `--dangerously-bypass-approvals-and-sandbox`。**agent 写文件、运行命令前不再问你**，也能改它的 worktree 以外的文件。worktree、合并前的范围检查、diff 审阅和保存到新分支仍然有效。配置 `terminal.access: "ask"` 时改用程序自己的询问模式（Claude `--permission-mode manual`，Codex `--ask-for-approval on-request --sandbox workspace-write`），程序在终端里问你。装了 hook 后，界面会提醒你去终端回答（O6 才做审批卡片）。Codex 的 on-request 由模型决定哪些命令要问，不是每条都问；它的沙箱仍只让它写自己的 worktree。
+- **默认是完全访问**：Claude 用 `--permission-mode bypassPermissions`，Codex 用 `--dangerously-bypass-approvals-and-sandbox`。**agent 写文件、运行命令前不再问你**，也能改它的 worktree 以外的文件。worktree、合并前的范围检查、diff 审阅和保存到新分支仍然有效。配置 `terminal.access: "ask"` 时改用程序自己的询问模式（Claude `--permission-mode manual`，Codex `--ask-for-approval on-request --sandbox workspace-write`），程序会问你：装好 hook 后在 C3Code 里出审批卡片，没装好时只在终端里问。清单里的命令在两种模式下都要你批准（见下）。Codex 的 on-request 由模型决定哪些命令要问，不是每条都问；它的沙箱仍只让它写自己的 worktree。
 - **任务文字在进程列表里看得到**：第一条消息作为命令行参数交给程序，本机能运行 `ps` 的用户和程序都能读到。不要在任务里写密钥。太长的任务（超过 10 万字符）不启动，会写明原因。
 - **用你自己的登录**：程序读你的 `~/.claude` 或 `~/.codex`（或 `CLAUDE_CONFIG_DIR`、`CODEX_HOME`），C3Code 不传 API key，并从它的环境里去掉 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY` 等登录变量。用订阅时消耗订阅额度。
 - **「信任这个文件夹吗？」由你在终端里回答。** Claude 第一次在某个 worktree 里启动时会问，C3Code 不替你写 `~/.claude.json`。Codex 只对这一次运行用 `-c projects=...` 信任它的 worktree，不改你的配置。真实运行过（Claude Code 2.1.337）：选「Yes」后第一条任务还在，照常执行；默认选中的是「No, exit」，没有回答之前任务不会开始。
 - **第一次用完全访问时，Claude 还会再显示一次警告**，默认也是「No, exit」。你接受后，Claude 自己在 `~/.claude/settings.json` 里写入 `skipDangerousModePermissionPrompt`，以后在任何项目里都不再显示；删掉这一行就会恢复。Codex 没有这个警告，直接以完全访问开始。
 - **程序会加载你自己的设置**，包括你装的 MCP server 和插件（真实运行时 Codex 启动了你的 MCP server），完全访问下它们也能用。程序运行时会更新自己在 `~/.claude`、`~/.codex` 里的历史、缓存和状态文件。
 - **ask 模式下，选「Yes, and switch to accept edits」后，Claude 在这次会话里改文件就不再问。** 想每次都问，就选单独的「Yes」。Codex 的 ask 模式还没有真实运行过。
-- **主 agent 和审阅 agent 也可以在终端里运行**（O5-3）。主 agent 在一个空文件夹里，审阅 agent 在合并后的结果里，和对话里一样；它们用 `c3code` 命令做对话里 MCP 工具做的事（主 agent：`plan`、`assign`、`answer`、`ask-user`、`start-review`、`rework`、`resolve`；审阅 agent：`submit-review`；计划和审阅用 JSON），规则相同。不同的是：**对话里的主 agent 只有 C3Code 的工具，终端里的主 agent 有它命令行程序的全部能力**；完全访问下它能运行命令、改文件，ask 模式下它先在终端里问你。**终端里的审阅 agent 不是只读的**：完全访问下它能改合并结果里的文件，Codex 的 ask 模式下它不问就能写这个文件夹；审阅后 C3Code 会检查，文件变了这次审阅就作废（M6）。
+- **主 agent 和审阅 agent 也可以在终端里运行**（O5-3）。主 agent 在一个空文件夹里，审阅 agent 在合并后的结果里，和对话里一样；它们用 `c3code` 命令做对话里 MCP 工具做的事（主 agent：`plan`、`assign`、`answer`、`ask-user`、`start-review`、`rework`、`resolve`；审阅 agent：`submit-review`；计划和审阅用 JSON），规则相同。不同的是：**对话里的主 agent 只有 C3Code 的工具，终端里的主 agent 有它命令行程序的全部能力**；完全访问下它能运行命令、改文件，ask 模式下它先问你。**终端里的审阅 agent 不是只读的**：完全访问下它能改合并结果里的文件，Codex 的 ask 模式下它不问就能写这个文件夹；审阅后 C3Code 会检查，文件变了这次审阅就作废（M6）。
 - **C3Code 不解析终端 agent 的输出**，只知道它的状态，和它用 `c3code` 命令交来的东西（O5）：`c3code submit` 交结果，`c3code ask` 问主 agent，`c3code check` 看自己的任务，`c3code guide` 看用法。第一条任务里写明了用法。命令和对话里 agent 的 MCP 工具走同一套规则：身份只看这次启动的凭证，**只能在 C3Code 开始的一轮里用**（你直接在终端里对它说话的那一轮不算，它交的结果会被拒绝，改用 C3Code 给它发消息）。程序退出时，C3Code 记为已中断。
 - **`c3code` 命令通过文件和 C3Code 通信，不走网络**：每次启动在 `<数据目录>/calls/<启动编号>/` 有一个只有你能读的目录，里面是这次启动的凭证（C3Code 只存它的哈希）、请求和回答；启动结束时删除。server 没在运行时，请求留在目录里，下次 server 启动时处理，命令会说明不要再发一次。完全访问下，agent 能读到其他启动的目录，和它能读你的其他文件一样。
 - **ask 模式下为 `c3code` 多放开的两处**（你同意的）：Claude 这次运行用 `--allowedTools "Bash(c3code)" "Bash(c3code *)"`，只有这个命令不再问你，其他命令照常问，不改你的设置文件；Codex 这次运行用 `--add-dir`，沙箱多允许写这次启动的那个目录，其他目录照样不能写（Codex 的沙箱连本机的 server 也连不上，所以用文件）。还没有真实运行过。
@@ -69,9 +69,23 @@
 - **C3Code 不在这些时候打字**：它在工作、终端里有问题等你回答、输入框里有你输入过的内容。
 - **「输入框里有内容」是按你按过的键判断的，不读屏幕**，宁可多等：例如输入后又自己删光，或在菜单里选了一项之后，C3Code 会一直等到你发送下一条，或者按「输入框是空的」。反过来，程序自己放进输入框的内容（例如 Claude 按 Esc 打断后放回去的那条消息），C3Code 看不到。
 - **你在终端里打断它（Esc）后，C3Code 先不发消息**，直到你在终端里接着对它说，或者按「让它继续」。
+- **审批卡片**（O6，ask 模式，要装好 hook）：程序问你能不能做一个操作时，C3Code 里出一张卡片，批准只对这一次有效；拒绝时写的说明会直接交给它。两家不一样：
+  - **Claude 同时在终端里问**，先回答的算数；你在终端里回答后，卡片会消失。
+  - **Codex 先等 C3Code**，终端里只显示正在运行 hook；想在终端里回答，按卡片上的「改到终端里回答」，它才在终端里问。
+  - **从不自动批准**。没人回答时它一直等，最多 24 小时；之后，或者 server 停了 20 秒以上，问题就留给终端。server 重启得及时，卡片还在。
+  - Claude 让你做选择的问题（AskUserQuestion）和确认计划（ExitPlanMode）没有卡片，只在终端里回答，界面会提醒你。
+  - 终端里的审阅 agent 要做的操作也出卡片；对话里的审阅 agent 仍然是自动拒绝。
+- **需要批准的命令（守护命令，O6，要装好 hook）**：清单里的命令不管什么权限模式，包括完全访问，都要你在卡片上批准才运行，Claude 和 Codex 都一样。默认清单：推送到 `main` 或 `master`、强制推送、`terraform apply`、`terraform destroy`；在配置的 `terminal.guarded` 里可以换成你自己的（见 [install.md](install.md) 第 6 节）。
+  - **这不是安全边界，只防失手。** 只认得直接写出来的命令（`sh -c "…"`、`$(…)`、`sudo` 后面的也认）。写进脚本再运行、用别名或 git 别名、运行时才拼出来的命令，用 MCP 工具、`gh` 或网页做同样的事，都认不出来。要真正拦住，请在远端设分支保护，不要把生产环境的权限给 agent。
+  - **没有写明推送到哪里的 `git push` 也会问**，因为 C3Code 不去查它会推到哪个分支。
+  - **server 没在运行时**，像清单里的命令先等 20 秒，还没有 server 就拒绝。这时的判断比较粗，可能连只是提到这些词的命令也拒绝，例如 `echo "git push"`。等了 24 小时没人回答，也是拒绝。
+  - 对话里的 agent 不用这个清单：它们的命令本来就按对话的规则审批。
+  - **没有装好 hook、hook 被改过或被关掉时，既没有卡片，也拦不住**；面板的「进程」里会写明。升级前装的 hook 也算「被改过」，要重新安装。
+  - Claude 在后台另开的任务（它自己的后台会话）不归这次启动管，拦不住。
+  - 行为是在真实的 Claude Code 2.1.352 和 Codex 0.174.0 上、用脚本代替模型确认的；还没有和真实模型一起运行过。
 - 程序自己自动批准的操作不会提醒你：问题开着满 3 秒，才显示「等你处理」。
 - **Claude 还有后台任务时报告「做完」，C3Code 也按做完处理**，这时可能会打进下一条消息。它还没交结果时，会先收到一次提醒（见上）。
-- **hook 的内容**：Claude 和 Codex 交给 hook 的数据里有提示词、命令和输出。C3Code 只用其中的事件、会话编号和工具名，不存其他内容。server 没在运行时，这些数据先原样留在 `<数据目录>/hooks/`（只有你能读），server 启动后读取并删除；agent 结束时，它的文件都会删掉。
+- **hook 的内容**：Claude 和 Codex 交给 hook 的数据里有提示词、命令和输出。C3Code 只用其中的事件、会话编号和工具名，不存其他内容。例外是要你批准的操作（O6）：卡片上显示的命令（最多 4000 个字符）、文件名、工作目录和它写的原因会和对话里的审批一样存下来；要写进文件的内容不存。server 没在运行时，这些数据先原样留在 `<数据目录>/hooks/`（只有你能读），server 启动后读取并删除；agent 结束时，它的文件都会删掉。
 - 终端 agent 自己再启动的 `claude` 或 `codex`，它们的报告不算在这个 agent 上。
 - Codex 在同一个进程里还会运行它自己的 agent（例如在 `~/.codex/memories` 里的记忆整理），也会运行你装的 hook。写明在别的目录里的报告不算在这个 agent 上。如果 Codex 自己的某个 agent 也在这个 worktree 里工作，又没有标明自己是子 agent，C3Code 分不出来。
 - 回答 Claude 的信任问题后，它的 hook 会马上报告一次「空闲」，那时它还没开始干活。界面上会短暂显示「空闲」；回合没有因此结束，消息照样在等。

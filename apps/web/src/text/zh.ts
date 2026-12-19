@@ -14,6 +14,8 @@ import type {
   Provider,
   Role,
   ShownActivity,
+  TerminalAsk,
+  TerminalGate,
   UnavailableReason,
 } from "@c3code/contracts"
 import { type ProcessDetailId, processDetailId } from "@c3code/contracts"
@@ -68,6 +70,12 @@ export const STATUS_ICON: Readonly<Record<StatusKey, string>> = {
 
 /** ui-design 4.3.1: what a stop or an interruption can and cannot say. */
 export const NO_PROCESS_NOTE = "没有找到仍在运行的进程。少数离开 agent 的系统程序可能找不到。"
+
+/** O6: the commands that wait for approval, and what that cannot do. */
+const guardedList = (gate: TerminalGate | undefined): string =>
+  gate === undefined || gate.guarded.length === 0
+    ? "没有设置需要批准的命令。"
+    : `这些命令要你批准才会运行：${gate.guarded.join("、")}。写进脚本再运行的认不出来，所以这不是安全边界。`
 
 export const T = {
   appName: "C3Code",
@@ -168,10 +176,14 @@ export const T = {
     "every-action-asks": (name: string) => `${name} 运行每条命令、每次写文件前都要你批准。`,
     "content-to-deepseek": (name: string) => `${name} 发出的内容会发到 DeepSeek。`,
     "own-subagents-not-managed": (name: string) => `${name} 自带的子 agent 或委派关不掉，C3Code 的数量限制管不到它们。`,
-    "terminal-workers": (name: string) =>
-      `你选了让 ${name} 在终端里运行它自己的命令行程序：C3Code 看不到、也不批准它运行的命令和改的文件。它用 c3code 命令和团队往来。`,
+    "terminal-workers": (name: string, gate?: TerminalGate) =>
+      `你选了让 ${name} 在终端里运行它自己的命令行程序，它用 c3code 命令和团队往来。${
+        gate?.access === "ask"
+          ? "它自己决定什么时候问你；它问的时候，这里会出审批卡片。"
+          : "它是完全访问：运行命令、改文件前不问你。"
+      }${guardedList(gate)}没有装好 hook 时，C3Code 不能审批，也拦不住。`,
     "no-resume": (name: string) => `${name} 重启后恢复：不可用。继续时开新会话，并带上团队的状态。`,
-  } satisfies Record<NoticeId | "no-resume", (name: string) => string>,
+  } satisfies Record<NoticeId | "no-resume", (name: string, gate?: TerminalGate) => string>,
   gate: {
     full: "每条命令和改动都先问你",
     cooperative: "协作式：只能看到 agent 自己发出的审批请求",
@@ -197,7 +209,19 @@ export const T = {
   },
   /** The same rows for a worker that runs its own CLI in a terminal (O3). */
   terminalAgent: {
-    gate: "C3Code 不审批它的命令和改动。默认是完全访问，它不会先问；配置成 ask 时，由它自己在「终端」里问你。",
+    /** O6. `hooks`: they were installed in full when it started. */
+    gate: (gate: TerminalGate | null, hooks: boolean): string => {
+      const ask = gate?.access === "ask"
+      if (!hooks)
+        return `启动它的时候 hook 没有装好，所以 C3Code 不能审批它的命令和改动，也拦不住需要批准的命令。${
+          ask ? "它只在「终端」里问你。" : "它是完全访问，不会先问你。"
+        }`
+      return `${
+        ask
+          ? "它自己决定什么时候问你。它问的时候，这里会出审批卡片，也可以在「终端」里回答。"
+          : "完全访问：它运行命令、改文件前不问你。"
+      }${guardedList(gate ?? undefined)}`
+    },
     resume: "C3Code 重启时，它会继续运行。停止后再继续，会开新会话，并带上团队的状态。",
     midTurn:
       "不可用：消息排队。等它报告这一轮结束、没有问题等你回答、输入框里也没有你输入的内容时，C3Code 才把消息打进终端。",
@@ -224,6 +248,9 @@ export const T = {
         }
       }
     },
+    /** O6: it waits for an approval that C3Code shows as a card. */
+    card: (ask: TerminalAsk, tool: string | null): string =>
+      ask._tag === "Guarded" ? "在等你批准一条命令" : `在等你允许一个操作${tool === null ? "" : `（${tool}）`}`,
     source: {
       hook: "来自它的 hook",
       user: "来自你",
@@ -236,11 +263,11 @@ export const T = {
       unreadable: "启动它的时候，C3Code 读不懂它的设置文件，不知道 hook 有没有安装。",
     } satisfies Record<Exclude<HookSetup, "installed">, string>,
     missing:
-      "所以 C3Code 不知道它什么时候做完一轮，不会自动把消息打进终端。在 C3Code 文件夹里运行 pnpm c3code hooks install，之后启动的 agent 就会报告。",
+      "所以 C3Code 不知道它什么时候做完一轮，不会自动把消息打进终端。在 C3Code 文件夹里运行 pnpm c3code hooks install，之后启动的 agent 就会报告，也才会出审批卡片、拦住需要批准的命令。",
     queued: (n: number) => `有 ${n} 条消息在排队。`,
     holding: {
       paused: "它的上一轮被打断或失败了，所以 C3Code 先不发。在终端里接着对它说，或者按「让它继续」。",
-      question: "终端里有问题等你回答。回答之前，C3Code 不会在那里输入。",
+      question: "它有问题等你回答。回答之前，C3Code 不会在终端里输入。",
       draft: "你在终端的输入框里输入过内容。发送它，或者清空输入框再按下面的按钮，C3Code 才会输入。",
       working: "等它这一轮结束后再发。",
       "not-known": "C3Code 不知道它是否在等输入。如果它在等，而且输入框是空的，按下面的按钮。",
@@ -257,6 +284,16 @@ export const T = {
     from: (who: string) => `来自 ${who}`,
     approvalTitle: (who: string, kind: string) => `${who} 请求${kind}`,
     command: "命令",
+    input: "内容",
+    cut: (n: number) => `太长了，只显示前 ${n} 个字符。完整的内容在它的终端里看。`,
+    /** O6: where else the question can be answered, or why it is asked. */
+    askedInBoth: "它的终端里也开着同一个问题，先回答的算数。",
+    askedHere: "它在等这里的回答，终端里还没有显示这个问题。",
+    answerInTerminal: "改到终端里回答",
+    guarded: (entry: string) =>
+      `它符合需要批准的命令「${entry}」${
+        /^git push [^-]/.test(entry) ? "（没有写明分支的推送也算）" : ""
+      }，不管什么权限模式，都要你批准才会运行。`,
     cwd: "工作目录",
     reason: "原因",
     files: "文件",

@@ -99,7 +99,8 @@ const TABS = ["task", "messages", "changes", "terminal", "process"] as const
 type Tab = (typeof TABS)[number]
 
 function AgentView({ team, agent, first }: { readonly team: Team; readonly agent: Agent; readonly first: Tab }) {
-  const { act, now } = useApp()
+  const { act, now, providers } = useApp()
+  const gate = providers.find((p) => p.provider === agent.provider)?.terminalGate ?? null
   const [tab, setTab] = useState<Tab>(first)
   const [confirming, setConfirming] = useState(false)
   const refs = useRef<Record<string, HTMLButtonElement | null>>({})
@@ -211,10 +212,10 @@ function AgentView({ team, agent, first }: { readonly team: Team; readonly agent
             </dl>
             <h3>{T.panel.capabilities}</h3>
             {agent.runtime === "terminal" ? (
-              // O3: what the adapter declares is for the chat runtime; in a terminal C3Code approves nothing.
+              // O3: what the adapter declares is for the chat runtime. O6: in a terminal, its access mode and hooks decide.
               <dl className="facts">
                 <dt>{T.capability.gate}</dt>
-                <dd data-gate="terminal">{T.terminalAgent.gate}</dd>
+                <dd data-gate="terminal">{T.terminalAgent.gate(gate, agent.hooks === "installed")}</dd>
                 <dt>{T.capability.resume}</dt>
                 <dd>{T.terminalAgent.resume}</dd>
                 <dt>{T.capability.midTurn}</dt>

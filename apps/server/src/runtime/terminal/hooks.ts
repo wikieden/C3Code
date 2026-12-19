@@ -4,11 +4,16 @@
  *
  * `fact` reads only the fields it needs from a call. What the user wrote, what a tool was
  * given and what it returned are in the call too, and are dropped here.
+ *
+ * O6: only for a question the user is asked in C3Code is the action itself read (`ask`), since
+ * the user must see what they approve. What a tool returned is never read.
  */
-import type { HookFact } from "@c3code/contracts"
+import type { ApprovalRequest, HookFact } from "@c3code/contracts"
 import { realpathSync } from "node:fs"
 import { sep } from "node:path"
+import type { HookAnswer, HookAsk } from "../../app/terminalWatch.ts"
 import type { HookPlan } from "../../infra/hooks/install.ts"
+import { commandReply, permissionReply } from "../../infra/hooks/replies.ts"
 import type { Env } from "../../infra/shellEnv.ts"
 
 export interface HookDefinition {
@@ -17,6 +22,12 @@ export interface HookDefinition {
   /** The lowest version that knows every event of the plan; an older one warns about the rest. */
   readonly minVersion: string
   readonly fact: (payload: unknown, launch: HookLaunch) => HookFact | null
+  /** O6: what a call is about to do and may have to wait for the user's approval, or null. */
+  readonly ask: (payload: unknown, launch: HookLaunch) => HookAsk | null
+  /** O6: the action a finished tool call was, in the form `ask` gives. */
+  readonly action: (payload: unknown) => ApprovalRequest | null
+  /** O6: what its hook prints for an answer; "" for no decision. */
+  readonly reply: (answer: HookAnswer) => string
 }
 
 /** What a call is read against: the launch it came to. */
@@ -52,3 +63,35 @@ export const field = (payload: unknown, name: string): string | null => {
   const value = (payload as Record<string, unknown>)[name]
   return typeof value === "string" && value !== "" && value.length <= 200 ? value : null
 }
+
+/** The tool a call is about and what it was given, or null. */
+export const toolInput = (payload: unknown): Readonly<Record<string, unknown>> | null => {
+  if (typeof payload !== "object" || payload === null || !Object.hasOwn(payload, "tool_input")) return null
+  const input = (payload as Record<string, unknown>).tool_input
+  return typeof input === "object" && input !== null ? (input as Record<string, unknown>) : null
+}
+
+/** A tool's input as text, for a tool that is neither a command nor a file change. */
+export const inputText = (input: Readonly<Record<string, unknown>>): string | null => {
+  const { description: _, ...rest } = input
+  return Object.keys(rest).length === 0 ? null : JSON.stringify(rest)
+}
+
+/**
+ * What a hook prints for the user's answer. A CLI whose `PreToolUse` hook can only refuse
+ * (`allowsBefore` false) gets nothing for an approved command, and goes on by its own rules.
+ */
+export const hookReply =
+  (allowsBefore: boolean) =>
+  ({ ask, answer, note }: HookAnswer): string => {
+    const said = note === null ? "" : ` The user wrote: ${note}`
+    if (ask._tag === "Question") {
+      return answer === "none" ? "" : permissionReply(answer === "approved", `The user declined this in C3Code.${said}`)
+    }
+    const rule = `"${ask.entry}" is on the user's list of guarded commands in C3Code`
+    if (answer === "approved") {
+      return allowsBefore ? commandReply("allow", `${rule}, and the user approved this one.`) : ""
+    }
+    const why = answer === "declined" ? "the user declined this one" : "nobody approved this one"
+    return commandReply("deny", `${rule}, and ${why}, so it was not run. Do not run it in another way.${said}`)
+  }

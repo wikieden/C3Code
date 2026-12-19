@@ -3,10 +3,13 @@
  * runtime/chat/realAdapters.ts. Only what Claude really does is declared (ARCHITECTURE-PLAN.md
  * 2.1 rule 4).
  */
-import type { Capabilities, HookFact } from "@c3code/contracts"
+import type { ApprovalRequest, Capabilities, HookFact } from "@c3code/contracts"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { field, type HookDefinition } from "../terminal/hooks.ts"
+import type { HookAsk } from "../../app/terminalWatch.ts"
+import { ASKING_HOOK_TIMEOUT_S } from "../../infra/hooks/script.ts"
+import { approvalRequest } from "../chat/adapterKit.ts"
+import { field, type HookDefinition, hookReply, inputText, toolInput } from "../terminal/hooks.ts"
 import { type TerminalProgram, withTask } from "../terminal/program.ts"
 
 /**
@@ -77,10 +80,57 @@ export const claudeHookFact = (payload: unknown): HookFact | null => {
   }
 }
 
+/** Claude's tools that run a shell command the user can read. */
+const COMMAND_TOOLS: ReadonlySet<string> = new Set(["Bash", "Monitor"])
+const FILE_TOOLS: ReadonlySet<string> = new Set(["Edit", "MultiEdit", "NotebookEdit", "Write"])
+
+/** O6: the action of a call, as the user sees it. */
+export const claudeAction = (payload: unknown): ApprovalRequest | null => {
+  const tool = field(payload, "tool_name")
+  const input = toolInput(payload)
+  if (tool === null || input === null) return null
+  const kind = COMMAND_TOOLS.has(tool) ? "command" : FILE_TOOLS.has(tool) ? "file-change" : "tool"
+  const file = input.file_path ?? input.notebook_path
+  return approvalRequest({
+    kind,
+    tool,
+    command: kind === "command" ? input.command : kind === "tool" ? inputText(input) : null,
+    cwd: field(payload, "cwd"),
+    reason: input.description,
+    files: typeof file === "string" ? [file] : null,
+  })
+}
+
+/**
+ * O6 (tried on Claude Code 2.1.352): while its `PermissionRequest` hook runs, Claude already
+ * shows the same question in the terminal, and the first answer counts. `PreToolUse` can allow
+ * or refuse a command in every permission mode, and one it allows is not asked about again.
+ * Questions that need more than yes or no stay in the terminal.
+ */
+export const claudeHookAsk = (payload: unknown): HookAsk | null => {
+  const tool = field(payload, "tool_name")
+  const session = field(payload, "session_id")
+  const request = claudeAction(payload)
+  if (request === null || session === null || (tool !== null && ASKING_TOOLS.has(tool))) return null
+  switch (field(payload, "hook_event_name")) {
+    case "PermissionRequest":
+      return { _tag: "Question", open: true, session, request }
+    case "PreToolUse": {
+      const command = toolInput(payload)!.command
+      return request.kind === "command" && typeof command === "string" ? { _tag: "Command", command, request } : null
+    }
+    default:
+      return null
+  }
+}
+
 /** O4: Claude Code's hooks, in the user's own settings file. */
 export const CLAUDE_HOOKS: HookDefinition = {
   minVersion: "2.1.335",
   fact: claudeHookFact,
+  ask: claudeHookAsk,
+  action: claudeAction,
+  reply: hookReply(true),
   plan: (env) => ({
     provider: "claude",
     label: "Claude Code",
@@ -102,7 +152,11 @@ export const CLAUDE_HOOKS: HookDefinition = {
         "Stop",
         "StopFailure",
         "Interrupt",
-      ].map((name) => ({ name, timeout: 5 })),
+      ].map((name) => ({
+        name,
+        // O6: these two can wait for the user.
+        timeout: name === "PreToolUse" || name === "PermissionRequest" ? ASKING_HOOK_TIMEOUT_S : 5,
+      })),
       { name: "Notification", matcher: "idle_prompt", timeout: 5 },
     ],
     approvals: null,

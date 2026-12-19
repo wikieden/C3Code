@@ -6,7 +6,7 @@
  *     approve button, so a second Enter cannot approve something unread.
  *   - Approving has no shortcut. Each approval is for this one action.
  */
-import type { Team } from "@c3code/contracts"
+import { REQUEST_TEXT_MAX, type Team } from "@c3code/contracts"
 import { useEffect, useId, useRef, useState } from "react"
 import { useAnnounce } from "../a11y/live.tsx"
 import { useApp } from "../app/App.tsx"
@@ -612,13 +612,15 @@ function Approval({
   readonly team: Team
   readonly onDone: () => void
 }) {
-  const { act } = useApp()
+  const { act, openPanel } = useApp()
   const [denying, setDenying] = useState(false)
   const [note, setNote] = useState("")
   const [busy, setBusy] = useState(false)
   const noteRef = useRef<HTMLTextAreaElement>(null)
   const id = useId()
-  const { request } = item.approval
+  const { request, ask } = item.approval
+  const openTerminal = (from: HTMLElement) =>
+    openPanel({ kind: "agent", agentId: item.agent.id, tab: "terminal" }, from)
   const decide = async (approve: boolean) => {
     setBusy(true)
     const outcome = await act({
@@ -635,19 +637,22 @@ function Approval({
       <div className="body">
         <p className="small">{T.tray.from(agentName(team, item.agent))}</p>
         <dl className="facts">
-          {request.command !== null && (
-            <>
-              <dt>{T.tray.command}</dt>
-              <dd>
-                <code className="cmd">{request.command}</code>
-              </dd>
-            </>
-          )}
-          {request.tool !== null && request.command === null && (
+          {request.tool !== null && (request.command === null || request.kind === "tool") && (
             <>
               <dt>{T.approvalKind.tool}</dt>
               <dd>
                 <code>{request.tool}</code>
+              </dd>
+            </>
+          )}
+          {request.command !== null && (
+            <>
+              <dt>{request.kind === "tool" ? T.tray.input : T.tray.command}</dt>
+              <dd>
+                <code className="cmd">{request.command}</code>
+                {request.command.length >= REQUEST_TEXT_MAX && (
+                  <p className="warnText">{T.tray.cut(REQUEST_TEXT_MAX)}</p>
+                )}
               </dd>
             </>
           )}
@@ -681,6 +686,11 @@ function Approval({
             </>
           )}
         </dl>
+        {ask !== undefined && (
+          <p data-ask={ask._tag === "Guarded" ? "guarded" : ask.open ? "open" : "held"}>
+            {ask._tag === "Guarded" ? T.tray.guarded(ask.entry) : ask.open ? T.tray.askedInBoth : T.tray.askedHere}
+          </p>
+        )}
         <p className="small">{T.tray.once}</p>
         {denying && (
           <div className="stack">
@@ -694,7 +704,9 @@ function Approval({
               placeholder={T.tray.denyNoteHint}
               onChange={(e) => setNote(e.target.value)}
             />
-            {!item.agent.capabilities.denyNoteInReply && <p className="small">{T.tray.denyNoteNext}</p>}
+            {ask === undefined && !item.agent.capabilities.denyNoteInReply && (
+              <p className="small">{T.tray.denyNoteNext}</p>
+            )}
           </div>
         )}
       </div>
@@ -713,6 +725,26 @@ function Approval({
             >
               {T.tray.deny}
             </button>
+            {ask?._tag === "Question" && ask.open && (
+              <button className="btn" onClick={(e) => openTerminal(e.currentTarget)}>
+                {T.tray.openTerminal}
+              </button>
+            )}
+            {ask?._tag === "Question" && !ask.open && (
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={async (e) => {
+                  const from = e.currentTarget
+                  setBusy(true)
+                  const outcome = await act({ _tag: "AnswerInTerminal", approvalId: item.approval.id })
+                  setBusy(false)
+                  if (outcome.ok) openTerminal(from)
+                }}
+              >
+                {T.tray.answerInTerminal}
+              </button>
+            )}
           </>
         ) : (
           <>

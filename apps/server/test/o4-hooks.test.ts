@@ -4,127 +4,26 @@
  * server's /hook route, the team rules, and C3Code's typing into the terminal.
  */
 import { spawnSync } from "node:child_process"
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  statSync,
-  writeFileSync,
-} from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import * as Effect from "effect/Effect"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { Team } from "@c3code/contracts"
 import { StatusScanner } from "../src/app/programStatus.ts"
-import { applyInstall, installChanges } from "../src/infra/hooks/install.ts"
 import { HOOK_SCRIPT, hookCommand } from "../src/infra/hooks/script.ts"
-import { CLAUDE_HOOKS } from "../src/runtime/providers/claude.ts"
-import { CODEX_HOOKS } from "../src/runtime/providers/codex.ts"
 import { elsewhere } from "../src/runtime/terminal/hooks.ts"
 import { plan, World } from "./harness.ts"
-import { rpcClient } from "./rpcClient.ts"
-import { stopWorldPtyd } from "./terminalWorld.ts"
+import { type HookWorld, pauseFor, setup, worlds } from "./hookWorld.ts"
 
 vi.setConfig({ testTimeout: 60_000 })
 
-const FAKE = join(import.meta.dirname, "fixtures", "fake-terminal-cli.mjs")
-const worlds: Array<World> = []
-afterEach(async () => {
-  for (const w of worlds.splice(0)) {
-    await stopWorldPtyd(w)
-    await w.cleanup()
-  }
-})
-
-type Cli = "claude" | "codex"
 /** Words a hook call carries that C3Code must not keep. */
 const SECRET = "only-in-the-hook-call-73"
 
-const worker = (team: Team) => team.agents["w-api"]!
-
-const setup = async (
-  provider: Cli,
-  options: {
-    readonly install?: boolean
-    readonly access?: "ask"
-    /** Hook calls the program makes before its own first ones. */
-    readonly before?: ReadonlyArray<Readonly<Record<string, unknown>>>
-  } = {},
-) => {
-  const task = { taskId: "api", goal: "goal of api", scope: ["src/api"], doneWhen: "it works", provider }
-  const w = new World({ plan: plan([task]), lifetimeMs: 60_000 })
-  worlds.push(w)
-  const cliLog = join(w.dir, "cli.jsonl")
-  const control = join(w.dir, "control.jsonl")
-  const env = { CLAUDE_CONFIG_DIR: join(w.dir, "claude-config"), CODEX_HOME: join(w.dir, "codex-home"), HOME: w.dir }
-  for (const dir of [env.CLAUDE_CONFIG_DIR, env.CODEX_HOME]) mkdirSync(dir)
-  if (options.install !== false) {
-    for (const hooks of [CLAUDE_HOOKS, CODEX_HOOKS]) {
-      const home = join(w.dir, "c3code")
-      applyInstall(installChanges(hooks.plan(env), home), home)
-    }
-  }
-  const fake = { command: process.execPath, args: [FAKE] }
-  const fakeEnv = {
-    FAKE_CLI_LOG: cliLog,
-    FAKE_CLI_CONTROL: control,
-    FAKE_CLI_HOOKS: provider,
-    FAKE_CLI_BEFORE: JSON.stringify(options.before ?? []),
-  }
-  const server = {
-    extraProviders: { claude: fake, codex: fake },
-    terminal: { workers: { claude: fake, codex: fake }, access: options.access },
-    providerEnv: { claude: fakeEnv, codex: fakeEnv },
-    env,
-  }
-  await w.start(server)
-  const cli = () =>
-    existsSync(cliLog)
-      ? readFileSync(cliLog, "utf8")
-          .split("\n")
-          .filter(Boolean)
-          .map((line) => JSON.parse(line) as Record<string, any>)
-      : []
-  let calls = 0
-  /** Makes the program call its hook, and waits until it has. */
-  const call = async (fields: Readonly<Record<string, unknown>>) => {
-    appendFileSync(control, `${JSON.stringify(fields)}\n`)
-    const line = calls++
-    await w.until(`call ${line}`, () => cli().some((e) => e.event === "control" && e.line === line))
-  }
-  const hook = (hook_event_name: string, fields: Readonly<Record<string, unknown>> = {}) =>
-    call({ hook_event_name, ...fields })
-  /** O5: the worker submits its result, so ending a turn brings no reminder. */
-  const submit = () => call({ run: 'c3code submit "done"' })
-  /** Everything typed into the program. */
-  const input = () =>
-    cli()
-      .filter((e) => e.event === "input")
-      .map((e) => e.data as string)
-      .join("")
-  const type = async (data: string) => {
-    const { launchId } = (await w.team()).agents["w-api"]!
-    await Effect.runPromise(
-      Effect.scoped(
-        Effect.flatMap(rpcClient(w.port, w.userToken), (client) =>
-          client.WriteTerminal({ teamId: "team", agentId: "w-api", launchId: launchId!, data }),
-        ),
-      ),
-    )
-  }
-  const say = (text: string) => w.user({ _tag: "SendToAgent", agentId: "w-api", text })
-  return { w, server, cli, call, hook, input, type, say, worker, submit }
-}
-type T = Awaited<ReturnType<typeof setup>>
+type T = HookWorld
 
 const activity = (t: T, state: string) =>
   t.w.untilTeam(`the worker to be ${state}`, (team) => t.worker(team)?.activity?.state === state)
-const pauseFor = (ms: number) => new Promise((done) => setTimeout(done, ms))
 /** Long enough for a message that may be typed to be typed. */
 const typedByNow = () => pauseFor(700)
 const delivery = (team: Team, text: string) =>
@@ -248,14 +147,14 @@ describe("O4: what must be solved before C3Code types by itself", () => {
     await t.w.begin()
     await activity(t, "working")
     await t.say("wait for the answer")
-    await t.hook("PermissionRequest", { tool_name: "Bash", tool_input: { command: SECRET } })
+    // O6: the file's name is shown to the user and saved; what is written to it is not.
+    await t.act({ file_path: "notes.md", content: SECRET }, { tool_name: "Write", response: SECRET })
     const open = await activity(t, "waiting")
-    expect(t.worker(open).activity).toMatchObject({ waitingFor: "permission", tool: "Bash" })
+    expect(t.worker(open).activity).toMatchObject({ waitingFor: "permission", tool: "Write" })
     await typedByNow()
     expect(t.input()).toBe("")
     // The user answers in the terminal. That key is an answer, not text left in the box.
     await t.type("1")
-    await t.hook("PostToolUse", { tool_name: "Bash", tool_response: { stdout: SECRET } })
     expect(t.worker(await activity(t, "working")).draft).toBe(false)
     await t.hook("Stop")
     await t.w.untilTeam("the message", (x) => delivery(x, "wait for the answer") === "delivered")

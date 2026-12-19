@@ -2,14 +2,26 @@
  * Codex in the chat runtime: its bridge is agents/codex-bridge.ts, its adapter
  * runtime/chat/realAdapters.ts. Only what Codex really does is declared (ARCHITECTURE-PLAN.md
  * 2.1 rule 4). In the chat runtime Codex's app server waits for C3Code's answer to each
- * request, so the gate is "full"; the terminal runtime (Orca route) cannot hold Codex's
- * approvals and must not declare this.
+ * request, so the gate is "full". In a terminal, C3Code answers through Codex's hooks (O6), and
+ * Codex itself decides what to ask about, so this does not hold there.
  */
-import type { Capabilities, HookFact } from "@c3code/contracts"
+import type { ApprovalRequest, Capabilities, HookFact } from "@c3code/contracts"
 import { createHash } from "node:crypto"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { elsewhere, field, type HookDefinition, type HookLaunch, realOrSame } from "../terminal/hooks.ts"
+import type { HookAsk } from "../../app/terminalWatch.ts"
+import { ASKING_HOOK_TIMEOUT_S } from "../../infra/hooks/script.ts"
+import { approvalRequest } from "../chat/adapterKit.ts"
+import {
+  elsewhere,
+  field,
+  type HookDefinition,
+  type HookLaunch,
+  hookReply,
+  inputText,
+  realOrSame,
+  toolInput,
+} from "../terminal/hooks.ts"
 import { type TerminalProgram, withTask } from "../terminal/program.ts"
 
 /** Codex asks by item; its `decline` has no field for a note, so the note is the next message. */
@@ -70,12 +82,60 @@ export const codexHookFact = (payload: unknown, launch: HookLaunch): HookFact | 
   }
 }
 
+/** The files a patch in Codex's own format changes. */
+const patchedFiles = (patch: string) => [
+  ...new Set(
+    [...patch.matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm)].map((match) => match[1]!.trim()),
+  ),
+]
+
+/** O6: the action of a call, as the user sees it. Codex calls every shell command "Bash". */
+export const codexAction = (payload: unknown): ApprovalRequest | null => {
+  const tool = field(payload, "tool_name")
+  const input = toolInput(payload)
+  if (tool === null || input === null) return null
+  const kind = tool === "Bash" ? "command" : tool === "apply_patch" ? "file-change" : "tool"
+  return approvalRequest({
+    kind,
+    tool,
+    command: kind === "command" ? input.command : kind === "tool" ? inputText(input) : null,
+    cwd: field(payload, "cwd"),
+    reason: input.description,
+    files: kind === "file-change" && typeof input.command === "string" ? patchedFiles(input.command) : null,
+  })
+}
+
+/**
+ * O6 (tried on codex-cli 0.174.0): Codex waits for its `PermissionRequest` hook, and shows its
+ * own question only when the hook ends without an answer. Its `PreToolUse` can refuse a command,
+ * also with full access, but not allow one, so in ask mode Codex can still ask about a guarded
+ * command the user has approved; C3Code then answers that with the same approval.
+ */
+export const codexHookAsk = (payload: unknown, launch: HookLaunch): HookAsk | null => {
+  const session = field(payload, "session_id")
+  const request = codexAction(payload)
+  if (request === null || session === null) return null
+  switch (field(payload, "hook_event_name")) {
+    case "PermissionRequest":
+      return field(payload, "permission_mode") === "bypassPermissions" || elsewhere(payload, launch)
+        ? null
+        : { _tag: "Question", open: false, session, request }
+    case "PreToolUse": {
+      const command = toolInput(payload)!.command
+      return request.kind === "command" && typeof command === "string" ? { _tag: "Command", command, request } : null
+    }
+    default:
+      return null
+  }
+}
+
 const CODEX_EVENTS = [
   { name: "SessionStart", timeout: 5 },
   { name: "SessionEnd", timeout: 3 },
   { name: "UserPromptSubmit", timeout: 5 },
-  { name: "PreToolUse", timeout: 5 },
-  { name: "PermissionRequest", timeout: 5 },
+  // O6: these two can wait for the user.
+  { name: "PreToolUse", timeout: ASKING_HOOK_TIMEOUT_S },
+  { name: "PermissionRequest", timeout: ASKING_HOOK_TIMEOUT_S },
   { name: "PostToolUse", timeout: 5 },
   { name: "Stop", timeout: 5 },
   // Codex allows these two at most 3 seconds.
@@ -120,6 +180,9 @@ export const codexHookHash = (event: string, hook: { readonly command: string; r
 export const CODEX_HOOKS: HookDefinition = {
   minVersion: "0.174.0",
   fact: codexHookFact,
+  ask: codexHookAsk,
+  action: codexAction,
+  reply: hookReply(false),
   plan: (env) => {
     const home = env.CODEX_HOME ? realOrSame(env.CODEX_HOME) : join(env.HOME ?? homedir(), ".codex")
     const file = join(home, "hooks.json")

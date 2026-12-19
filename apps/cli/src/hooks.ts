@@ -114,6 +114,9 @@ export const hooksCommand = async (
       say(`${plan.label} then runs it on: ${plan.events.map((e) => e.name).join(", ")}.`)
       if (plan.approvals !== null) say(`  The approvals ${plan.label} asks for are written to ${plan.approvals.file}.`)
     }
+    say("In C3Code's terminals the hook reports what the agent does. It also holds the agent back while you decide:")
+    say("  when its CLI asks for a permission, and before a command on your list (terminal.guarded in the config).")
+    say("  It allows only what you approve. This is not a security boundary.")
     say("Outside C3Code's terminals the hook does nothing. To remove it: pnpm c3code hooks uninstall")
   } else {
     say("C3Code will take its hook out of these global settings:")

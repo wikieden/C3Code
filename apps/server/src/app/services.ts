@@ -14,6 +14,7 @@ import type {
   Rejected,
   TerminalFrame,
   TerminalPosition,
+  TerminalGate,
   UnavailableReason,
 } from "@c3code/contracts"
 
@@ -62,6 +63,8 @@ export class Providers extends Context.Service<
     readonly unavailable: (provider: Provider) => UnavailableReason | null
     /** O5-3: its own CLI can run in a terminal here. */
     readonly terminal: (provider: Provider) => boolean
+    /** O6: what C3Code holds back of an agent in a terminal. */
+    readonly terminalGate: TerminalGate
   }
 >()("c3code/Providers") {}
 

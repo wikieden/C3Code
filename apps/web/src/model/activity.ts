@@ -3,7 +3,7 @@
  * (@c3code/core, `shownActivity`), whether it waits for the user, and what the user can do
  * about messages C3Code holds back. Pure functions: the time is an input.
  */
-import { type Agent, HOOK_SILENCE_MS, type ShownActivity, type Team } from "@c3code/contracts"
+import { type Agent, type Approval, HOOK_SILENCE_MS, type ShownActivity, type Team } from "@c3code/contracts"
 import { mayType, shownActivity } from "@c3code/core/activity"
 
 /**
@@ -17,22 +17,31 @@ export interface TerminalState extends ShownActivity {
   readonly at: string | null
   /** The tool an open question is about, by the CLI's own name. */
   readonly tool: string | null
+  /** O6: the approval the program waits for, which the user can answer in C3Code. */
+  readonly card: Approval | null
+  /** A question is open that only the terminal can answer. */
   readonly needsUser: boolean
 }
 
 const time = (at: string | null) => (at === null ? 0 : Date.parse(at))
 
 /** Null for an agent that does not run in a terminal now. */
-export const terminalState = (agent: Agent, now: number): TerminalState | null => {
+export const terminalState = (
+  agent: Agent,
+  now: number,
+  approvals: ReadonlyArray<Approval> = [],
+): TerminalState | null => {
   if (agent.runtime !== "terminal" || agent.process !== "running") return null
   const shown = shownActivity(agent, now)
   const fromHook = shown.source === "hook"
   const at = fromHook ? agent.activity!.at : shown.source === "terminal" ? agent.programStatus!.at : null
+  const card = approvals.find((a) => a.launchId === agent.launchId && a.state === "pending" && a.ask !== undefined)
   return {
     ...shown,
     at,
+    card: card ?? null,
     tool: fromHook ? agent.activity!.tool : null,
-    needsUser: shown.state === "waiting" && now - time(at) >= ASK_SETTLES_MS,
+    needsUser: card === undefined && shown.state === "waiting" && now - time(at) >= ASK_SETTLES_MS,
   }
 }
 

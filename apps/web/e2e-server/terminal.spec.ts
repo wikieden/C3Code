@@ -312,7 +312,7 @@ test("O3: a chat lead with a worker in a terminal: the worker's own CLI shows in
   await page.getByRole("tab", { name: "进程" }).click()
   const body = page.getByRole("tabpanel")
   await expect(body.locator("[data-gate]")).toHaveAttribute("data-gate", "terminal")
-  await expect(body).toContainText("C3Code 不审批它的命令和改动")
+  await expect(body).toContainText("hook 没有装好，所以 C3Code 不能审批它的命令和改动")
   await expect(body).not.toContainText("都先问你")
   await expect(body).not.toContainText("会询问")
 })

@@ -11,8 +11,10 @@ import { T } from "../text/zh.ts"
 /** The state with its source, for example "空闲 · 来自它的 hook · 14:02". */
 export const activityText = (state: State): string =>
   [
-    T.activity.state(state, state.tool),
-    ...(state.source === "none" || (state.state === "unknown" && state.source === "user")
+    state.card?.ask === undefined
+      ? T.activity.state(state, state.tool)
+      : T.activity.card(state.card.ask, state.card.request.tool),
+    ...(state.card !== null || state.source === "none" || (state.state === "unknown" && state.source === "user")
       ? []
       : [T.activity.source[state.source]]),
     ...(state.at === null ? [] : [T.time(state.at)]),
@@ -21,7 +23,7 @@ export const activityText = (state: State): string =>
 export function TerminalState({ team, agent }: { readonly team: Team; readonly agent: Agent }) {
   const { act, now } = useApp()
   const [busy, setBusy] = useState(false)
-  const state = terminalState(agent, now)
+  const state = terminalState(agent, now, team.approvals)
   if (state === null) return null
   const { launchId } = agent
   const queued = queuedFor(team, agent)

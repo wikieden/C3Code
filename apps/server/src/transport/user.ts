@@ -97,6 +97,7 @@ const RpcHandlers = C3Rpcs.toLayer(
             notices: providers.notices(provider),
             unavailableReason: providers.unavailable(provider),
             terminal: providers.terminal(provider),
+            terminalGate: providers.terminal(provider) ? providers.terminalGate : null,
           })),
         ),
     })

@@ -41,7 +41,11 @@ export const agentRuntimes = (chat: ChatRuntimeOptions, terminal: TerminalConfig
     Effect.gen(function* () {
       const terminals = yield* TerminalHost
       const watch = yield* TerminalWatch
-      const options: TerminalRuntimeOptions = { ...terminal, definitions: (provider) => ADAPTERS[provider].terminal }
+      const options: TerminalRuntimeOptions = {
+        ...terminal,
+        // A hook call names its CLI itself (O6), so the name may be any text.
+        definitions: (provider) => (Object.hasOwn(ADAPTERS, provider) ? ADAPTERS[provider].terminal : undefined),
+      }
       return {
         make: (host) =>
           Effect.gen(function* () {

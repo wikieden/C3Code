@@ -9,6 +9,7 @@ import { Capabilities } from "./capabilities.ts"
 import {
   AgentRuntimeKind,
   ApprovalRequest,
+  TerminalAsk,
   BranchName,
   CommitId,
   FaultReason,
@@ -125,6 +126,8 @@ export const ApprovalView = Schema.Struct({
   request: ApprovalRequest,
   state: ApprovalState,
   note: Schema.NullOr(Schema.String),
+  /** O6: how an agent in a terminal asked. */
+  ask: Schema.optionalKey(TerminalAsk),
 })
 export type Approval = typeof ApprovalView.Type
 

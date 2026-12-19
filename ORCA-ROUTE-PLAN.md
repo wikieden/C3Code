@@ -96,7 +96,7 @@
 **2026-12-16 更新**（见 [AFTER-O4-PLAN.md](AFTER-O4-PLAN.md) 第 5 节，以那里为准）：
 - **D 改了**：MCP 协作工具不删除。对话里的 agent 继续用 MCP，终端里的用 `c3code` 命令，规则只有一套。
 - **默认视图改了**：每个 agent 在启动前选对话或终端，v0.1 里运行中不能切换。O8 分别检查两种运行方式，不再检查切换。
-- **守护命令**：默认清单是推送到 main 或 master、强制推送、`terraform apply`、`terraform destroy`，你可以增减。Codex 0.174.0 的源码里 `PreToolUse` hook 能阻止命令，所以第 9 节 O6 的「Codex 挡不住」要在真实的 Codex 上重新确认。
+- **守护命令**：默认清单是推送到 main 或 master、强制推送、`terraform apply`、`terraform destroy`，你可以增减。Codex 0.174.0 的源码里 `PreToolUse` hook 能阻止命令，已在真实的 Codex 上确认（O6，2026-12-18）：第 9 节 O6 的「Codex 挡不住」不对，两家都能挡住。
 - O5 之前先做 O4 的真实检查。
 
 ## 9. 结合 T3 Code 和 Orca 后加的要求（2026-12-08 批准）
@@ -110,7 +110,7 @@
 | **O3** | 核心只依赖 hook 事件、终端退出和 git 状态，不解析 agent 的输出格式 | 假 CLI 输出任意格式，流程照常 | T3 每个 provider 一类 bug |
 | **O4** | hook 事件先写成带来源的事实；自动批准后不报「需要注意」；**C3Code 不打开 agent 的登录文件**（`~/.claude.json`、`~/.codex/auth.json` 等） | 过期事件被拒绝（R1）；自动批准场景不出提醒；文件访问记录里没有登录文件 | Orca #13600、#10572；T3 2026-11 遥测事件 |
 | **O5** | 消息分「要处理」和「只记录」；只有前者、只在 hook 报告空闲时提示，同一批未读只提示一次；审阅意见可以带文件和行号发回 worker | 10 个心跳 → 提示 0 次；1 个「完成」→ 提示 1 次；行评论送达 | Orca #26767 |
-| **O6** | **守护命令**（决定 G）：完全访问下，清单里的命令仍要批准；Claude 用 PreToolUse hook 挡住；Codex 挡不住，界面说明 | 假 Claude 调守护命令：出卡片；拒绝后不执行 | Orca #13081 |
+| **O6** | **守护命令**（决定 G）：完全访问下，清单里的命令仍要批准；Claude 和 Codex 都用 PreToolUse hook 挡住（原来写「Codex 挡不住」，O6 确认能挡住） | 假 Claude 调守护命令：出卡片；拒绝后不执行 | Orca #13081 |
 | **O7** | Electron 主进程不做重活 | 桌面 e2e：server 或 ptyd 忙时窗口仍然响应 | Orca #53209 |
 | **docs** | 不做任何遥测（决定 H）；全局 hook 改了哪些文件、怎样卸载；支持范围：Claude + Codex、macOS、本机 | 检查 server 和 app 没有对外发统计的代码 | T3 #4123 |
 

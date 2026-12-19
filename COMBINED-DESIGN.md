@@ -100,5 +100,5 @@
 
 - **E**：第 1 节现在就并进计划：[ORCA-ROUTE-PLAN.md](ORCA-ROUTE-PLAN.md) 第 9 节、[ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md) 第 11 节；成为 v0.1 发布条件的一部分。第 3 节（四个机制和配方）放到 v0.1 之后的里程碑。
 - **F**：先服务 Web / 后端开发者；机制 2 的「独占资源」先把设计定好（事实的格式、排队规则），实现放到 v0.1 之后。
-- **G**：做守护命令：完全访问下，清单里的命令仍要批准；Claude 用 PreToolUse hook 挡住；Codex 目前挡不住，界面和 limitations.md 说明。放进 O6。
+- **G**：做守护命令：完全访问下，清单里的命令仍要批准；Claude 用 PreToolUse hook 挡住；Codex 目前挡不住，界面和 limitations.md 说明。放进 O6。（O6 更正，2026-12-18：Codex 0.174.0 也能挡住，两家都做了。）
 - **H**：不做任何遥测；写进 docs 和 v0.1 的检查。

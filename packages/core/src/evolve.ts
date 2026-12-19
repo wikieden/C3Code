@@ -247,6 +247,7 @@ export const evolve = (team: Team, event: Event): Team => {
             request: event.request,
             state: "pending",
             note: null,
+            ...(event.ask === undefined ? {} : { ask: event.ask }),
           },
         ],
       }
