@@ -69,6 +69,18 @@ export const collect = (client: PtydClient, terminalId: string) => {
   return seen
 }
 
-/** Resident memory of a process in kilobytes. */
-export const rss = (pid: number) =>
-  Number(execFileSync("ps", ["-o", "rss=", "-p", String(pid)], { encoding: "utf8" }).trim())
+/**
+ * Memory a process holds, in kilobytes: on macOS, what `footprint` counts as dirty (the number
+ * Activity Monitor shows) or reclaimable (freed by the process, not yet taken back by macOS; it
+ * moves there from dirty some 15 to 30 seconds later). Not `ps`'s resident memory: on a busy machine macOS
+ * takes unchanged pages out of it (seen: 132 MB to 82 MB while ptyd held the same), which fakes
+ * growth or hides it.
+ */
+export const heldMemory = (pid: number): number => {
+  if (process.platform !== "darwin")
+    return Number(execFileSync("ps", ["-o", "rss=", "-p", String(pid)], { encoding: "utf8" }).trim())
+  const report = execFileSync("footprint", ["-p", String(pid), "-f", "bytes"], { encoding: "utf8" })
+  const total = /^\s*(\d+) B\s+\d+ B\s+(\d+) B\s+\d+\s+TOTAL/m.exec(report)
+  if (total === null) throw new Error(`footprint gave no total for ${pid}: ${report}`)
+  return Math.round((Number(total[1]) + Number(total[2])) / 1024)
+}
