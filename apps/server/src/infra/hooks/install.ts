@@ -279,7 +279,11 @@ const approvalsOf = (plan: HookPlan, hooks: Readonly<Record<string, ReadonlyArra
 
 /** What `install` remembers about each file it changed, in C3Code's folder. */
 interface Record_ {
-  /** SHA-256 of the file as `install` left it. */
+  /**
+   * SHA-256 of the file as `install` left it, while the only difference from the copy is ours.
+   * A second install over the user's own changes keeps the old one, which no longer matches:
+   * putting the copy back would lose those changes.
+   */
   readonly after: string
   /** The copy of the file before C3Code, or null when there was none. */
   readonly backup: string | null
@@ -396,7 +400,8 @@ export const applyInstall = (changes: ReadonlyArray<FileChange>, dir: string) =>
     const known = Object.hasOwn(records, change.path) ? records[change.path] : undefined
     const backup = known !== undefined ? known.backup : change.before === null ? null : backUp(change.path)
     // Saved first, so a file C3Code changed is never without its record.
-    writeRecords(dir, { ...records, [change.path]: { after: sha(change.after!), backup } })
+    const edited = known !== undefined && (change.before === null || known.after !== sha(change.before))
+    writeRecords(dir, { ...records, [change.path]: { after: edited ? known.after : sha(change.after!), backup } })
     replace(change.path, change.after!)
   }
 }
