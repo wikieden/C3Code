@@ -11,7 +11,7 @@
  * `<state>/<agent>.<launch>.report.json`, which the test reads.
  */
 import { randomUUID } from "node:crypto"
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs"
 import { basename, join } from "node:path"
 import { createInterface } from "node:readline"
 import { makeMcpClient } from "../../sim/mcp.ts"
@@ -44,8 +44,12 @@ let token: string | null = null
 let mcpUrl: string | null = null
 let mcp: ReturnType<typeof makeMcpClient> | null = null
 
-const report = (extra: Record<string, unknown>) =>
-  writeFileSync(reportPath, JSON.stringify({ file: basename(file), level, step: at, steps: steps.length, ...extra }))
+/** Put in place in one step: the test reads the reports while the players still run. */
+const report = (extra: Record<string, unknown>) => {
+  const text = JSON.stringify({ file: basename(file), level, step: at, steps: steps.length, ...extra })
+  writeFileSync(`${reportPath}.tmp`, text)
+  renameSync(`${reportPath}.tmp`, reportPath)
+}
 
 const fail = (difference: Difference | string) => {
   report({ mismatch: difference })
