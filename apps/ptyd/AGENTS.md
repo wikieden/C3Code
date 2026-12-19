@@ -17,10 +17,15 @@ ptyd holds every agent's terminal, so terminals outlive the server and the deskt
   - at most 16 exited terminals are kept;
   - a client with more than 16 MiB of unread output is disconnected and must attach again;
   - a program that cannot start is reported once and never started again by ptyd.
-- **Memory.** ptyd runs with `--max-semi-space-size=1` (`PTYD_NODE_FLAGS` in `src/client.ts`). Without it, V8 keeps enlarging its young generation under steady output: resident memory grew 45% in 2 minutes while the heap after collection stayed flat. `test/soak.test.ts` runs 10 busy agents for 20 seconds in every check. For the plan's full hour, run:
+- **Memory.** ptyd runs with `--max-semi-space-size=1` (`PTYD_NODE_FLAGS` in `src/client.ts`). Without it, V8 keeps enlarging its young generation under steady output: resident memory grew 45% in 2 minutes while the heap after collection stayed flat. `test/soak.test.ts` runs 10 busy agents for 20 seconds in every check; at most 10% over the baseline. For the plan's full hour, run:
   ```bash
   C3_SOAK_MS=3600000 pnpm --filter @c3code/ptyd exec vitest run test/soak.test.ts
   ```
+  How it measures, and why (2026-12-18, measured on Node 24.22.3 and 26.13.1):
+  - Both readings come right after a forced collection (`test/fixtures/memory-probe.mjs`). ptyd's live memory is flat, but V8 lets garbage gather between full collections: usually 8 MB, and 20 MB when it skips the early one. The earlier test read `ps` after 5 and 20 seconds, so a skipped collection looked like 10% growth.
+  - It reads macOS's `footprint`, not `ps`. On a busy machine macOS pages out unchanged memory: `ps` fell from 132 MB to 82 MB while ptyd held the same.
+  - A forced collection hides a growing young generation, so its size is checked by itself (2 MB with `PTYD_NODE_FLAGS`, 26 to 64 MB without).
+  - Change the test only with a leak planted in `src/daemon.ts` to prove that it still fails.
 - **node-pty 1.1.0** (installed with the user's OK, 2026-12-09):
   - Its install scripts never run (`pnpm-workspace.yaml`). It loads the prebuilt binary from its own `prebuilds/` folder.
   - Its macOS `spawn-helper` is shipped without the execute bit. ptyd sets that bit at startup (`src/spawnHelper.ts`); otherwise every terminal fails with "posix_spawnp failed".
