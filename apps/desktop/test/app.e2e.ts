@@ -11,8 +11,12 @@ import { dirname, join, resolve } from "node:path"
 import { _electron, type ElectronApplication } from "playwright-core"
 import { afterEach, beforeAll, describe, expect, it } from "vitest"
 import { plan, task, World } from "../../server/test/harness.ts"
-import { openTerminal, startTestPtyd } from "../../server/test/terminalWorld.ts"
-import { isUp, readConfig } from "../src/server.ts"
+import { listProcesses } from "../../server/src/infra/processes.ts"
+import { setup } from "../../server/test/hookWorld.ts"
+import { openTerminal, ptydSocket, startTestPtyd } from "../../server/test/terminalWorld.ts"
+import { findPtyd } from "../../ptyd/src/client.ts"
+import { QUIT } from "../src/pages.ts"
+import { isUp, readConfig, recordPath } from "../src/server.ts"
 
 const APP = resolve(import.meta.dirname, "..")
 const ROOT = resolve(APP, "../..")
@@ -92,8 +96,26 @@ const launch = async (configPath: string, packaged = false) => {
       return Promise.resolve()
     }
   })
+  // The system's question box cannot be clicked from a test: what it asks is noted, and answered.
+  await app.evaluate(({ dialog }) => {
+    const asked: Array<string> = []
+    const box = { asked, answer: -1 }
+    Object.assign(globalThis, { box })
+    dialog.showMessageBox = ((...args: ReadonlyArray<{ readonly message?: string }>) => {
+      asked.push(args.at(-1)?.message ?? "")
+      return Promise.resolve({ response: box.answer, checkboxChecked: false })
+    }) as unknown as typeof dialog.showMessageBox
+  })
   return app
 }
+
+type Box = { readonly asked: ReadonlyArray<string>; answer: number }
+/** What the app asked the user until now. */
+const asked = (app: ElectronApplication) =>
+  app.evaluate(() => (globalThis as unknown as { readonly box: Box }).box.asked)
+/** How its next questions are answered. */
+const willAnswer = (app: ElectronApplication, answer: number) =>
+  app.evaluate((_, n) => void ((globalThis as unknown as { readonly box: Box }).box.answer = n), answer)
 
 /** The links the app handed to the system browser. */
 const openedLinks = (app: ElectronApplication) =>
@@ -136,8 +158,11 @@ describe("the desktop app", () => {
     const config = readConfig(t.path)
     if ("problem" in config) throw new Error(config.problem)
     expect(await isUp(config)).toBe(true)
+    expect(existsSync(recordPath(t.path))).toBe(true)
+    // No agent runs, so nothing is asked: a question would be answered with no button.
     await quit(app)
     expect(await isUp(config)).toBe(false)
+    expect(existsSync(recordPath(t.path))).toBe(false)
   })
 
   it("uses a server that is already running, and leaves it running", async () => {
@@ -248,5 +273,164 @@ describe("the desktop app", () => {
     if ("problem" in config) throw new Error(config.problem)
     await quit(app)
     expect(await isUp(config)).toBe(false)
+  })
+})
+
+/**
+ * O7: a team whose lead works in chat and whose worker works in a terminal, run by the app's own
+ * server. The fake CLI and the hook use temporary settings folders.
+ */
+const withAgents = async (packaged: boolean) => {
+  const t = await setup("claude")
+  await t.w.killServer()
+  const path = join(t.w.dir, "config.json")
+  const config = JSON.parse(readFileSync(path, "utf8")) as { webDir?: string; providerEnv: Record<string, object> }
+  config.webDir = join(ROOT, "apps/web/dist")
+  for (const name of ["claude", "codex"]) config.providerEnv[name] = { ...config.providerEnv[name], ...t.server.env }
+  writeFileSync(path, JSON.stringify(config))
+  const at = readConfig(path)
+  if ("problem" in at) throw new Error(at.problem)
+  const app = await launch(path, packaged)
+  const page = await app.firstWindow()
+  await page.waitForURL(t.w.url("/"), { timeout: 150_000 })
+  const signIn = async () => (t.w.userToken = await t.w.exchange(readFileSync(t.w.tokenPath, "utf8")))
+  await signIn()
+  await t.w.begin()
+  await t.w.untilTeam("the worker to work", (x) => x.agents["w-api"]?.activity?.state === "working")
+  const serverPid = (JSON.parse(readFileSync(recordPath(path), "utf8")) as { readonly pid: number }).pid
+  const launches = Object.values((await t.w.team()).agents).map((a) => a.launchId)
+  const programs = async () => (await listProcesses())!.filter((p) => p.marker !== null && launches.includes(p.marker))
+  const end = async () => {
+    try {
+      process.kill(serverPid, "SIGCONT")
+      process.kill(serverPid, "SIGKILL")
+    } catch {
+      // Stopped by the app, as it should be.
+    }
+  }
+  return { t, path, at, app, page, serverPid, programs, signIn, end }
+}
+
+const openWorkersTerminal = async (page: Awaited<ReturnType<ElectronApplication["firstWindow"]>>) => {
+  await page.locator("nav").getByRole("button", { name: "build the thing" }).click()
+  await page
+    .locator(".strip")
+    .getByRole("button", { name: /goal of api/ })
+    .click()
+  await page.getByRole("tab", { name: "终端" }).click()
+  await page.locator("[data-terminal=live]").waitFor()
+}
+
+/** How long it took, in milliseconds. */
+const timed = async (what: () => Promise<unknown>) => {
+  const begin = Date.now()
+  await what()
+  return Date.now() - begin
+}
+
+describe("O7: quitting while agents run", () => {
+  it("the packaged app: they go on without it, it finds them again, and stops them when asked to", async () => {
+    const a = await withAgents(true)
+    const { t } = a
+    try {
+      const before = await a.programs()
+      expect(before.length).toBeGreaterThanOrEqual(2)
+
+      // Cancelled: the app stays, and so does everything else.
+      await willAnswer(a.app, QUIT.cancel)
+      await a.app.evaluate(({ app: electronApp }) => electronApp.quit())
+      await expect.poll(() => asked(a.app), { timeout: 10_000 }).toHaveLength(1)
+      expect((await asked(a.app))[0]).toContain("还有 2 个 agent 在运行")
+      await a.page.waitForTimeout(500)
+      expect(await isUp(a.at)).toBe(true)
+
+      await willAnswer(a.app, QUIT.goOn)
+      await quit(a.app)
+      expect(await isUp(a.at)).toBe(true)
+      expect((await a.programs()).map((p) => p.pid).toSorted()).toEqual(before.map((p) => p.pid).toSorted())
+      // The team really goes on: the worker hands in its result and gets a message while no app runs.
+      await t.submit()
+      await t.hook("Stop")
+      await t.say("still there?")
+      await t.w.until("C3Code to type in the terminal", () => t.input().includes("1 new message from C3Code (user)"))
+
+      const again = await launch(a.path, true)
+      const page = await again.firstWindow()
+      await page.waitForURL(t.w.url("/"), { timeout: 60_000 })
+      await openWorkersTerminal(page)
+      await page.getByRole("textbox", { name: "终端输入" }).focus()
+      await page.keyboard.type("typed after reopening")
+      await t.w.until("the typing in the same program", () => t.input().includes("typed after reopening"))
+      expect(t.cli().filter((e) => e.event === "start")).toHaveLength(1)
+      if (SHOTS !== undefined) await page.screenshot({ path: join(SHOTS, "desktop-reopened.png") })
+
+      await willAnswer(again, QUIT.stop)
+      await quit(again)
+      expect(await isUp(a.at)).toBe(false)
+      expect(await a.programs()).toEqual([])
+      expect(await findPtyd(ptydSocket(t.w))).toBeNull()
+      expect(existsSync(recordPath(a.path))).toBe(false)
+      const log = readFileSync(join(dirname(a.path), "logs", "desktop-server.log"), "utf8")
+      expect(log.split("starting the server").length - 1).toBe(1)
+    } finally {
+      await a.end()
+    }
+  })
+
+  it("the window answers while the server is busy, and the app can still quit and come back", async () => {
+    const a = await withAgents(false)
+    const { t } = a
+    try {
+      await openWorkersTerminal(a.page)
+      // Stopped by the system, the server is as busy as it can be: it answers nothing.
+      process.kill(a.serverPid, "SIGSTOP")
+      const slowest = async () => {
+        let most = 0
+        for (let i = 0; i < 10; i++) {
+          most = Math.max(most, await timed(() => a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows())))
+          most = Math.max(most, await timed(() => a.page.getByRole("tab").first().click()))
+          most = Math.max(most, await timed(() => a.page.getByRole("tab", { name: "终端" }).click()))
+        }
+        return most
+      }
+      expect(await slowest()).toBeLessThan(1_000)
+
+      // It cannot say what runs, so the user is asked; meanwhile the window still answers.
+      await willAnswer(a.app, QUIT.cancel)
+      await a.app.evaluate(({ app: electronApp }) => electronApp.quit())
+      expect(await slowest()).toBeLessThan(1_000)
+      await expect.poll(() => asked(a.app), { timeout: 10_000 }).toHaveLength(1)
+      expect((await asked(a.app))[0]).toContain("没有回答")
+      await willAnswer(a.app, QUIT.goOn)
+      await quit(a.app)
+
+      // Opened while its server is still busy: it waits for that one, and starts no other.
+      const again = await launch(a.path)
+      const page = await again.firstWindow()
+      await page.getByText("正在连接仍在后台运行的 server").waitFor({ timeout: 30_000 })
+      await page.waitForTimeout(3_000)
+      process.kill(a.serverPid, "SIGCONT")
+      await page.waitForURL(t.w.url("/"), { timeout: 30_000 })
+      expect((await a.programs()).length).toBeGreaterThanOrEqual(2)
+      await willAnswer(again, QUIT.stop)
+      await quit(again)
+      expect(await a.programs()).toEqual([])
+    } finally {
+      await a.end()
+    }
+  })
+
+  it("its server is gone: the terminals it left are asked about, and can be stopped", async () => {
+    const a = await withAgents(false)
+    try {
+      process.kill(a.serverPid, "SIGKILL")
+      await a.page.getByText("C3Code 的 server 已停止").waitFor({ timeout: 15_000 })
+      await willAnswer(a.app, QUIT.stop)
+      await quit(a.app)
+      expect(await a.programs()).toEqual([])
+      expect(await findPtyd(ptydSocket(a.t.w))).toBeNull()
+    } finally {
+      await a.end()
+    }
   })
 })

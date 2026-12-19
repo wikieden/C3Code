@@ -390,6 +390,25 @@ export const installChanges = (plan: HookPlan, dir: string): ReadonlyArray<FileC
   return changes
 }
 
+/** Where `applyInstall` copies a file before its first change, or null when it makes no copy. */
+export const copyOf = (change: FileChange, dir: string): string | null =>
+  change.before === null || Object.hasOwn(readRecords(dir), change.path) ? null : `${change.path}.pre-c3code`
+
+/** What happens to the script itself when these plans are installed or taken out. */
+export const scriptChange = (
+  action: "install" | "uninstall",
+  plans: ReadonlyArray<HookPlan>,
+  dir: string,
+): "created" | "changed" | "removed" | null => {
+  const now = read(scriptPath(dir))
+  if (action === "install") return now === null ? "created" : now === HOOK_SCRIPT ? null : "changed"
+  if (now === null) return null
+  const taken = new Set(plans.flatMap(filesOf))
+  return Object.keys(readRecords(dir)).every((path) => taken.has(path)) ? "removed" : null
+}
+
+const filesOf = (plan: HookPlan) => [plan.file, ...(plan.approvals === null ? [] : [plan.approvals.file])]
+
 /** Writes the script and the changes. Call only after the user agreed to them. */
 export const applyInstall = (changes: ReadonlyArray<FileChange>, dir: string) => {
   mkdirSync(join(dir, "agent-hooks"), { recursive: true, mode: 0o700 })
@@ -455,7 +474,7 @@ export const applyUninstall = (
     else replace(change.path, change.after)
   }
   const records: Record<string, Record_> = { ...readRecords(dir) }
-  for (const path of plans.flatMap((p) => [p.file, ...(p.approvals === null ? [] : [p.approvals.file])])) {
+  for (const path of plans.flatMap(filesOf)) {
     const backup = Object.hasOwn(records, path) ? records[path]!.backup : null
     if (backup !== null && existsSync(backup)) {
       if (read(backup) === read(path)) rmSync(backup)

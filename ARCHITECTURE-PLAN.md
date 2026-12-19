@@ -326,6 +326,15 @@ A1–A6 只搬代码、换导入，不改行为；R1–R3 是改行为的加固�
 - **界面**：卡片写明终端里是不是也开着、为什么问、符合哪一条；面板和启动前的提示按权限模式和 hook 是否装好写明能做什么，`ProviderInfo.terminalGate` 给出模式和清单。
 - **测试**：`o6-guard.test.ts`（命令的各种写法）、`o6-rules.test.ts`（规则，两家的 hook 内容怎样读，粗略判断）、`o6-asks.test.ts`（真实 server、ptyd、hook 脚本和安装器，假 CLI 照真实程序的行为做：批准、拒绝后没有运行、终端先答、Esc、server 重启、没有 server、旧的 hook），浏览器测试 `asks.spec.ts`（Chromium、WebKit）。还没有和真实模型一起运行。
 
+**O7 桌面 app（2026-12-18，分支 o7-desktop）**：
+
+- **退出**：app 问 server 有几个 agent 在运行（`GET /user/running`，`app/running.ts`；终端以 ptyd 的清单为准）。有，或者问不到，就问你；没有就直接停止。
+- **让它们继续**（你的决定）：server 用自己的会话启动，app 退出后它不受影响。配置文件旁边的 `config.json.server` 记着进程号、启动时间和当时的配置；重新打开的 app 用进程号加启动时间认出自己的 server，接上它，下次退出时仍然会问。
+- **停止**：先停 server，再由 `src/endTerminals.ts`（单独的进程）停止每个终端里的程序和它们留下的子进程，最后停 ptyd。团队的状态不动，下次启动时变为「已中断」，由你决定。server 意外退出后也能这样停止留下的终端。
+- **hook**：`ListHooks`、`PlanHooks`、`ApplyHooks`（`runtime/terminal/agentHooks.ts`）用和命令行同一个安装程序。`PlanHooks` 给出要改的文件和一个指纹，`ApplyHooks` 只做指纹相同的改动，否则拒绝。只有用户的会话能调用。
+- **主进程不做重活**：查询、停止终端、读登录 shell 都在别的进程里；日志只读最后 20 KB。
+- 测试：打包后的 app 退出再打开，同一个程序还在、能继续输入；把 server 暂停（SIGSTOP）后，窗口和退出都照常；server 被杀后留下的终端能停止；停止后没有留下进程。
+
 A1–A5 在 O1 之前做（决定 B）；R1–R3 建议也放在 O1 之前，最晚 R1 要在 O4 之前；A6 可以和 O5 一起做。之后 Orca 路线的 O1–O7 直接接在这些端口上：O1 ptyd 是新进程（2.1 第 5 条），O3–O4 是「终端运行」（第 4、6 条，O4 依赖 R1），O5 是 mailbox + agent 命令端点，O6 走 approvals。
 
 ## 7. 和 T3 Code、Orca 的对比

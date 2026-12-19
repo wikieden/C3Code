@@ -18,17 +18,10 @@ export const ConfirmStopAgent = ({ who, ...props }: ConfirmProps & { readonly wh
   <Confirm {...props} text={{ ...T.confirmStopAgent, title: T.confirmStopAgent.title(who) }} />
 )
 
-function Confirm({
-  open,
-  onCancel,
-  onConfirm,
-  text,
-}: ConfirmProps & {
-  readonly text: { readonly title: string; readonly body: string; readonly confirm: string; readonly cancel: string }
-}) {
+/** Shows a native modal dialog while `open`, and gives focus back when it closes. */
+export const useModal = (open: boolean) => {
   const ref = useRef<HTMLDialogElement>(null)
   const back = useRef<HTMLElement | null>(null)
-  const id = useId()
   useEffect(() => {
     const dialog = ref.current
     if (dialog === null) return
@@ -41,6 +34,19 @@ function Confirm({
       back.current?.focus()
     }
   }, [open])
+  return ref
+}
+
+function Confirm({
+  open,
+  onCancel,
+  onConfirm,
+  text,
+}: ConfirmProps & {
+  readonly text: { readonly title: string; readonly body: string; readonly confirm: string; readonly cancel: string }
+}) {
+  const ref = useModal(open)
+  const id = useId()
   return (
     <dialog
       ref={ref}

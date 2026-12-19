@@ -161,7 +161,13 @@ export class World {
     rmSync(this.tokenPath, { force: true })
     this.output = ""
     const child = spawn(process.execPath, [join(root, "src/main.ts"), join(this.dir, "config.json")], {
-      env: { PATH: process.env.PATH ?? "", ...options.env },
+      env: {
+        PATH: process.env.PATH ?? "",
+        // O7: the interface can change the CLIs' settings, so a test never points at the user's own.
+        CLAUDE_CONFIG_DIR: join(this.dir, "claude-config"),
+        CODEX_HOME: join(this.dir, "codex-home"),
+        ...options.env,
+      },
       stdio: ["ignore", "pipe", "pipe"],
       detached: options.ownGroup === true,
     })

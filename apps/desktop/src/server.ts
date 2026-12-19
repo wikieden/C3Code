@@ -13,9 +13,25 @@
  *   the PATH, which can be older than C3Code supports.
  * - A server that is already running (started in a terminal) is used, and left running on quit:
  *   the app stops only what it started.
+ * - O7: the app's own server can outlive it (the user's choice on quit). A file next to the
+ *   config says which process it is, so the app opened again knows it as its own.
+ * - Nothing here blocks: the Electron main process must answer the window while the server or
+ *   a program is slow (Orca #53209). Slow work runs in other processes.
  */
-import { type ChildProcess, spawn } from "node:child_process"
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, writeSync } from "node:fs"
+import { execFile, spawn } from "node:child_process"
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs"
 import { join } from "node:path"
 
 /** Must match apps/server/src/transport/Security.ts and files.ts (test/server.test.ts checks). */
@@ -25,6 +41,8 @@ export const LAUNCH_CREDENTIAL_FILE = "launch-credential"
 export interface DesktopConfig {
   readonly port: number
   readonly dataDir: string
+  /** Where the server's ptyd listens: the same default as the server's (test/server.test.ts checks). */
+  readonly ptydSocket: string
 }
 
 /** The parts of config.json the app needs, or why it cannot be used. Never prints a value. */
@@ -36,11 +54,16 @@ export const readConfig = (path: string): DesktopConfig | { readonly problem: st
   } catch {
     return { problem: `${path} 不是有效的 JSON。` }
   }
-  const config = parsed as { port?: unknown; dataDir?: unknown }
+  const config = parsed as { port?: unknown; dataDir?: unknown; ptydSocket?: unknown }
   if (typeof config.port !== "number" || !Number.isInteger(config.port) || config.port < 1 || config.port > 65535)
     return { problem: `${path} 里没有有效的 "port"。` }
   if (typeof config.dataDir !== "string" || config.dataDir === "") return { problem: `${path} 里没有 "dataDir"。` }
-  return { port: config.port, dataDir: config.dataDir }
+  const { port, dataDir, ptydSocket } = config
+  return {
+    port,
+    dataDir,
+    ptydSocket: typeof ptydSocket === "string" ? ptydSocket : join(dataDir, "ptyd", "ptyd.sock"),
+  }
 }
 
 /** Only 127.0.0.1: `localhost` would get a separate cookie (as `pnpm c3code open`). */
@@ -138,11 +161,16 @@ export const readLoginShell = (root: string, home: string, timeoutMs = 90_000) =
     })
   })
 
+/** The C3Code server this app started, now or before it was last quit. */
 export interface Started {
-  readonly child: ChildProcess
-  /** Set when the process has exited: its code, or the signal that ended it. */
+  readonly pid: number | null
+  /** The Node and the checkout it runs from, for endTerminals. */
+  readonly node: string
+  readonly root: string
+  /** Set when the process has exited: its code, or the signal that ended it (both null when not known). */
   readonly exited: () => { readonly code: number | null; readonly signal: string | null } | null
   readonly whenExited: Promise<void>
+  readonly kill: (signal: "SIGTERM" | "SIGKILL") => void
 }
 
 /** Starts `node <root>/apps/server/src/main.ts <config>`, its output appended to `logPath` (0600). */
@@ -160,8 +188,10 @@ export const startServer = (options: {
   const child = spawn(
     options.node,
     [options.main ?? join(options.root, "apps/server/src/main.ts"), options.configPath],
-    { cwd: options.root, env: { ...options.env }, stdio: ["ignore", log, log] },
+    // Its own session, so it can go on when the app quits.
+    { cwd: options.root, env: { ...options.env }, stdio: ["ignore", log, log], detached: true },
   )
+  child.unref()
   closeSync(log)
   let result: { code: number | null; signal: string | null } | null = null
   const whenExited = new Promise<void>((resolve) => {
@@ -174,7 +204,15 @@ export const startServer = (options: {
       resolve()
     })
   })
-  return { child, exited: () => result, whenExited }
+  const { node, root } = options
+  return {
+    pid: child.pid ?? null,
+    node,
+    root,
+    exited: () => result,
+    whenExited,
+    kill: (signal) => void child.kill(signal),
+  }
 }
 
 /**
@@ -183,11 +221,156 @@ export const startServer = (options: {
  */
 export const stopServer = async (started: Started, graceMs = 20_000) => {
   if (started.exited() !== null) return
-  started.child.kill("SIGTERM")
-  const timer = setTimeout(() => started.child.kill("SIGKILL"), graceMs)
+  started.kill("SIGTERM")
+  const timer = setTimeout(() => started.kill("SIGKILL"), graceMs)
   await started.whenExited
   clearTimeout(timer)
 }
+
+// ---- O7: a server that goes on without the app ---------------------------------------------
+
+/** Next to the config, which is what the app is opened with: the port and folders in it may change. */
+export const recordPath = (configPath: string) => `${configPath}.server`
+
+interface ServerRecord {
+  readonly pid: number
+  /** When the process started, as `ps` gives it: a pid alone may belong to another program by now. */
+  readonly startTime: string
+  readonly node: string
+  readonly root: string
+  /** What the server was started with; the config may have changed since. */
+  readonly config: DesktopConfig
+}
+
+/** When this process started, or null when there is none. */
+export const startTimeOf = (pid: number) =>
+  new Promise<string | null>((resolve) => {
+    const env = { LC_ALL: "C", TZ: "UTC" }
+    execFile("/bin/ps", ["-o", "lstart=", "-p", String(pid)], { env, timeout: 5_000 }, (error, stdout) => {
+      const text = stdout.trim().replace(/\s+/g, " ")
+      resolve(error !== null || text === "" ? null : text)
+    })
+  })
+
+/** Remembers the server this app just started. */
+export const saveRecord = async (configPath: string, config: DesktopConfig, started: Started) => {
+  if (started.pid === null) return
+  const startTime = await startTimeOf(started.pid)
+  if (startTime === null || started.exited() !== null) return
+  const record: ServerRecord = { pid: started.pid, startTime, node: started.node, root: started.root, config }
+  const next = `${recordPath(configPath)}.tmp`
+  writeFileSync(next, `${JSON.stringify(record)}\n`, { mode: 0o600 })
+  renameSync(next, recordPath(configPath))
+}
+
+export const removeRecord = (configPath: string) => rmSync(recordPath(configPath), { force: true })
+
+const readRecord = (configPath: string): ServerRecord | null => {
+  try {
+    const { pid, startTime, node, root, config } = JSON.parse(
+      readFileSync(recordPath(configPath), "utf8"),
+    ) as ServerRecord
+    const texts = [startTime, node, root, config.dataDir, config.ptydSocket]
+    const whole = [pid, config.port].every((n) => Number.isInteger(n) && n > 1)
+    return whole && texts.every((t) => typeof t === "string" && t !== "")
+      ? { pid, startTime, node, root, config }
+      : null
+  } catch {
+    return null
+  }
+}
+
+const isAlive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The server an earlier run of this app started and left running, or null. Only the very
+ * process that was recorded counts: the same pid and start time.
+ */
+export const findOwnServer = async (
+  configPath: string,
+): Promise<{ readonly started: Started; readonly config: DesktopConfig } | null> => {
+  const record = readRecord(configPath)
+  if (record === null || (await startTimeOf(record.pid)) !== record.startTime) return null
+  const { pid, node, root, config } = record
+  let gone = false
+  // Not this process's child, so its exit is not reported: it is looked for.
+  const whenExited = new Promise<void>((resolve) => {
+    const timer = setInterval(() => {
+      if (isAlive(pid)) return
+      clearInterval(timer)
+      gone = true
+      resolve()
+    }, 500)
+    timer.unref()
+  })
+  const kill = (signal: "SIGTERM" | "SIGKILL") => {
+    if (!gone && isAlive(pid)) process.kill(pid, signal)
+  }
+  return {
+    config,
+    started: { pid, node, root, exited: () => (gone ? { code: null, signal: null } : null), whenExited, kill },
+  }
+}
+
+export interface RunningAgents {
+  readonly chat: number
+  readonly terminal: number
+}
+
+const isCount = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0
+
+/** How many agents the server runs, or null when it does not say in time. */
+export const runningAgents = async (config: DesktopConfig, timeoutMs = 4_000): Promise<RunningAgents | null> => {
+  try {
+    const signal = AbortSignal.timeout(timeoutMs)
+    const credential = readFileSync(join(config.dataDir, LAUNCH_CREDENTIAL_FILE), "utf8").trim()
+    const session = await fetch(`${baseUrl(config)}/auth/session`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${credential}` },
+      signal,
+    })
+    const { token } = (await session.json()) as { token: string }
+    const answer = await fetch(`${baseUrl(config)}/user/running`, {
+      headers: { authorization: `Bearer ${token}` },
+      signal,
+    })
+    const { chat, terminal } = (await answer.json()) as RunningAgents
+    return answer.ok && isCount(chat) && isCount(terminal) ? { chat, terminal } : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The terminals without a server (apps/server/src/endTerminals.ts, in a process of its own):
+ * how many programs run in them ("count"), or ends them all and says how many could not be
+ * ended ("stop"). Null when it could not be found out.
+ */
+export const endTerminals = (
+  from: { readonly node: string; readonly root: string },
+  socket: string,
+  action: "count" | "stop",
+) =>
+  new Promise<number | null>((resolve) => {
+    const args = [join(from.root, "apps/server/src/endTerminals.ts"), socket, action]
+    execFile(from.node, args, { cwd: from.root, timeout: 40_000 }, (error, stdout) => {
+      if (error !== null) return resolve(null)
+      try {
+        const answer = JSON.parse(stdout) as { running?: unknown; left?: unknown }
+        const n = action === "count" ? answer.running : answer.left
+        resolve(isCount(n) ? n : null)
+      } catch {
+        resolve(null)
+      }
+    })
+  })
 
 /** Waits until the server answers, or it exits, or the time is up. */
 export const waitUntilUp = async (config: DesktopConfig, started: Started | null, timeoutMs = 60_000) => {
@@ -200,10 +383,18 @@ export const waitUntilUp = async (config: DesktopConfig, started: Started | null
   return false
 }
 
-/** The last lines of the server's log, for the page shown when it does not start. */
+const TAIL_BYTES = 20_000
+
+/** The last lines of the server's log, for the page shown when it does not start. Reads only its end. */
 export const logTail = (logPath: string, lines = 30) => {
   if (!existsSync(logPath)) return ""
-  const size = statSync(logPath).size
-  const text = readFileSync(logPath, "utf8").slice(Math.max(0, size - 20_000))
-  return text.split("\n").slice(-lines).join("\n")
+  const file = openSync(logPath, "r")
+  try {
+    const { size } = fstatSync(file)
+    const buffer = Buffer.alloc(Math.min(size, TAIL_BYTES))
+    const read = readSync(file, buffer, 0, buffer.length, size - buffer.length)
+    return buffer.subarray(0, read).toString("utf8").split("\n").slice(-lines).join("\n")
+  } finally {
+    closeSync(file)
+  }
 }

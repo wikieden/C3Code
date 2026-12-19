@@ -9,6 +9,10 @@ import type * as Stream from "effect/Stream"
 import type {
   Capabilities,
   ChangesView,
+  HookAction,
+  HookApplied,
+  HookChanges,
+  HookInfo,
   NoticeId,
   Provider,
   Rejected,
@@ -49,6 +53,27 @@ export class Terminals extends Context.Service<
     ) => Effect.Effect<void, Rejected>
   }
 >()("c3code/Terminals") {}
+
+/**
+ * O7: how many agents would be stopped if C3Code stopped now, for the desktop app's question
+ * when the user quits (app/running.ts).
+ */
+export class RunningAgents extends Context.Service<
+  RunningAgents,
+  { readonly count: Effect.Effect<{ readonly chat: number; readonly terminal: number }> }
+>()("c3code/RunningAgents") {}
+
+/** O7: C3Code's hook in the CLIs' own settings, from the interface (runtime/terminal/agentHooks.ts). */
+export class AgentHooks extends Context.Service<
+  AgentHooks,
+  {
+    readonly list: Effect.Effect<ReadonlyArray<HookInfo>>
+    /** What would change. Reads only. */
+    readonly plan: (provider: Provider, action: HookAction) => Effect.Effect<HookChanges, Rejected>
+    /** Makes the changes named by `seen`, and no others. */
+    readonly apply: (provider: Provider, action: HookAction, seen: string) => Effect.Effect<HookApplied, Rejected>
+  }
+>()("c3code/AgentHooks") {}
 
 /** The providers this server knows, with what each declares, for ListProviders. */
 export class Providers extends Context.Service<

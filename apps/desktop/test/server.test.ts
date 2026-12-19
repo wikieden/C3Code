@@ -2,24 +2,38 @@
  * The desktop app's parts that need no Electron: the config, the login shell's output, the
  * server's lifecycle (with a stand-in server), and the rules for what the window may show.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { LAUNCH_PATH as SERVER_LAUNCH_PATH } from "../../server/src/transport/Security.ts"
 import { LAUNCH_CREDENTIAL_FILE as SERVER_CREDENTIAL_FILE } from "../../server/src/infra/security/files.ts"
-import { isExternalLink, isOwnPage, statusPage } from "../src/pages.ts"
+import { defaultPtydSocket } from "../../server/src/infra/ptyd/host.ts"
+import { isExternalLink, isOwnPage, QUIT, quitQuestion, statusPage } from "../src/pages.ts"
 import {
+  type DesktopConfig,
+  findOwnServer,
   LAUNCH_CREDENTIAL_FILE,
   LAUNCH_PATH,
   launchUrl,
   logTail,
   parseLoginShell,
   readConfig,
+  recordPath,
+  removeRecord,
+  runningAgents,
+  saveRecord,
   startServer,
   stopServer,
   waitUntilUp,
 } from "../src/server.ts"
+
+const at = (port: number, dataDir: string): DesktopConfig => ({
+  port,
+  dataDir,
+  ptydSocket: defaultPtydSocket(dataDir),
+})
 
 const dirs: Array<string> = []
 const temp = () => {
@@ -46,14 +60,16 @@ describe("desktop: the config and the server's paths", () => {
     writeFileSync(path, JSON.stringify({ port: "5420", dataDir: "/d" }))
     expect(readConfig(path)).toHaveProperty("problem")
     writeFileSync(path, JSON.stringify({ port: 5420, dataDir: "/d", providers: {} }))
-    expect(readConfig(path)).toEqual({ port: 5420, dataDir: "/d" })
+    expect(readConfig(path)).toEqual({ port: 5420, dataDir: "/d", ptydSocket: defaultPtydSocket("/d") })
+    writeFileSync(path, JSON.stringify({ port: 5420, dataDir: "/d", ptydSocket: "/s" }))
+    expect(readConfig(path)).toHaveProperty("ptydSocket", "/s")
   })
 
   it("signs in with the current launch credential, only on 127.0.0.1", () => {
     const dataDir = temp()
-    expect(launchUrl({ port: 5420, dataDir })).toBeNull()
+    expect(launchUrl(at(5420, dataDir))).toBeNull()
     writeFileSync(join(dataDir, LAUNCH_CREDENTIAL_FILE), "abc123\n")
-    expect(launchUrl({ port: 5420, dataDir })).toBe("http://127.0.0.1:5420/auth/launch#abc123")
+    expect(launchUrl(at(5420, dataDir))).toBe("http://127.0.0.1:5420/auth/launch#abc123")
   })
 })
 
@@ -91,29 +107,29 @@ const setup = (source: string, port: number) => {
   return { dir, main, configPath, logPath: join(dir, "logs", "server.log") }
 }
 
+/** Stands in for C3Code's server: answers the launch path, and stops on SIGTERM after a moment. */
+const FAKE = `
+  import { createServer } from "node:http"
+  const port = Number(JSON.parse(await import("node:fs").then((fs) => fs.readFileSync(process.argv[2], "utf8"))).port)
+  const server = createServer((req, res) => res.writeHead(req.url === "/auth/launch" ? 200 : 404).end()).listen(port, "127.0.0.1")
+  console.log("fake server up")
+  process.on("SIGTERM", () => { console.log("stopping agents"); setTimeout(() => server.close(() => process.exit(0)), 200) })
+`
+
 describe("desktop: the server's lifecycle", () => {
-  /** Stands in for C3Code's server: answers the launch path, and stops on SIGTERM after a moment. */
-  const FAKE = `
-    import { createServer } from "node:http"
-    const port = Number(JSON.parse(await import("node:fs").then((fs) => fs.readFileSync(process.argv[2], "utf8"))).port)
-    const server = createServer((req, res) => res.writeHead(req.url === "/auth/launch" ? 200 : 404).end()).listen(port, "127.0.0.1")
-    console.log("fake server up")
-    process.on("SIGTERM", () => { console.log("stopping agents"); setTimeout(() => server.close(() => process.exit(0)), 200) })
-  `
   const IGNORES_TERM = `process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)`
 
   it("starts the server with its output in a log only this user can read, waits, and stops it", async () => {
     const port = 31_000 + Math.floor(Math.random() * 2000)
     const s = setup(FAKE, port)
     const started = startServer({ root: s.dir, node: process.execPath, env: { PATH: "/usr/bin:/bin" }, ...s })
-    expect(await waitUntilUp({ port, dataDir: s.dir }, started, 10_000)).toBe(true)
+    expect(await waitUntilUp(at(port, s.dir), started, 10_000)).toBe(true)
     await stopServer(started, 5_000)
     expect(started.exited()).toEqual({ code: 0, signal: null })
     const log = readFileSync(s.logPath, "utf8")
     expect(log).toContain("C3Code desktop: starting the server")
     expect(log).toContain("stopping agents")
     expect(logTail(s.logPath, 1)).toBe("")
-    const { statSync } = await import("node:fs")
     expect(statSync(s.logPath).mode & 0o777).toBe(0o600)
   })
 
@@ -128,8 +144,79 @@ describe("desktop: the server's lifecycle", () => {
   it("stops waiting when the server exits", async () => {
     const s = setup("process.exit(3)", 1)
     const started = startServer({ root: s.dir, node: process.execPath, env: { PATH: "/usr/bin:/bin" }, ...s })
-    expect(await waitUntilUp({ port: 1, dataDir: s.dir }, started, 10_000)).toBe(false)
+    expect(await waitUntilUp(at(1, s.dir), started, 10_000)).toBe(false)
     expect(started.exited()).toEqual({ code: 3, signal: null })
+  })
+})
+
+describe("O7: a server that goes on without the app", () => {
+  it("is known again by its process, stopped as its own, and forgotten", async () => {
+    const port = 33_000 + Math.floor(Math.random() * 2000)
+    const s = setup(FAKE, port)
+    const started = startServer({ root: s.dir, node: process.execPath, env: { PATH: "/usr/bin:/bin" }, ...s })
+    const config = at(port, s.dir)
+    expect(await waitUntilUp(config, started, 10_000)).toBe(true)
+    await saveRecord(s.configPath, config, started)
+    expect(statSync(recordPath(s.configPath)).mode & 0o777).toBe(0o600)
+    // The config changed meanwhile: the running server is still found, where it is.
+    writeFileSync(s.configPath, JSON.stringify({ port: 1, dataDir: "/elsewhere" }))
+    const found = await findOwnServer(s.configPath)
+    expect(found).toMatchObject({ config, started: { pid: started.pid, node: process.execPath, root: s.dir } })
+    expect(await waitUntilUp(found!.config, found!.started, 10_000)).toBe(true)
+    expect(found!.started.exited()).toBeNull()
+    await stopServer(found!.started, 5_000)
+    expect(found!.started.exited()).toEqual({ code: null, signal: null })
+    expect(await findOwnServer(s.configPath)).toBeNull()
+    removeRecord(s.configPath)
+    expect(existsSync(recordPath(s.configPath))).toBe(false)
+  })
+
+  it("is not another process with the same pid, nor anything a broken record names", async () => {
+    const s = setup("", 1)
+    const record = {
+      pid: process.pid,
+      startTime: "Mon Jan 1 00:00:00 2024",
+      node: "/n",
+      root: "/r",
+      config: at(5420, "/d"),
+    }
+    for (const text of [JSON.stringify(record), JSON.stringify({ ...record, pid: 0 }), "{", "null", "{}"]) {
+      writeFileSync(recordPath(s.configPath), text)
+      expect(await findOwnServer(s.configPath)).toBeNull()
+    }
+  })
+
+  it("does not know how many agents run when the server gives no answer", async () => {
+    const s = setup("", 1)
+    expect(await runningAgents(at(1, s.dir))).toBeNull()
+    writeFileSync(join(s.dir, LAUNCH_CREDENTIAL_FILE), "abc")
+    const silent = createServer(() => {}).listen(0, "127.0.0.1")
+    await new Promise((done) => silent.once("listening", done))
+    const { port } = silent.address() as { port: number }
+    const begin = Date.now()
+    expect(await runningAgents(at(port, s.dir), 300)).toBeNull()
+    expect(Date.now() - begin).toBeLessThan(2_000)
+    silent.close()
+  })
+
+  it("asks with how many run and where, and offers to go on first", () => {
+    const both = quitQuestion({ chat: 2, terminal: 1 })
+    expect(both.message).toContain("还有 3 个 agent 在运行")
+    expect(both.detail).toContain("2 个在对话里，1 个在终端里")
+    expect(quitQuestion({ chat: 0, terminal: 1 }).detail).not.toContain("在对话里")
+    expect(quitQuestion(null).message).toContain("没有回答")
+    expect([both.buttons[QUIT.goOn], both.buttons[QUIT.stop], both.buttons[QUIT.cancel]]).toEqual([
+      "让它们继续",
+      "停止它们",
+      "取消",
+    ])
+  })
+
+  it("reads only the end of a large log", () => {
+    const path = join(temp(), "big.log")
+    writeFileSync(path, `${"x".repeat(5_000_000)}\n第一行\n第二行\n`)
+    expect(logTail(path, 3)).toBe("第一行\n第二行\n")
+    expect(logTail(path, 30).length).toBeLessThanOrEqual(20_000)
   })
 })
 

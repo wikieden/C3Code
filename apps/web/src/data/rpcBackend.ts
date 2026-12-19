@@ -14,7 +14,7 @@ import * as RpcSerialization from "effect/rpc/RpcSerialization"
 import * as Socket from "effect/socket/Socket"
 import * as Stream from "effect/Stream"
 import { C3Rpcs } from "@c3code/contracts"
-import type { Backend, CommandOutcome, Session, WatchEnd } from "./backend.ts"
+import type { Answer, Backend, CommandOutcome, Session, WatchEnd } from "./backend.ts"
 
 type C3Client = RpcClient.FromGroup<typeof C3Rpcs, RpcClientError>
 
@@ -83,10 +83,10 @@ export const makeRpcBackend = (
       void runtime.runPromise(Fiber.interrupt(fiber))
     }
   }
-  /** A request whose only answer is whether it worked. A lost connection is a failure, too. */
-  const ask = <E>(f: (client: C3Client) => Effect.Effect<void, E>): Promise<CommandOutcome> =>
+  /** A request that can be refused. A lost connection is a failure, too. */
+  const ask = <A, E>(f: (client: C3Client) => Effect.Effect<A, E>): Promise<Answer<A>> =>
     run(f).then(
-      () => ({ ok: true, result: null }),
+      (result) => ({ ok: true, result }),
       (error: unknown) => ({ ok: false, reason: reason(error) }),
     )
 
@@ -116,6 +116,9 @@ export const makeRpcBackend = (
         (frame) => Effect.promise(() => onFrame(frame)),
         onEnd,
       ),
+    listHooks: () => run((client) => client.ListHooks({})),
+    planHooks: (provider, action) => ask((client) => client.PlanHooks({ provider, action })),
+    applyHooks: ({ provider, action, seen }) => ask((client) => client.ApplyHooks({ provider, action, seen })),
     writeTerminal: (request) => ask((client) => client.WriteTerminal(request)),
     resizeTerminal: (request) => ask((client) => client.ResizeTerminal(request)),
   }

@@ -22,6 +22,7 @@ import { prepareDataDir, UnsafeDataDir, writeSecretFile } from "./infra/security
 import { newSecret, Security } from "./transport/Security.ts"
 import * as Supervisor from "./app/executor/Supervisor.ts"
 import { gitPort } from "./infra/git/port.ts"
+import * as Running from "./app/running.ts"
 import * as Terminals from "./app/terminals.ts"
 import * as TerminalWatch from "./app/terminalWatch.ts"
 import { hookFiles } from "./infra/hooks/launchFiles.ts"
@@ -31,6 +32,7 @@ import { defaultPtydSocket, terminalHost } from "./infra/ptyd/host.ts"
 import { processPort } from "./infra/processes.ts"
 import type { ChatRuntimeOptions } from "./runtime/chat/runtime.ts"
 import { agentRuntimes, type TerminalConfig } from "./runtime/runtimes.ts"
+import * as AgentHooks from "./runtime/terminal/agentHooks.ts"
 import * as TeamStore from "./app/store/TeamStore.ts"
 
 interface Config {
@@ -149,6 +151,9 @@ const terminalPrograms = config.terminal?.programs ?? config.terminal?.workers ?
 const canRunInTerminal = (provider: Provider) =>
   terminalPrograms[provider] !== undefined && ADAPTERS[provider].terminal !== undefined
 
+/** C3Code's own folder, where the hook script is. */
+const home = config.home ?? join(homedir(), ".c3code")
+
 /** Step A5, O3: the agent runtimes the executor can use: chat, and terminal for the agents the user chose. */
 const runtimes = agentRuntimes(
   {
@@ -172,7 +177,7 @@ const runtimes = agentRuntimes(
     hookFiles: hookFiles(join(config.dataDir, "hooks"), config.port),
     callFiles: calls,
     commandDir,
-    home: config.home ?? join(homedir(), ".c3code"),
+    home,
     workRoot: config.workRoot,
     repo: config.repo,
     gitHome: config.gitHome,
@@ -187,6 +192,8 @@ const gitMode = config.repo !== undefined && config.access === "worker-tools"
 const server = HttpRouter.serve(routes, { disableLogger: true }).pipe(
   Layer.provide(supervisor),
   Layer.provide(Terminals.layer),
+  Layer.provide(Running.layer),
+  Layer.provide(AgentHooks.layer({ programs: terminalPrograms, home, providerEnv: config.providerEnv })),
   Layer.provide(runtimes),
   Layer.provide(
     gitPort({ workRoot: config.workRoot, home: config.gitHome, log: config.gitLog, timeout: config.gitTimeoutMs }),

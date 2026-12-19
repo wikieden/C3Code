@@ -96,6 +96,20 @@ interface Running {
   readonly program: TerminalProgram
 }
 
+/** The environment a provider's CLI gets, before what belongs to one launch. */
+export const cliEnv = (
+  options: Pick<TerminalRuntimeOptions, "baseEnv" | "providerEnv">,
+  provider: Provider,
+  launchId: string,
+) => {
+  const env: Record<string, string> = { ...terminalBaseEnv(options.baseEnv ?? process.env).env }
+  for (const [name, value] of Object.entries(options.providerEnv?.[provider] ?? {})) {
+    if (value === null) delete env[name]
+    else env[name] = value.replaceAll("{launch}", launchId)
+  }
+  return env
+}
+
 /** Builds the terminal runtime for one executor. Runs inside the supervisor's layer. */
 export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeOptions) =>
   Effect.gen(function* () {
@@ -193,15 +207,7 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
         system(teamId, { _tag: "RecordEnd", agentId, launchId, confirmed: true, detail }),
       )
 
-    /** The environment a provider's CLI gets, before what belongs to one launch. */
-    const envFor = (provider: Provider, launchId: string) => {
-      const env: Record<string, string> = { ...terminalBaseEnv(options.baseEnv ?? process.env).env }
-      for (const [name, value] of Object.entries(options.providerEnv?.[provider] ?? {})) {
-        if (value === null) delete env[name]
-        else env[name] = value.replaceAll("{launch}", launchId)
-      }
-      return env
-    }
+    const envFor = (provider: Provider, launchId: string) => cliEnv(options, provider, launchId)
 
     const start = Effect.fnUntraced(function* (teamId: string, agent: Agent) {
       yield* crash("requested", agent)

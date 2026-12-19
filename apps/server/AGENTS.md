@@ -10,12 +10,13 @@ A file may import its own layer and the layers below it, never one above.
 | --- | --- | --- |
 | L0 | `packages/contracts` | Schemas, RPC, events, capabilities, protocols. No logic, no I/O |
 | L1 | `packages/core` (`@c3code/core`) | Collaboration rules (`decide`, `evolve`). Imports only `@c3code/contracts`, `effect` and itself. No I/O, clock or randomness, and no agent names |
-| L2 | `src/app/` | Team store, executor, approvals, git flow. Defines the ports in `ports.ts` (`AgentRuntimes`, `GitPort`, `ProcessPort`, `TerminalHost`), `terminalWatch.ts` (O4: what a terminal launch reports and what is typed into it) and `services.ts` (`AgentChannel`, and `Recheck`, `Changes`, `Providers`, `Terminals` for the transports) |
+| L2 | `src/app/` | Team store, executor, approvals, git flow. Defines the ports in `ports.ts` (`AgentRuntimes`, `GitPort`, `ProcessPort`, `TerminalHost`), `terminalWatch.ts` (O4: what a terminal launch reports and what is typed into it) and `services.ts` (`AgentChannel`, and `Recheck`, `Changes`, `Providers`, `Terminals`, `RunningAgents`, `AgentHooks` for the transports) |
 | L3 | `src/infra/` | Git runner, processes, shell environment, secrets, security files. Knows nothing about teams or tasks. Serves `GitPort` (`git/port.ts`), `ProcessPort` (`processes.ts`) and `TerminalHost` (`ptyd/host.ts`, a client of `apps/ptyd`). `hooks/` (O4) holds the hook script, each launch's hook files, and the installer. `calls/` (O5) holds each terminal launch's folder for the `c3code` command, and the command's script |
 | L4 | `src/runtime/` | Running agents. `chat/` is the chat runtime (adapters, launches). `terminal/` (O3) runs a worker's own CLI in a ptyd terminal: start, paste, stop, take back after a restart. `runtimes.ts` serves `AgentRuntimes` and sends each agent to one of them. `providers/` holds each agent's definition: adapter, capabilities, checks, terminal start arguments, and what its hook calls mean (`HookDefinition`) |
 | L5 | `src/transport/` | RPC, HTTP, MCP, security checks. Decodes, authenticates and hands over to L2; makes no business decisions. MCP serves `AgentChannel`. `commandCalls.ts` (O5) answers the `c3code` command's requests; MCP and it share `app/agentCalls.ts` |
 
-- `src/main.ts` is the assembly root. It and `src/setup.ts` may import anything; nothing in `src` imports them.
+- `src/main.ts` is the assembly root. It, `src/setup.ts` and `src/endTerminals.ts` may import anything; nothing in `src` imports them.
+- `src/endTerminals.ts` (O7) is a small program the desktop app runs when its server is gone: it counts or ends the programs still in ptyd, with every process they started. It never changes a team; the next server finds the agents gone.
 - `src/setup.ts` (`@c3code/server/setup`) is what the user's command, `apps/cli`, may use from the server: finding the CLIs, the hook installer, Git checks and the launch address. It only re-exports; importing it starts nothing. `apps/cli` imports nothing else from here, and the server never imports `apps/cli`.
 - The executor (`app/executor/Supervisor.ts`) gets every port from its environment; `main.ts` provides them.
 - Replays (the player and the file format) are test tooling, in `test/replays/`.
@@ -44,6 +45,7 @@ A file may import its own layer and the layers below it, never one above.
 - A held hook call is answered from the saved approval, never from memory, so a restart loses nothing. A server request is held a few seconds at most; the script asks again.
 - Guarded commands (`core/guard.ts`) are recognized by their text. That is not a security boundary: say so wherever they are described.
 - What the real CLIs do with a hook's answer is in `test/fixtures/fake-terminal-cli.mjs`, seen on Claude Code 2.1.352 and codex-cli 0.174.0. Check it again with each new tested version.
+- The interface (`runtime/terminal/agentHooks.ts`, O7) and `pnpm c3code hooks` use the same installer. Nothing is written that the user was not shown: `ApplyHooks` works the changes out again and refuses when they differ from the ones `PlanHooks` gave.
 - The installer changes only C3Code's own entries. It refuses a file it does not understand, and never opens a CLI's login file. Tests use temporary `CLAUDE_CONFIG_DIR` and `CODEX_HOME` folders, never the user's. The hash for Codex's approval follows codex-cli 0.174.0: check it again with each new tested version.
 
 ## Module conventions (for new code)

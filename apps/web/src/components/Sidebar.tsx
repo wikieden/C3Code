@@ -1,4 +1,5 @@
 /** Tasks, grouped only by what they need (ui-design 2), and whether each agent can run. */
+import type { HookInfo } from "@c3code/contracts"
 import { useApp } from "../app/App.tsx"
 import { pendingItems } from "../model/team.ts"
 import { PROVIDER_NAME, T } from "../text/zh.ts"
@@ -74,6 +75,16 @@ export function Sidebar({
             </li>
           ))}
         </ul>
+        {state.hooks.length > 0 && (
+          <>
+            <h2 className="group flush">{T.hooks.heading}</h2>
+            <ul className="avail">
+              {state.hooks.map((info) => (
+                <HookRow key={info.provider} info={info} />
+              ))}
+            </ul>
+          </>
+        )}
       </div>
       {open && (
         <button className="sr" onClick={onClose}>
@@ -81,5 +92,29 @@ export function Sidebar({
         </button>
       )}
     </nav>
+  )
+}
+
+/** O7: one CLI's hook, and what can be done about it. Nothing changes before its dialog is confirmed. */
+function HookRow({ info }: { readonly info: HookInfo }) {
+  const { openHooks } = useApp()
+  const { provider, setup } = info
+  const name = PROVIDER_NAME[provider]
+  return (
+    <li data-hook={provider} data-setup={setup}>
+      <span>{name}</span> <span className={setup === "installed" ? "ok" : "warnText"}>{T.hooks.setup[setup]}</span>
+      <span className="hookActs">
+        {T.hooks.actions[setup].map((action) => (
+          <button
+            key={action}
+            className="btn sm"
+            aria-label={T.hooks.actionOn(setup, action, name)}
+            onClick={() => openHooks(provider, action)}
+          >
+            {T.hooks.action(setup, action)}
+          </button>
+        ))}
+      </span>
+    </li>
   )
 }

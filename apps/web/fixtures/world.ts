@@ -7,6 +7,7 @@
  * is refused here too. What the server's outbox, its Git steps and the agents would do is
  * played by small scripted jobs. Commits are made-up ids; no repository is touched.
  */
+import { MockHooks } from "./hooks.ts"
 import { MockTerminal } from "./terminal.ts"
 import {
   type Actor,
@@ -140,6 +141,7 @@ export class MockWorld {
   /** Called whenever there is new work, so a timer can run it (the browser driver). */
   onWork: (() => void) | null = null
   /** O2: simulated terminals, by "team/agent". */
+  readonly hooks = new MockHooks()
   readonly terminals = new Map<string, MockTerminal>()
   /** O4: the agents that start in a terminal, by "team/agent", and whether their hooks are installed. */
   readonly terminalAgents = new Map<string, HookSetup>()

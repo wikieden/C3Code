@@ -8,7 +8,8 @@ import * as RpcGroup from "effect/rpc/RpcGroup"
 import * as Schema from "effect/Schema"
 import { CommitId, Event, Id, Rejected, RepoPath, StrictParse, TaskId, UserRequest } from "./base.ts"
 import { ProviderInfo } from "./capabilities.ts"
-import { NoFields } from "./primitives.ts"
+import { HookAction, HookApplied, HookChanges, HookInfo } from "./hooks.ts"
+import { NoFields, Provider } from "./primitives.ts"
 import { TerminalModes, TerminalSize } from "./ptyd.ts"
 import { TeamView } from "./view.ts"
 
@@ -148,4 +149,18 @@ export class C3Rpcs extends RpcGroup.make(
     Rpc.ParseOptions,
     StrictParse,
   ),
+  /** O7: the CLIs that can run in a terminal here, and whether C3Code's hook is installed. Changes nothing. */
+  Rpc.make("ListHooks", { payload: NoFields, success: Schema.Array(HookInfo) }).annotate(Rpc.ParseOptions, StrictParse),
+  /** O7: which files installing or removing the hook would change. Changes nothing. */
+  Rpc.make("PlanHooks", {
+    payload: Schema.Struct({ provider: Provider, action: HookAction }),
+    success: HookChanges,
+    error: Rejected,
+  }).annotate(Rpc.ParseOptions, StrictParse),
+  /** O7: makes the changes the user was shown (`seen`). Refused when they would be others by now. */
+  Rpc.make("ApplyHooks", {
+    payload: Schema.Struct({ provider: Provider, action: HookAction, seen: Schema.String }),
+    success: HookApplied,
+    error: Rejected,
+  }).annotate(Rpc.ParseOptions, StrictParse),
 ) {}

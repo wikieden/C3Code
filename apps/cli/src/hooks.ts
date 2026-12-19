@@ -10,6 +10,7 @@ import type { HookSetup } from "@c3code/contracts"
 import {
   applyInstall,
   applyUninstall,
+  atLeast,
   type Env,
   type FileChange,
   type HookDefinition,
@@ -34,13 +35,6 @@ export interface HookCli {
   readonly definition: HookDefinition
   /** What its `--version` says, or null when it was not found. */
   readonly version: () => string | null
-}
-
-const numbers = (text: string) => (/\d+(?:\.\d+)+/.exec(text)?.[0] ?? "0").split(".").map(Number)
-export const atLeast = (version: string, min: string): boolean => {
-  const [a, b] = [numbers(version), numbers(min)]
-  for (let i = 0; i < b.length; i++) if ((a[i] ?? 0) !== b[i]) return (a[i] ?? 0) > b[i]!
-  return true
 }
 
 const ask = async (question: string) => {
