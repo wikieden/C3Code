@@ -43,7 +43,7 @@ export const LAUNCH_SCRIPT_PATH = "/auth/launch.js"
  *   launch-credential  the one-time launch credential, exchanged for a session
  *   anyone             a fixed page or script with no data; only Host and Origin are checked
  *   hook               O4: a terminal launch's hook token (Bearer), checked by the hook route;
- *                      it can report what its own CLI does, and nothing else
+ *                      it can report what its own CLI does and (O6) ask the user about it
  */
 export type Caller = "user" | "agent" | "hook" | "launch-credential" | "anyone"
 export const ROUTE_CALLERS: Readonly<Record<string, Caller>> = {

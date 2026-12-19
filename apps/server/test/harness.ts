@@ -78,6 +78,7 @@ export interface ServerOptions {
     readonly programs?: Readonly<Record<string, { readonly command: string; readonly args?: ReadonlyArray<string> }>>
     readonly access?: "full" | "ask" | undefined
     readonly maxFirstTurn?: number
+    readonly guarded?: ReadonlyArray<string> | undefined
   }
   /** O4: the folder the hooks were installed from, when not this World's own. */
   readonly home?: string

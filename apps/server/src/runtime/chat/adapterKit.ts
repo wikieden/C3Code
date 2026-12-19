@@ -2,7 +2,7 @@
  * Shared by every adapter: the start message, the signals C3Code understands,
  * and small helpers for reading one JSON message per line.
  */
-import type { ApprovalRequest, FaultReason } from "@c3code/contracts"
+import { type ApprovalRequest, type FaultReason, REQUEST_TEXT_MAX } from "@c3code/contracts"
 import type { AgentSignal } from "../../app/ports.ts"
 
 /**
@@ -25,7 +25,7 @@ export const WORKER_TOOLS: ReadonlyArray<string> = [...WORKER_READ_TOOLS, ...WOR
 export const kindOfTool = (tool: string): ApprovalRequest["kind"] =>
   tool === "Bash" ? "command" : tool === "Edit" || tool === "Write" ? "file-change" : "tool"
 
-const cut = (value: unknown, max = 4000): string | null =>
+const cut = (value: unknown, max = REQUEST_TEXT_MAX): string | null =>
   typeof value === "string" && value !== "" ? value.slice(0, max) : null
 
 /** Builds a request from loose fields, keeping only strings and cutting long ones. */

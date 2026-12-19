@@ -28,7 +28,7 @@ import { CALLS_ENV } from "../../infra/calls/script.ts"
 import { makeGit } from "../../infra/git/runner.ts"
 import { hookSetup } from "../../infra/hooks/install.ts"
 import type { HookFiles } from "../../infra/hooks/launchFiles.ts"
-import { HOOK_CONFIG_ENV } from "../../infra/hooks/script.ts"
+import { HOOK_ANSWERS_ENV, HOOK_CONFIG_ENV } from "../../infra/hooks/script.ts"
 import { MARKER, startTimeOf, stopLaunch } from "../../infra/processes.ts"
 import { type Env, terminalBaseEnv } from "../../infra/shellEnv.ts"
 import { commandGuide, pointerText, terminalFirstTurn } from "../prompts.ts"
@@ -46,6 +46,8 @@ export interface TerminalRuntimeOptions {
   readonly definitions: (provider: Provider) => TerminalProgram | undefined
   /** Default "full" (ORCA-ROUTE-PLAN section 1). */
   readonly access?: TerminalAccess | undefined
+  /** O6: the commands that wait for the user's approval in every mode (core's guard.ts). */
+  readonly guarded: ReadonlyArray<string>
   /** O4: each launch's hook address and token (infra/hooks/launchFiles.ts). */
   readonly hookFiles: HookFiles
   /** O4: C3Code's own folder, where `hooks install` put the script. */
@@ -113,6 +115,8 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
     /** Programs ptyd said exited, kept so an exit that comes before its launch is registered still counts. */
     const exits = new Set<string>()
 
+    const hooksOf = (provider: string) => options.definitions(provider as Provider)?.hooks
+
     /** Lets the launch's hooks reach this server, with a new token, and returns what they are told. */
     const hook = (teamId: string, agent: Agent, launchId: string, definition: TerminalProgram) => {
       const token = randomBytes(32).toString("base64url")
@@ -124,9 +128,14 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
         token,
         provider: agent.provider,
         fact: (payload) => definition.hooks.fact(payload, launch),
+        action: definition.hooks.action,
+        // A guarded command is also held when an agent that this one runs is another CLI.
+        ask: (provider, payload) => hooksOf(provider)?.ask(payload, launch) ?? null,
+        reply: (provider, answer) => hooksOf(provider)?.reply(answer) ?? "",
+        guarded: options.guarded,
         waiting: () => options.hookFiles.take(launchId),
       })
-      return options.hookFiles.open(launchId, token)
+      return options.hookFiles.open(launchId, token, options.guarded)
     }
     const unhook = (launchId: string) => {
       watch.forget(launchId)
@@ -254,6 +263,9 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
       yield* crash("before-spawn", agent)
 
       env[HOOK_CONFIG_ENV] = hook(teamId, agent, launchId, definition)
+      // O6: only a complete installation of this version lets a hook wait for the user.
+      if (saved.hooks === "installed") env[HOOK_ANSWERS_ENV] = "1"
+      else delete env[HOOK_ANSWERS_ENV]
       const calls = options.callFiles.open(launchId, token, commandGuide(agent.role, options.planProviders))
       env[CALLS_ENV] = calls
       // By its name, so a CLI can allow this one command (claude.ts).
@@ -426,6 +438,7 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
       stopping: (launchId) => stopping.has(launchId),
       decoderOf: () => null,
       write: () => Effect.void,
+      // O6: the agent's hook waits for the saved decision itself (app/terminalWatch.ts).
       answer: () => Effect.void,
       adopt,
       recovered: Effect.sync(() => {

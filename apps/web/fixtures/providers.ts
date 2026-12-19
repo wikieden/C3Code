@@ -4,6 +4,7 @@
  * against the real server compares them with `ListProviders` (test/server.test.ts).
  */
 import type { Capabilities, Provider, ProviderInfo } from "@c3code/contracts"
+import { DEFAULT_GUARDED } from "@c3code/core"
 
 const full = (denyNoteInReply: boolean): Capabilities => ({
   resumesSession: false,
@@ -39,6 +40,8 @@ export const PROVIDERS: ReadonlyArray<ProviderInfo> = [
     notices: [],
     unavailableReason: null,
     terminal: false,
+    // O6: for the scenes with an agent that is in a terminal already.
+    terminalGate: { access: "ask", guarded: [...DEFAULT_GUARDED] },
   },
   {
     provider: "codex",
@@ -47,6 +50,7 @@ export const PROVIDERS: ReadonlyArray<ProviderInfo> = [
     notices: [],
     unavailableReason: null,
     terminal: false,
+    terminalGate: null,
   },
   {
     provider: "dsh",
@@ -55,6 +59,7 @@ export const PROVIDERS: ReadonlyArray<ProviderInfo> = [
     notices: ["cooperative-gate", "network-not-sandboxed", "every-action-asks", "content-to-deepseek"],
     unavailableReason: null,
     terminal: false,
+    terminalGate: null,
   },
   {
     provider: "sim-a",
@@ -63,6 +68,7 @@ export const PROVIDERS: ReadonlyArray<ProviderInfo> = [
     notices: [],
     unavailableReason: "not-configured",
     terminal: false,
+    terminalGate: null,
   },
   {
     provider: "sim-b",
@@ -71,5 +77,6 @@ export const PROVIDERS: ReadonlyArray<ProviderInfo> = [
     notices: [],
     unavailableReason: "not-configured",
     terminal: false,
+    terminalGate: null,
   },
 ]

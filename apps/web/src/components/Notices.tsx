@@ -12,7 +12,7 @@ export function Notices({ lines, id }: { readonly lines: ReadonlyArray<NoticeLin
           <li key={`${line.id}:${line.provider ?? ""}`} data-notice={line.id}>
             {line.id === "cost"
               ? T.costNote
-              : T.notice[line.id](line.provider === null ? "" : PROVIDER_NAME[line.provider])}
+              : T.notice[line.id](line.provider === null ? "" : PROVIDER_NAME[line.provider], line.gate)}
           </li>
         ))}
       </ul>

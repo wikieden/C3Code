@@ -52,6 +52,7 @@ const setup = Effect.fnUntraced(function* (options: { readonly ttlMs?: number } 
         notices: () => [],
         unavailable: () => null,
         terminal: () => false,
+        terminalGate: { access: "full", guarded: [] },
       }),
     ),
     Layer.provide(Security.layer({ port, launchCredential, ttlMs: options.ttlMs, now: () => now })),
@@ -293,6 +294,16 @@ describe("C1: files and secrets", () => {
     mkdirSync(world.dataDir, { mode: 0o755 })
     await expect(world.start()).rejects.toThrow(/refusing to start: .*mode 755/)
   })
+
+  it.each([["git push; ls"], [""], ["--force"]])(
+    "O6: refuses to start when %j is on the guarded list",
+    async (entry) => {
+      world = new World({ plan: plan([task("api")]) })
+      await expect(world.start({ terminal: { workers: {}, guarded: [entry] } })).rejects.toThrow(
+        /refusing to start: terminal.guarded in the config/,
+      )
+    },
+  )
 
   it("keeps the data directory 0700 and its files 0600", async () => {
     world = new World({ plan: plan([task("api")]) })

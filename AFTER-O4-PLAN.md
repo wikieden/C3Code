@@ -66,6 +66,7 @@
 - **计划要改**：原来写「Codex 挡不住」。读了 codex-cli 0.174.0 的源码，它的 `PreToolUse` hook 能阻止命令，`PermissionRequest` hook 能批准或拒绝。所以两个 agent 都能做，动手前先在真实的 Codex 上确认。
 - 守护只能挡住直接写出来的命令。agent 把命令写进脚本再运行就挡不住，**不是安全边界**，文档要写明。
 - O4 的 hook 从不影响 agent，O6 要让它等待并回答，所以要更新已安装的 hook，会再问你一次。
+- **做好了（2026-12-18，分支 o6-approvals）**，内容见 [ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md) 第 6 节的 O6。两个 agent 都在真实的程序上确认过（用脚本代替模型）：都能审批，都能挡住。你电脑上装的 hook 还没有更新。
 
 ### 第 4 步：O7 桌面 app
 

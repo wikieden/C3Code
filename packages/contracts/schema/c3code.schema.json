@@ -379,6 +379,25 @@
                   "_tag": {
                     "type": "string",
                     "enum": [
+                      "AnswerInTerminal"
+                    ]
+                  },
+                  "approvalId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "approvalId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
                       "StopTeam"
                     ]
                   }
@@ -1926,6 +1945,48 @@
                   "files"
                 ],
                 "additionalProperties": false
+              },
+              "ask": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "_tag": {
+                        "type": "string",
+                        "enum": [
+                          "Question"
+                        ]
+                      },
+                      "open": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "_tag",
+                      "open"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "_tag": {
+                        "type": "string",
+                        "enum": [
+                          "Guarded"
+                        ]
+                      },
+                      "entry": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "_tag",
+                      "entry"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
               }
             },
             "required": [
@@ -4733,6 +4794,48 @@
                       "files"
                     ],
                     "additionalProperties": false
+                  },
+                  "ask": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "_tag": {
+                            "type": "string",
+                            "enum": [
+                              "Question"
+                            ]
+                          },
+                          "open": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "_tag",
+                          "open"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "_tag": {
+                            "type": "string",
+                            "enum": [
+                              "Guarded"
+                            ]
+                          },
+                          "entry": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "_tag",
+                          "entry"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -7268,6 +7371,48 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "ask": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "Question"
+                              ]
+                            },
+                            "open": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "open"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "Guarded"
+                              ]
+                            },
+                            "entry": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "entry"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -8507,6 +8652,36 @@
           },
           "terminal": {
             "type": "boolean"
+          },
+          "terminalGate": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "full",
+                      "ask"
+                    ]
+                  },
+                  "guarded": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "access",
+                  "guarded"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -8515,7 +8690,8 @@
           "available",
           "notices",
           "unavailableReason",
-          "terminal"
+          "terminal",
+          "terminalGate"
         ],
         "additionalProperties": false
       },

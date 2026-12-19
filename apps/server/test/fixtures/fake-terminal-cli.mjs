@@ -9,11 +9,12 @@
 //                       does: at start, when a typed message is submitted (Enter), and for each
 //                       JSON line added to $FAKE_CLI_CONTROL (a hook call's own fields; "write"
 //                       prints text to the terminal instead; "run" runs a shell command in its
-//                       folder, as the agent's own tool would, such as O5's `c3code`)
+//                       folder, as the agent's own tool would, such as O5's `c3code`; "act", O6:
+//                       use a tool as the real one does, see `act` below)
 //   FAKE_CLI_BEFORE=<JSON array>  O4: hook calls made before the program's own first ones, as a
 //                       CLI's background agent (another session, another folder) can
 //   FAKE_CLI_REPLAY=<file>  print that file (output a real program printed) instead of the usual
-import { spawnSync } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
@@ -51,12 +52,12 @@ if (process.env.FAKE_CLI_EXIT !== undefined) setTimeout(() => process.exit(Numbe
 const kind = process.env.FAKE_CLI_HOOKS
 const session = process.env.FAKE_CLI_SESSION ?? "session-1"
 let prompts = 0
-const hook = (call) => {
+const hooksFor = (call) => {
   const file =
     kind === "claude"
       ? join(process.env.CLAUDE_CONFIG_DIR, "settings.json")
       : join(process.env.CODEX_HOME, "hooks.json")
-  if (!existsSync(file)) return
+  if (!existsSync(file)) return []
   const event = call.hook_event_name
   const payload = {
     session_id: session,
@@ -67,12 +68,76 @@ const hook = (call) => {
       : { [kind === "claude" ? "prompt_id" : "turn_id"]: `prompt-${prompts}` }),
     ...call,
   }
-  for (const group of JSON.parse(readFileSync(file, "utf8")).hooks?.[event] ?? []) {
-    for (const { command } of group.hooks) {
-      const ran = spawnSync("/bin/sh", ["-c", command], { input: JSON.stringify(payload), encoding: "utf8" })
-      log("hook", { name: event, status: ran.status, stdout: ran.stdout, stderr: ran.stderr })
-    }
+  const groups = JSON.parse(readFileSync(file, "utf8")).hooks?.[event] ?? []
+  return groups.flatMap((g) => g.hooks).map((h) => ({ ...h, event, input: JSON.stringify(payload) }))
+}
+const hook = (call) => {
+  for (const { command, event, input } of hooksFor(call)) {
+    const ran = spawnSync("/bin/sh", ["-c", command], { input, encoding: "utf8" })
+    log("hook", { name: event, status: ran.status, stdout: ran.stdout, stderr: ran.stderr })
   }
+}
+
+// O6: what Claude Code 2.1.352 and Codex 0.174.0 were seen to do with a hook's decision:
+//   PreToolUse         "deny" stops the tool; "allow" (Claude only) runs it without a question
+//   PermissionRequest  Claude shows its own question at once, and the first answer counts; a hook
+//                      still waiting is left alone. Codex shows it only after the hook ended
+//                      without a decision.
+//   no decision, or a hook that ran past its time: as if there were no hook
+//   Esc                stops the hook, and the tool does not run
+const running = new Set()
+let onKey = null
+let stopped = false
+const hookDecision = (call) =>
+  new Promise((done) => {
+    const [found] = hooksFor(call)
+    if (found === undefined) return done({})
+    const child = spawn("/bin/sh", ["-c", found.command], { stdio: ["pipe", "pipe", "ignore"], detached: true })
+    running.add(child)
+    if (found.event === "PreToolUse" || found.event === "PermissionRequest") log("asking", { child: child.pid })
+    const timer = setTimeout(() => process.kill(-child.pid, "SIGTERM"), Math.min(found.timeout * 1000, 2 ** 31 - 1))
+    let out = ""
+    child.stdout.on("data", (chunk) => (out += chunk))
+    child.on("close", (status) => {
+      clearTimeout(timer)
+      running.delete(child)
+      log("hook", { name: found.event, status, stdout: out, stderr: "" })
+      const said = out === "" ? {} : JSON.parse(out).hookSpecificOutput
+      done({
+        behavior: said.permissionDecision ?? said.decision?.behavior,
+        message: said.permissionDecisionReason ?? said.decision?.message,
+      })
+    })
+    child.stdin.end(found.input)
+  })
+/** {tool_name, tool_input, ask: whether it asks before using it, run: what the tool really does, response} */
+const act = async ({ ask, run, response, ...tool }) => {
+  stopped = false
+  const base = { ...tool, permission_mode: ask ? "default" : "bypassPermissions" }
+  const end = (result, message) => log("act", { tool_input: tool.tool_input, result, message })
+  const before = await hookDecision({ hook_event_name: "PreToolUse", tool_use_id: "use-1", ...base })
+  if (stopped) return end("interrupted")
+  if (before.behavior === "deny") return end("refused", before.message)
+  if (ask && !(kind === "claude" && before.behavior === "allow")) {
+    const inTerminal = () => {
+      log("question", { tool_input: tool.tool_input })
+      return new Promise((done) => (onKey = (key) => done({ behavior: key === "1" ? "allow" : "deny" })))
+    }
+    const byHook = hookDecision({ hook_event_name: "PermissionRequest", ...base })
+    const decided = byHook.then((d) => (d.behavior === undefined ? new Promise(() => {}) : d))
+    let answer
+    if (kind === "claude") answer = await Promise.race([inTerminal(), decided])
+    else {
+      answer = await byHook
+      if (!stopped && answer.behavior === undefined) answer = await inTerminal()
+    }
+    onKey = null
+    if (stopped) return end("interrupted")
+    if (answer.behavior === "deny") return end("refused", answer.message)
+  }
+  if (run !== undefined) spawnSync("/bin/sh", ["-c", run])
+  await hookDecision({ hook_event_name: "PostToolUse", tool_use_id: "use-1", ...base, tool_response: response ?? "" })
+  end("ran")
 }
 const submit = (prompt) => {
   prompts++
@@ -92,7 +157,8 @@ if (kind !== undefined) {
       else if (call.run !== undefined) {
         const ran = spawnSync("/bin/sh", ["-c", call.run], { input: call.input ?? "", encoding: "utf8" })
         log("run", { line: done, status: ran.status, stdout: ran.stdout, stderr: ran.stderr })
-      } else hook(call)
+      } else if (call.act !== undefined) void act(call.act)
+      else hook(call)
       log("control", { line: done })
     }
   }, 30)
@@ -105,6 +171,17 @@ process.stdin.on("data", (chunk) => {
   log("input", { data, at: Date.now() })
   typed += data
   if (typed.includes("EXIT")) process.exit(0)
+  if (data === "\x1b" && (running.size > 0 || onKey !== null)) {
+    stopped = true
+    typed = ""
+    for (const child of running) process.kill(-child.pid, "SIGTERM")
+    onKey?.(data)
+    return hook({ hook_event_name: "Interrupt" })
+  }
+  if (onKey !== null) {
+    typed = ""
+    return onKey(data)
+  }
   const pasted = typed.includes("\x1b[201~\r")
   if (kind !== undefined && typed.endsWith("\r")) {
     const text = typed

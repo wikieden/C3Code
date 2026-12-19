@@ -89,7 +89,7 @@ server 的输出写在 `~/.c3code/logs/desktop-server.log`（只有你能读）�
 
 ## 6. 终端 agent 的 hook（可选）
 
-只有在配置的 `terminal.programs`（以前叫 `terminal.workers`）里给 agent 指定了程序、并选择让它在终端里运行时（默认是对话，见 [limitations.md](limitations.md)）才需要。装上后，在终端里运行的 Claude Code 和 Codex 会告诉 C3Code：开始了一轮、做完了、在等你回答。没有它，C3Code 不知道它们什么时候做完，不会自动把下一条消息打进终端。
+只有在配置的 `terminal.programs`（以前叫 `terminal.workers`）里给 agent 指定了程序、并选择让它在终端里运行时（默认是对话，见 [limitations.md](limitations.md)）才需要。装上后，在终端里运行的 Claude Code 和 Codex 会告诉 C3Code：开始了一轮、做完了、在等你回答；它们的权限问题会在 C3Code 里出审批卡片，清单里的命令要你批准才运行。没有它，C3Code 不知道它们什么时候做完，不会自动把下一条消息打进终端，也没有审批卡片，拦不住清单里的命令。
 
 ```bash
 pnpm c3code hooks status
@@ -114,7 +114,19 @@ pnpm c3code hooks install
 - 读不懂的设置文件（例如带注释的 JSON）不会改，会写明原因。
 - **在 C3Code 的终端以外，这个 hook 什么都不做**：脚本读完输入就正常退出，不联网，也不写文件。
 - C3Code 不打开 `~/.claude.json`、`~/.codex/auth.json` 等登录文件。
+- **在 C3Code 的终端里，它会等你的回答**（O6）：程序要问你、或要运行清单里的命令时，hook 停在那里等卡片上的回答，再把「允许」或「拒绝」告诉程序。所以这两个事件的超时是 7 天，其他事件是 5 秒。它从不自己批准。
+- **以前装过的，要再运行一次 `pnpm c3code hooks install`**：旧的 hook 只报告状态，不会等回答。`pnpm c3code hooks status` 会写「changed since」。
 - 新的 hook 只对之后启动的 agent 有效。移动了 `~/.c3code` 或 `~/.codex` 后，要重新安装。
+
+**需要批准的命令**（默认：推送到 `main` 或 `master`、强制推送、`terraform apply`、`terraform destroy`）可以在配置里换掉。写了就代替整个默认清单，所以要保留的也写上；空的清单 `[]` 表示都不拦。改了配置要重启 server。
+
+```json
+"terminal": {
+  "guarded": ["git push main", "git push --force", "terraform apply", "terraform destroy", "npm publish"]
+}
+```
+
+每一条是程序名加上命令里必须出现的词。`git push` 后面的词是推送到的分支，`--force` 表示任何一种强制推送。写错了，server 不启动并说明是哪一条。**它只防失手，不是安全边界**，认不出什么见 [limitations.md](limitations.md)。
 
 **卸载：**
 

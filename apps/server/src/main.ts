@@ -12,6 +12,7 @@ import { createServer } from "node:http"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import type { Capabilities, Provider } from "@c3code/contracts"
+import { DEFAULT_GUARDED, guardProblem } from "@c3code/core"
 import { ADAPTERS, capabilitiesOf, unavailableReason } from "./runtime/providers/index.ts"
 import { checkVersion, makeGit } from "./infra/git/runner.ts"
 import { agentChannel, DEFAULT_WEB_DIR, McpConnections, Providers, routes, WebFiles } from "./transport/http.ts"
@@ -56,12 +57,15 @@ interface Config {
    * login. The user chooses, for each agent before it starts, chat (the default) or a terminal.
    * `workers` is the name before O5-3; it no longer sends workers to a terminal by itself.
    * `access`: "full" (default) passes the CLI's flag that skips its approvals; "ask" lets it
-   * ask in its own terminal. Either way C3Code does not see or approve what it does.
+   * ask, in C3Code and in its own terminal (O6).
+   * `guarded` (O6): the commands that wait for the user's approval in every mode, instead of
+   * DEFAULT_GUARDED (core's guard.ts); [] for none.
    */
   readonly terminal?: {
     readonly programs?: TerminalConfig["programs"]
     readonly workers?: TerminalConfig["programs"]
     readonly access?: TerminalConfig["access"]
+    readonly guarded?: ReadonlyArray<string>
     /** Tests only: the longest first turn, in characters. */
     readonly maxFirstTurn?: number
   }
@@ -111,6 +115,15 @@ if (config.repo !== undefined) {
   }
 }
 
+const guarded: ReadonlyArray<string> = config.terminal?.guarded ?? DEFAULT_GUARDED
+for (const entry of Array.isArray(guarded) ? guarded : [null]) {
+  const problem = guardProblem(entry)
+  if (problem !== null) {
+    console.error(`refusing to start: terminal.guarded in the config: ${problem}: ${JSON.stringify(entry)}`)
+    process.exit(2)
+  }
+}
+
 const capabilities = capabilitiesOf(config.capabilityOverrides)
 
 /** O5: each terminal launch's folder for the `c3code` command, and the command itself. */
@@ -154,6 +167,7 @@ const runtimes = agentRuntimes(
     programs: terminalPrograms,
     planProviders: Object.keys(config.providers),
     access: config.terminal?.access,
+    guarded,
     maxFirstTurn: config.terminal?.maxFirstTurn,
     hookFiles: hookFiles(join(config.dataDir, "hooks"), config.port),
     callFiles: calls,
@@ -188,12 +202,13 @@ const server = HttpRouter.serve(routes, { disableLogger: true }).pipe(
       all: Object.keys(ADAPTERS) as ReadonlyArray<Provider>,
       configured: Object.keys(config.providers),
       capabilities,
-      // O3: agents in a terminal are not seen or approved by C3Code; the user is told.
+      // O3: agents in a terminal are not held back as in chat; the user is told.
       notices: (provider) => [
         ...ADAPTERS[provider].notices,
         ...(canRunInTerminal(provider) ? (["terminal-workers"] as const) : []),
       ],
       terminal: canRunInTerminal,
+      terminalGate: { access: config.terminal?.access ?? "full", guarded },
       unavailable: (provider) => unavailableReason(provider, config.providers[provider]),
     }),
   ),

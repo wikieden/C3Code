@@ -21,6 +21,7 @@ import {
   toolsForRole,
 } from "@c3code/contracts"
 import { mayType, noResultState, observeHook } from "./activity.ts"
+import { afterAnswer, settledAsks } from "./asks.ts"
 import { evolve } from "./evolve.ts"
 import { allMerged, MAX_REWORKS, outsideScope, reviewCurrent, taskGit, workerOf } from "./git.ts"
 import { intentsFor } from "./intents.ts"
@@ -632,7 +633,10 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context
       }
       const agent = own(team.agents, approval.agentId)!
       draft.add({ _tag: "ApprovalDecided", approvalId: approval.id, approve: command.approve, note: command.note })
-      if (!command.approve && command.note !== null && !agent.capabilities.denyNoteInReply) {
+      // What a hook tells the CLI always has room for the note (O6).
+      const inReply = approval.ask !== undefined || agent.capabilities.denyNoteInReply
+      for (const event of afterAnswer(team, agent, approval)) draft.add(event)
+      if (!command.approve && command.note !== null && !inReply) {
         draft.message(agent.id, "approval-denied", {
           approvalId: approval.id,
           request: approval.request,
@@ -640,6 +644,13 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context
         })
       }
       return accept(draft.events, { approvalId: approval.id, approve: command.approve })
+    }
+    case "AnswerInTerminal": {
+      const approval = team.approvals.find((a) => a.id === command.approvalId)
+      if (approval === undefined) return reject("no such request")
+      if (approval.state !== "pending") return reject("this request is not waiting for an answer")
+      if (approval.ask?._tag !== "Question") return reject("this request has no question in a terminal")
+      return accept(draft.add({ _tag: "ApprovalSettled", approvalId: approval.id, state: "voided" }).events)
     }
     case "SettleEffect": {
       const effect = team.effects.find((e) => e.id === command.effectId)
@@ -775,26 +786,40 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
     case "RecordDenial":
       return accept(draft.add({ _tag: "ApprovalDenied", agentId: agent.id, launchId: command.launchId }).events)
     case "RequestApproval": {
-      if (!isCurrentAgent(team, agent.id, command.launchId)) return reject("this agent is not active")
+      const { ask } = command
+      if (ask !== undefined && agent.runtime !== "terminal") return reject("this agent is not in a terminal")
+      // A terminal's first calls can come before its process is saved (O4).
+      const current =
+        isCurrentAgent(team, agent.id, command.launchId) ||
+        (ask !== undefined && team.status === "active" && watched(agent))
+      if (!current) return reject("this agent is not active")
       const launch = { agentId: agent.id, launchId: command.launchId }
       const repeat = team.approvals.find((a) => a.launchId === command.launchId && a.key === command.key)
       if (repeat !== undefined) return accept([], { approvalId: repeat.id })
-      // Outside a turn C3Code started, nothing may be asked for.
-      if (agent.turn === null) return reject("C3Code has not started a turn for this agent")
+      // Outside a turn C3Code started, nothing may be asked for, except in a terminal, where the
+      // user also gives the agent work directly.
+      if (agent.turn === null && ask === undefined) return reject("C3Code has not started a turn for this agent")
       const approvalId = `a${team.approvals.length + 1}`
       draft.add({
         _tag: "ApprovalRequested",
         ...launch,
         approvalId,
         key: command.key,
-        turnId: agent.turn.id,
+        turnId: agent.turn?.id ?? "",
         request: command.request,
+        ...(ask === undefined ? {} : { ask }),
       })
       // M6 plan 2.6: the reviewer only reads. Its requests are refused here, not sent to the user.
-      if (team.git !== null && agent.role === "reviewer") {
+      // In a terminal it has its CLI's own abilities, and the user could always approve there (O5-3).
+      if (team.git !== null && agent.role === "reviewer" && ask === undefined) {
         draft.add({ _tag: "ApprovalDecided", approvalId, approve: false, note: REVIEWER_READS_ONLY })
       }
       return accept(draft.events, { approvalId })
+    }
+    case "WithdrawApproval": {
+      const approval = team.approvals.find((a) => a.launchId === command.launchId && a.key === command.key)
+      if (approval?.state !== "pending") return accept([])
+      return accept(draft.add({ _tag: "ApprovalSettled", approvalId: approval.id, state: "voided" }).events)
     }
     case "RecordActionDone": {
       const approval = team.approvals.find((a) => a.launchId === command.launchId && a.key === command.key)
@@ -889,7 +914,11 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
     }
     case "RecordHook": {
       if (!watched(agent)) return reject("this agent is not running in a terminal")
-      return accept(observeHook(agent, command.launchId, command.fact, command.at))
+      const { launchId, fact, at, action } = command
+      return accept([
+        ...observeHook(agent, launchId, fact, at),
+        ...settledAsks(team, agent, launchId, fact, action ?? null),
+      ])
     }
     case "CheckMail": {
       if (!isCurrentAgent(team, agent.id, command.launchId)) return reject("this agent is not active")

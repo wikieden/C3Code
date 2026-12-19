@@ -4,7 +4,7 @@
  * playing commands through the server's own rules (world.ts), so no scene is a state the
  * server could not be in.
  */
-import type { HookSetup } from "@c3code/contracts"
+import type { ApprovalRequest, HookFact, HookSetup, TerminalAsk } from "@c3code/contracts"
 import { MockTerminal } from "./terminal.ts"
 import { DEFAULT_SCRIPT, type FileChange, GOAL, MockWorld, NO_PROCESSES, type Script } from "./world.ts"
 
@@ -99,6 +99,30 @@ const inTerminal = (w: MockWorld, hooks: HookSetup): string => {
   terminal.print("\u001b[1mreading\u001b[0m src/auth/login.ts\r\n\u001b[32mok\u001b[0m 3 files\r\n$ ")
   w.terminals.set(`${TEAM}/w-backend`, terminal)
   return launchId
+}
+
+/** O6: w-backend, in a terminal, asks for an approval through its CLI's hook. */
+const asksInTerminal = (w: MockWorld, ask: TerminalAsk, request: Partial<ApprovalRequest>) => {
+  const launch = { agentId: "w-backend", launchId: inTerminal(w, "installed") }
+  const hook = (fact: HookFact) => w.system(TEAM, { _tag: "RecordHook", ...launch, at: w.clock(), fact })
+  hook({ _tag: "Prompt", session: "s1", prompt: "p1" })
+  if (ask._tag === "Question")
+    hook({ _tag: "Ask", session: "s1", waitingFor: "permission", tool: request.tool ?? "Bash" })
+  w.system(TEAM, {
+    _tag: "RequestApproval",
+    ...launch,
+    key: "1-1",
+    ask,
+    request: {
+      kind: "command",
+      tool: "Bash",
+      command: null,
+      cwd: "/tmp/c3code/worktrees/w-backend",
+      reason: null,
+      files: null,
+      ...request,
+    },
+  })
 }
 
 /** The stop of each agent waits, so the team stays "stopping". */
@@ -430,6 +454,29 @@ export const SCENES = {
   "terminal-no-hooks": {
     label: "在终端里运行、没有装 hook 的 agent",
     build: (w) => void inTerminal(w, "not-installed"),
+  },
+  "terminal-question": {
+    label: "终端 agent 的审批：两边都能回答",
+    build: (w) =>
+      asksInTerminal(
+        w,
+        { _tag: "Question", open: true },
+        { command: "pnpm add rate-limiter-flexible", reason: "Install the rate limiter" },
+      ),
+  },
+  "terminal-held": {
+    label: "终端 agent 的审批：等 C3Code 回答",
+    build: (w) =>
+      asksInTerminal(
+        w,
+        { _tag: "Question", open: false },
+        { kind: "file-change", tool: "apply_patch", files: ["src/auth/login.ts", "src/auth/limit.ts"] },
+      ),
+  },
+  "terminal-guarded": {
+    label: "终端 agent 要运行需要批准的命令",
+    build: (w) =>
+      asksInTerminal(w, { _tag: "Guarded", entry: "git push main" }, { command: "pnpm test && git push origin main" }),
   },
   unapproved: {
     label: "没有审批的操作（dsh）",

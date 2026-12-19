@@ -43,8 +43,8 @@ export type Capabilities = typeof Capabilities.Type
  *   every-action-asks          every command and every file write needs the user's approval
  *   content-to-deepseek        what it sends goes to DeepSeek
  *   own-subagents-not-managed  its own subagents or delegation cannot be turned off, and C3Code does not manage them
- *   terminal-workers           O3: its workers run as its own CLI in a terminal; C3Code does not see or approve
- *                              their commands and file changes, and cannot receive their results yet
+ *   terminal-workers           O3: it can run as its own CLI in a terminal, where C3Code does not hold its commands
+ *                              and file changes back as in chat; `TerminalGate` says what it does
  */
 export const NoticeId = Schema.Literals([
   "cooperative-gate",
@@ -65,6 +65,18 @@ export type NoticeId = typeof NoticeId.Type
 export const UnavailableReason = Schema.Literals(["not-configured", "safeguard-missing", "wrong-version"])
 export type UnavailableReason = typeof UnavailableReason.Type
 
+/**
+ * O6: what C3Code can hold back of an agent in a terminal, if its hooks are installed.
+ *   access   "ask": the CLI asks, in C3Code and in its terminal; "full": it asks about nothing
+ *   guarded  the commands that wait for the user's approval in both. Only a command written out
+ *            is recognized, not one in a script: this is not a security boundary
+ */
+export const TerminalGate = Schema.Struct({
+  access: Schema.Literals(["full", "ask"]),
+  guarded: Schema.Array(Schema.String),
+})
+export type TerminalGate = typeof TerminalGate.Type
+
 export const ProviderInfo = Schema.Struct({
   provider: Provider,
   capabilities: Capabilities,
@@ -74,5 +86,7 @@ export const ProviderInfo = Schema.Struct({
   unavailableReason: Schema.NullOr(UnavailableReason),
   /** O5-3: its own CLI can run in a terminal on this server, so the user may choose that. */
   terminal: Schema.Boolean,
+  /** O6: null when it cannot run in a terminal here. */
+  terminalGate: Schema.NullOr(TerminalGate),
 })
 export type ProviderInfo = typeof ProviderInfo.Type

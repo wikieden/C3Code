@@ -15,6 +15,7 @@ import type {
   Team,
   Unapproved,
   InTerminal,
+  TerminalGate,
 } from "@c3code/contracts"
 import type { Entry } from "../data/backend.ts"
 import { PROVIDER_NAME, ROLE_NAME, type StatusKey } from "../text/zh.ts"
@@ -41,7 +42,7 @@ export const agentStatus = (team: Team, agent: Agent, now: number): StatusKey =>
   if (team.status === "stopping") return "stopping"
   if (agent.paused === "failed" || team.faults.some((f) => f.agentId === agent.id)) return "failed"
   if (agent.paused === "interrupted") return "interrupted"
-  const terminal = terminalState(agent, now)
+  const terminal = terminalState(agent, now, team.approvals)
   const waitsForUser =
     terminal?.needsUser === true ||
     team.approvals.some((a) => a.agentId === agent.id && a.state === "pending") ||
@@ -78,7 +79,7 @@ export const stripRows = (team: Team, entries: ReadonlyArray<Entry>, now: number
     .map((agent) => ({
       agent,
       status: agentStatus(team, agent, now),
-      terminal: terminalState(agent, now),
+      terminal: terminalState(agent, now, team.approvals),
       // After the process ended, the team line says what the check found; only "unknown" keeps its detail.
       detail: agent.detail === "" || hasEnded(agent.process) ? null : agent.detail,
       lastAt: lastTouched(entries, agent.id),
@@ -183,7 +184,7 @@ export const pendingItems = (
     }
   }
   for (const a of Object.values(team.agents)) {
-    const state = terminalState(a, now)
+    const state = terminalState(a, now, team.approvals)
     if (state?.needsUser === true && team.status === "active")
       rest.push({ kind: "in-terminal", id: `in-terminal:${a.id}:${state.at ?? ""}`, agent: a, state })
     if (a.paused === "failed" && a.process === "running" && team.status === "active") {
@@ -243,7 +244,12 @@ export const leadNotices = (lead: ProviderInfo | undefined, terminal = false): R
   return [...lines, ...noticesOf(lead, terminal)]
 }
 
-export type NoticeLine = { readonly id: NoticeId | "no-resume" | "cost"; readonly provider: Provider | null }
+export interface NoticeLine {
+  readonly id: NoticeId | "no-resume" | "cost"
+  readonly provider: Provider | null
+  /** O6: for "terminal-workers", what C3Code holds back there. */
+  readonly gate?: TerminalGate
+}
 
 /** O5-3: what running in a terminal means is told only for an agent the user chose to run in one. */
 const noticesOf = (entry: ProviderInfo, terminal: boolean): ReadonlyArray<NoticeLine> => {
@@ -251,7 +257,12 @@ const noticesOf = (entry: ProviderInfo, terminal: boolean): ReadonlyArray<Notice
   // These two follow from the declared capabilities, so they show whatever else is declared.
   if (entry.capabilities.gateStrength === "cooperative") ids.add("cooperative-gate")
   if (!entry.capabilities.resumesSession) ids.add("no-resume")
-  return [...ids].map((id) => ({ id, provider: entry.provider }))
+  const gate = entry.terminalGate
+  return [...ids].map((id) => ({
+    id,
+    provider: entry.provider,
+    ...(id === "terminal-workers" && gate !== null ? { gate } : {}),
+  }))
 }
 
 /** The plan with the agents the user chose for some tasks (M7 3.3), as the team would work to it. */
