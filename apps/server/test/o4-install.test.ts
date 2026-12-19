@@ -83,6 +83,12 @@ trusted_hash = "${codexHookHash("Stop", { command: "echo mine", timeout: 600 })}
 web = true
 `
 
+/** The same plan as an earlier version had it, so installing this one changes the files. */
+const earlier = (plan: HookPlan): HookPlan => ({ ...plan, events: plan.events.map((e) => ({ ...e, timeout: 4 })) })
+
+/** For a user without hooks in Codex. */
+const TOML = `# my settings\nmodel = "m"\n`
+
 describe("O4: installing keeps what the user has", () => {
   it("Claude: our hooks come after the user's, and uninstalling restores every byte", () => {
     const t = setup()
@@ -175,6 +181,50 @@ describe("O4: installing keeps what the user has", () => {
       ],
     })
     expect(read(t.toml)).toBe(`${tomlUser(t.hooksJson)}\n[projects."/x"]\ntrust_level = "trusted"\n`)
+  })
+
+  it("installed again with nothing changed in between, uninstalling still restores every byte", () => {
+    const t = setup()
+    writeFileSync(t.settings, CLAUDE_USER)
+    writeFileSync(t.toml, TOML)
+    for (const plan of [t.claude, t.codex]) {
+      install(earlier(plan), t.home)
+      install(plan, t.home)
+      expect(hookSetup(plan, t.home)).toBe("installed")
+      expect(uninstall(plan, t.home)).toEqual([])
+    }
+    expect(read(t.settings)).toBe(CLAUDE_USER)
+    expect(read(t.toml)).toBe(TOML)
+    expect(existsSync(t.hooksJson)).toBe(false)
+  })
+
+  it.each([1, 2])("installed again after the user's own changes (%i times), uninstalling keeps those", (times) => {
+    const t = setup()
+    writeFileSync(t.settings, CLAUDE_USER)
+    writeFileSync(t.toml, TOML)
+    install(earlier(t.claude), t.home)
+    install(earlier(t.codex), t.home)
+    writeFileSync(t.settings, JSON.stringify({ ...JSON.parse(read(t.settings)), theme: "dark" }))
+    writeFileSync(t.toml, `${read(t.toml)}\n[projects."/x"]\ntrust_level = "trusted"\n`)
+    // C3Code made this file, so without the user's hook it would be removed.
+    const hooks = JSON.parse(read(t.hooksJson))
+    hooks.hooks.Stop.push({ hooks: [{ type: "command", command: "theirs" }] })
+    writeFileSync(t.hooksJson, JSON.stringify(hooks))
+    for (const plan of [t.claude, t.codex]) {
+      install(plan, t.home)
+      if (times === 2) {
+        install(earlier(plan), t.home)
+        install(plan, t.home)
+      }
+      expect(hookSetup(plan, t.home)).toBe("installed")
+    }
+
+    expect(uninstall(t.claude, t.home)).toEqual([`${t.settings}.pre-c3code`])
+    expect(uninstall(t.codex, t.home)).toEqual([`${t.toml}.pre-c3code`])
+    expect(JSON.parse(read(t.settings))).toEqual({ ...JSON.parse(CLAUDE_USER), theme: "dark" })
+    expect(read(t.toml)).toBe(`${TOML}\n[projects."/x"]\ntrust_level = "trusted"\n`)
+    expect(JSON.stringify(JSON.parse(read(t.hooksJson)))).toContain("theirs")
+    expect(read(t.hooksJson)).not.toContain("c3code")
   })
 
   it("writes through a symlink and leaves it one", () => {
