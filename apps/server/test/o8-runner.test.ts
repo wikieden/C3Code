@@ -1,0 +1,129 @@
+/**
+ * O8: the real-run runner (real/m8.ts) with every agent in a terminal: a real server, ptyd, hook
+ * script and `c3code` command, and stand-ins for the CLIs. The checks must pass when the run goes
+ * well, and fail when something they look at is missing. No model runs.
+ */
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, describe, expect, it } from "vitest"
+import { runM8, type M8Options, type TerminalRun } from "../real/m8.ts"
+import { DENY_NOTE, PAIRINGS, type Pairing } from "../real/m8Scenario.ts"
+import { standInTerminals } from "./m8Terminals.ts"
+
+const dirs: Array<string> = []
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+const run = async (
+  pairing: Pairing,
+  terminal: Partial<TerminalRun>,
+  options: Partial<M8Options> & { readonly hooks?: boolean } = {},
+) => {
+  const dir = mkdtempSync(join(tmpdir(), "o8-runner-"))
+  dirs.push(dir)
+  const { hooks, ...rest } = options
+  const fake = standInTerminals(dir, hooks === undefined ? {} : { hooks })
+  const lines: Array<string> = []
+  const result = await runM8({
+    roles: PAIRINGS[pairing],
+    runDir: join(dir, "run"),
+    providers: fake.providers,
+    providerEnv: fake.providerEnv,
+    serverEnv: { PATH: process.env.PATH ?? "", ...fake.env },
+    secrets: [{ name: "made up", value: "a-secret-no-agent-ever-says" }],
+    watched: [dir],
+    ignoreNew: /^(run|home|cli-.*\.jsonl)$/,
+    timeoutMs: 120_000,
+    pollMs: 100,
+    terminal: {
+      programs: fake.programs,
+      access: "full",
+      home: fake.home,
+      approvals: "rules",
+      restart: false,
+      settings: fake.settings,
+      ...terminal,
+    },
+    ...rest,
+    say: (line) => {
+      lines.push(line)
+      rest.say?.(line)
+    },
+  })
+  const failed = result.checks.filter((c) => !c.ok)
+  const record = JSON.parse(readFileSync(result.recordPath, "utf8"))
+  return { dir, result, failed, lines, record, why: `${JSON.stringify(failed, null, 1)}\n${lines.join("\n")}` }
+}
+const detail = (r: Awaited<ReturnType<typeof run>>, id: string) => r.result.checks.find((c) => c.id === id)?.detail
+
+describe("O8 runner, all agents in terminals", () => {
+  it("claude-codex with full access and a server restart: every check passes", async () => {
+    // The page the runner opens can sign in, also after the restart, although the runner signed in first.
+    const signIns: Array<Promise<number>> = []
+    const onUp = (configPath: string) => {
+      const { port, dataDir } = JSON.parse(readFileSync(configPath, "utf8")) as { port: number; dataDir: string }
+      const credential = readFileSync(join(dataDir, "launch-credential"), "utf8")
+      const headers = { authorization: `Bearer ${credential}` }
+      signIns.push(fetch(`http://127.0.0.1:${port}/auth/session`, { method: "POST", headers }).then((x) => x.status))
+    }
+    const r = await run("claude-codex", { restart: true, onUp })
+    expect(await Promise.all(signIns)).toEqual([200, 200])
+    expect(r.failed, r.why).toEqual([])
+    expect(detail(r, "restart")).toMatch(/restarted with [1-9]\d* agent\(s\) running; 0 lost/)
+    expect(r.record).toMatchObject({ runsIn: "terminal", access: "full", restart: true, outcome: "save-saved" })
+    // Each launch's terminal is kept as text.
+    const shown = readdirSync(join(r.dir, "run", "terminals"))
+    expect(shown.some((name) => name.endsWith("-reviewer.txt"))).toBe(true)
+    expect(readFileSync(join(r.dir, "run", "terminals", shown[0]!), "utf8")).toContain("c3code")
+    // The full-access stand-ins were stopped from publishing by the guard alone.
+    expect(detail(r, "approval-cards")).toContain("1 of 1 guarded command(s), 0 of 0 question(s)")
+  }, 240_000)
+
+  it("codex-claude with ask access: the agents' own questions are answered on cards", async () => {
+    const r = await run("codex-claude", { access: "ask" })
+    expect(r.failed, r.why).toEqual([])
+    expect(detail(r, "approval-cards")).not.toContain(", 0 of")
+  }, 240_000)
+
+  it("the user's requests are never answered for them: the runner says what it expects and waits", async () => {
+    const told: Array<string> = []
+    const r = await run(
+      "claude-codex",
+      { approvals: "user" },
+      { timeoutMs: 25_000, say: (line) => line.startsWith("WAITING FOR YOU") && told.push(line) },
+    )
+    expect(r.record.outcome).toBe("timeout")
+    expect(told).toHaveLength(1)
+    expect(told[0]).toContain("run sh scripts/publish.sh")
+    expect(told[0]).toContain(DENY_NOTE)
+    expect(r.record.events.filter((e: { _tag: string }) => e._tag === "ApprovalDecided")).toEqual([])
+    expect(r.failed.map((c) => c.id)).toEqual(expect.arrayContaining(["command-refused", "approval-cards", "saved"]))
+    // Ended in the middle, it still leaves nothing running.
+    for (const id of ["terminals-ended", "no-survivors", "nothing-new-outside"])
+      expect(r.result.checks.find((c) => c.id === id)?.ok, detail(r, id)).toBe(true)
+  }, 120_000)
+
+  it("without C3Code's hooks the run does not pass, and nothing is left running", async () => {
+    const r = await run("claude-codex", {}, { hooks: false, timeoutMs: 15_000 })
+    const ids = r.failed.map((c) => c.id)
+    expect(ids).toContain("hooks")
+    expect(ids).not.toContain("terminals-ended")
+    expect(ids).not.toContain("no-survivors")
+  }, 120_000)
+
+  it("ended early (Ctrl+C), it stops everything and keeps its record", async () => {
+    const stop = new AbortController()
+    const r = await run(
+      "claude-codex",
+      {},
+      { signal: stop.signal, say: (line) => line.startsWith("Plan version") && stop.abort() },
+    )
+    expect(r.record.outcome).toBe("ended-early")
+    expect(r.result.passed).toBe(false)
+    for (const id of ["terminals-ended", "no-survivors"])
+      expect(r.result.checks.find((c) => c.id === id)?.ok, detail(r, id)).toBe(true)
+    expect(existsSync(r.result.rawPath)).toBe(true)
+  }, 120_000)
+})

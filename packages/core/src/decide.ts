@@ -905,9 +905,11 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
           // Ending a turn proves that it started, even if the start message was lost.
           draft.add({ _tag: "TurnStarted", ...launch, turnId, providerTurnId })
         } else {
-          // The provider refused this turn, so its messages never reached the agent.
+          // The provider refused this turn, so its messages never reached the agent. In a running
+          // terminal they may have been typed, and nobody saw whether they were taken.
           const ids = team.messages.filter((m) => m.turnId === turnId).map((m) => m.id)
-          draft.add({ _tag: "MessagesHeld", messageIds: ids, delivery: "unsent" })
+          const typed = agent.runtime === "terminal" && agent.process === "running"
+          draft.add({ _tag: "MessagesHeld", messageIds: ids, delivery: typed ? "unknown" : "unsent" })
         }
       }
       return accept(draft.add({ _tag: "TurnEnded", ...launch, turnId, outcome }).events)

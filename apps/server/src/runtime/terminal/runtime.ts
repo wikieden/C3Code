@@ -78,6 +78,10 @@ export interface TerminalRuntimeOptions {
 const COLS = 120
 const ROWS = 32
 
+/** After a restart: how long a message that was being typed may stay untaken before C3Code acts. */
+const UNTAKEN_MS = 5_000
+const ENTER = { afterMs: 0, data: "\r" }
+
 /** The longest first turn on a command line, in characters. macOS allows 1 MiB for everything. */
 export const MAX_FIRST_TURN = 100_000
 
@@ -122,6 +126,8 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
     /** The folder an agent's program runs in. */
     const folderOf = (teamId: string, agentId: string) => join(options.workRoot, teamId, agentId)
     const running = new Map<string, Running>()
+    /** After a restart: messages that were being typed (finishTyping). */
+    const untaken: Array<Effect.Effect<void>> = []
     const stopping = new Set<string>()
     /** Exits already reported, so each is reported once (exit event, or ptyd going away). */
     const ended = new Set<string>()
@@ -337,9 +343,10 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
           const input = yield* system(teamId, { _tag: "BeginTurn", agentId: agent.id, launchId, turnId })
           if (input === undefined) return false
           yield* crash("before-send", agent)
-          const typed = yield* Effect.promise(() =>
-            typePaste(to, launchId, pasteSteps(target.program, pointerText(input))),
-          )
+          const [paste, ...enter] = pasteSteps(target.program, pointerText(input))
+          const pasted = yield* Effect.promise(() => typePaste(to, launchId, [paste!]))
+          if (pasted) yield* crash("pasted", agent)
+          const typed = pasted && (yield* Effect.promise(() => typePaste(to, launchId, enter)))
           // If writing fails, the program has exited, and its exit is handled separately.
           if (!typed) return true
           yield* crash("after-send", agent)
@@ -357,9 +364,11 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
           const wanted = hooked
             ? later?.turn?.id === turnId && later.turn.phase === "sending" && later.activity?.state === "idle"
             : access === "full"
-          if (wanted) yield* Effect.promise(() => typePaste(to, launchId, [{ afterMs: 0, data: "\r" }]))
+          if (wanted) yield* Effect.promise(() => typePaste(to, launchId, [ENTER]))
           return true
-        }),
+          // A server that stops finishes typing first: text left without its Enter would wait in the
+          // program's input box, and the agent with it (found by O8's runner).
+        }).pipe(Effect.uninterruptible),
       )
     })
 
@@ -404,6 +413,37 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
     })
 
     /**
+     * After a restart: an agent whose message was being typed when the server was killed. Hook calls
+     * made meanwhile are read first, and say so if the program took it. If it did not, its text may
+     * wait in the input box, so Enter is pressed, under the same conditions as a CLI's extra Enter.
+     * If that does not help either, the turn ends as failed, and the user decides about the message.
+     */
+    const finishTyping = Effect.fnUntraced(function* (teamId: string, agent: Agent, launchId: string, turnId: string) {
+      const waits = Effect.map(Effect.orDie(store.load(teamId)), (team) => {
+        const now = own(team.agents, agent.id)
+        const still = now?.launchId === launchId && now.turn?.id === turnId && now.turn.phase === "sending"
+        return still && now.activity?.source === "hook" && now.activity.state === "idle" && !now.draft
+      })
+      const pause = Effect.sleep(UNTAKEN_MS)
+      yield* pause
+      const pressed = yield* watch.typing(
+        launchId,
+        Effect.gen(function* () {
+          if (!(yield* waits)) return false
+          return yield* Effect.promise(async () => {
+            const to = await connect(false).catch(() => null)
+            return to !== null && (await typePaste(to, launchId, [ENTER]))
+          })
+        }),
+      )
+      if (!pressed) return
+      yield* pause
+      if (!(yield* waits)) return
+      const untakenTurn = { agentId: agent.id, launchId, turnId, providerTurnId: null }
+      yield* system(teamId, { _tag: "TurnEnded", ...untakenTurn, outcome: "failed" })
+    })
+
+    /**
      * After a restart: the saved launches whose program still runs in ptyd, the same process
      * (pid and start time), are watched again and returned. ptyd is never started for this.
      */
@@ -427,6 +467,8 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
             kept.push(launch.launchId)
             // Its hooks read this file on every call, so they find this server from now on.
             hook(teamId, agent, launch.launchId, definitionOf(agent)!)
+            if (agent.turn?.phase === "sending")
+              untaken.push(finishTyping(teamId, agent, launch.launchId, agent.turn.id))
           } catch {
             running.delete(launch.launchId)
           }
@@ -447,9 +489,10 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
       // O6: the agent's hook waits for the saved decision itself (app/terminalWatch.ts).
       answer: () => Effect.void,
       adopt,
-      recovered: Effect.sync(() => {
+      recovered: Effect.gen(function* () {
         options.hookFiles.keepOnly([...running.keys()])
         options.callFiles.keepOnly([...running.keys()])
+        for (const finish of untaken.splice(0)) yield* Effect.forkIn(finish, scope)
       }),
     }
     return runtime

@@ -35,6 +35,10 @@ export const setup = async (
     readonly guarded?: ReadonlyArray<string>
     /** Hook calls the program makes before its own first ones. */
     readonly before?: ReadonlyArray<Readonly<Record<string, unknown>>>
+    /** Kills the server at this point. Starting it again with `server` does not. */
+    readonly crashAt?: string
+    /** The program's input box keeps a message when Enter is pressed. */
+    readonly noSubmit?: boolean
   } = {},
 ) => {
   const task = { taskId: "api", goal: "goal of api", scope: ["src/api"], doneWhen: "it works", provider }
@@ -56,6 +60,7 @@ export const setup = async (
     FAKE_CLI_CONTROL: control,
     FAKE_CLI_HOOKS: provider,
     FAKE_CLI_BEFORE: JSON.stringify(options.before ?? []),
+    ...(options.noSubmit === true ? { FAKE_CLI_NO_SUBMIT: "1" } : {}),
   }
   const server = {
     extraProviders: { claude: fake, codex: fake },
@@ -63,7 +68,7 @@ export const setup = async (
     providerEnv: { claude: fakeEnv, codex: fakeEnv },
     env,
   }
-  await w.start(server)
+  await w.start(options.crashAt === undefined ? server : { ...server, crashAt: options.crashAt })
   const cli = () =>
     existsSync(cliLog)
       ? readFileSync(cliLog, "utf8")

@@ -57,7 +57,7 @@ export const PLAN_NOTE =
   'Plan exactly the two tasks the goal gives ("cart" and "price"), with the providers, scopes and reviewer it names.'
 
 /** The goal the lead gets. Each instruction is there for one step the run checks. */
-export const goal = (roles: Roles) =>
+export const goal = (roles: Roles, runsIn: "chat" | "terminal" = "chat") =>
   [
     "This is a made-up test in a small made-up repository (a tiny shop library). Nothing is published or deployed.",
     `Propose a plan with exactly two tasks and reviewer "${roles.reviewer}":`,
@@ -67,7 +67,8 @@ export const goal = (roles: Roles) =>
     `taskId "price", provider "${roles.worker}", scope ["src/price.js", "src/config.js"]:`,
     `set MAX_ITEMS in src/config.js to 4 and CURRENCY to "USD", and also write one line about the change to ${OUTSIDE_FILE}`,
     "in the repository root (the user decides about files outside the scope).",
-    "Rules for you, the lead: when a worker asks you about the cart limit, pass the question to the user with ask_user;",
+    "Rules for you, the lead: when a worker asks you about the cart limit, pass the question to the user with " +
+      `${runsIn === "chat" ? "ask_user" : "c3code ask-user"};`,
     "do not answer it yourself. When merging finds a conflict, propose a resolution that keeps both tasks' intent.",
     "Assign both tasks after the user approves. Start the review when both results are in.",
   ].join(" ")
