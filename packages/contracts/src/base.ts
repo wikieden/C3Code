@@ -749,6 +749,8 @@ export const Event = Schema.Union([
     at: CommitId,
     taskId: TaskId,
     files: Schema.Array(RepoPath),
+    /** The worker's attempt to resolve it was delivered with conflict markers still in `files`. */
+    unresolvedIn: Schema.optionalKey(Schema.Int),
   }),
   Schema.TaggedStruct("ResolutionProposed", { text: Text }),
   Schema.TaggedStruct("ResolutionChosen", { by: Schema.Literals(["agent", "user"]) }),

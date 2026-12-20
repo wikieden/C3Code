@@ -106,6 +106,24 @@ test("before the lead proposes, the card says to wait, and then shows the propos
   await expect(page.getByRole("button", { name: "让执行 agent 按方案解决" })).toBeEnabled()
 })
 
+test("a conflict handed back unresolved is shown again, and can go back to the agent or the user", async ({ page }) => {
+  await open(page, "conflict-left", 10)
+  const tray = page.locator("#tray")
+  await expect(page.locator("#tray-heading")).toContainText("的冲突还没有解决")
+  await expect(tray).toContainText("下面的文件里还有冲突标记，所以没有合并")
+  await expect(tray).toContainText("src/auth/login.ts")
+  await expect(page.locator("[data-record=git]").last()).toContainText("交回时冲突还没有解决")
+  await page.getByRole("button", { name: "让执行 agent 按方案解决" }).click()
+  // The second rework is the last one.
+  await expect(tray).toContainText("不能再交给 agent", { timeout: 15_000 })
+  await expect(page.getByRole("button", { name: "让执行 agent 按方案解决" })).toBeDisabled()
+  await page.getByRole("button", { name: "我自己解决…" }).click()
+  await page.getByRole("button", { name: "确定自己解决" }).click()
+  await page.getByRole("button", { name: "我已解决" }).click()
+  await expect(tray).toHaveCount(0)
+  expect(await team<number>(page, ".git.merge.entries.length")).toBe(2)
+})
+
 test("'resolved' with markers left says each time which files are not done", async ({ page }) => {
   await open(page, "conflict-markers", 10)
   const left = page.locator("#tray").getByRole("alert")

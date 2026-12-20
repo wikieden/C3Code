@@ -5,7 +5,10 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import type { Actor, Command } from "@c3code/contracts"
+import { decide } from "@c3code/core"
 import { REVIEWER_READS_ONLY } from "@c3code/core/decide"
+import { capabilitiesOf } from "../src/runtime/providers/index.ts"
 import { pause, type World } from "./harness.ts"
 import {
   autoApprove,
@@ -209,15 +212,15 @@ describe("M6 criterion 6: the exit check for a CLI that only cooperates", () => 
   })
 })
 
-const conflicting = async () => {
+const conflicting = async (leaveMarkers = false) => {
   const repo = makeRepo(dirs)
   world = await startGitWorld({
     repo,
     tasks: [gitTask("api", "sim-b", ["src"]), gitTask("web", "sim-b", ["src"])],
     behavior: {
       lead: { proposeResolution: "Keep both lines." },
-      api: { ...writes({ "src/shared.txt": "one\nAPI\nthree\n" }), rework: [] },
-      web: { ...writes({ "src/shared.txt": "one\nWEB\nthree\n" }), rework: [] },
+      api: { ...writes({ "src/shared.txt": "one\nAPI\nthree\n" }), rework: [], leaveMarkers },
+      web: { ...writes({ "src/shared.txt": "one\nWEB\nthree\n" }), rework: [], leaveMarkers },
     },
   })
   approving(world)
@@ -287,6 +290,51 @@ describe("M6 criterion 7: conflicts", () => {
     )
     expect(filesAt(repo, team.git!.merge.commit!)["src/shared.txt"]).toBe("one\nAPI and WEB\nthree")
     expect(team.git!.reworks).toBe(0)
+  })
+})
+
+describe("O8: a conflict rework handed back with conflict markers", () => {
+  it("opens the conflict again and tells the lead; with no rework left, the user resolves it", async () => {
+    const { repo, conflict } = await conflicting(true)
+    const { taskId } = conflict
+    const again = async (attempt: number) => {
+      expect((await world!.user({ _tag: "ResolveConflict", by: "agent" })).status).toBe(200)
+      return untilTeam(world!, `attempt ${attempt} to come back`, (t) =>
+        t.git?.merge.conflict?.unresolvedIn === attempt && t.git.merge.conflict.proposal !== null ? t : null,
+      )
+    }
+    const first = await again(1)
+    expect(first.git!.merge.conflict).toMatchObject({ taskId, files: ["src/shared.txt"], by: null })
+    expect(first.git!.merge.entries).toHaveLength(1)
+    const told = first.messages.filter((m) => m.to === "lead" && m.kind === "conflict")
+    expect(told.map((m) => m.body)).toMatchObject([{ taskId }, { taskId, unresolved: true, reworksLeft: 1 }])
+
+    await again(2)
+    const third = await world!.user({ _tag: "ResolveConflict", by: "agent" })
+    expect(third.body.rejected).toMatch(/2 reworks/)
+    expect((await world!.user({ _tag: "ResolveConflict", by: "user" })).status).toBe(200)
+    const opened = await untilTeam(world!, "the conflict worktree", (t) => t.git?.merge.conflict?.path ?? null)
+    const file = join(opened, "src", "shared.txt")
+    expect(readFileSync(file, "utf8")).toMatch(/^<{7} /m)
+    writeFileSync(file, "one\nAPI and WEB\nthree\n")
+    expect((await world!.user({ _tag: "MarkResolved" })).status).toBe(200)
+    const team = await untilTeam(world!, "the merged result", (t) =>
+      t.git?.merge.conflict === null && t.git.merge.entries.length === 2 ? t : null,
+    )
+    expect(filesAt(repo, team.git!.merge.commit!)["src/shared.txt"]).toBe("one\nAPI and WEB\nthree")
+  }, 60_000)
+
+  it("an ordinary rework of that task is a conflict rework, and only the user may ask for it", async () => {
+    const { conflict } = await conflicting(true)
+    const team = await world!.team()
+    const ask = (actor: Actor, command: Command) => decide(team, actor, command, { capabilities: capabilitiesOf() })
+    const { taskId } = conflict
+    const launchId = team.agents.lead!.launchId!
+    expect(
+      ask({ _tag: "Agent", agentId: "lead", launchId }, { _tag: "RequestRework", taskId, note: "again" }),
+    ).toMatchObject({ _tag: "Rejected", reason: expect.stringMatching(/propose a resolution/) })
+    const asked = ask({ _tag: "User" }, { _tag: "ReworkTask", taskId, note: "Keep API only." })
+    expect(asked._tag === "Accepted" && asked.events[0]).toMatchObject({ _tag: "ReworkRequested", conflict: true })
   })
 })
 

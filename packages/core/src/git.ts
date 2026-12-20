@@ -49,6 +49,13 @@ export const unconfirmed = (task: TaskGit): boolean => {
 }
 
 /**
+ * Files that still hold conflict markers in what the worker delivered after being asked to
+ * resolve a conflict, until the user resolves it or the task is done again.
+ */
+export const markersLeft = (task: TaskGit): ReadonlyArray<string> =>
+  task.resolution === null ? (task.record?.markers ?? []) : []
+
+/**
  * What still stops a task from being merged, or null when it can be merged: recorded for
  * its current attempt, outside-scope files accepted, changes without approval confirmed, no
  * conflict markers left, and its worker no longer running.
@@ -60,7 +67,7 @@ export const notReady = (team: Team, git: Git, taskId: string): string | null =>
   if (task.record === null || task.record.attempt !== task.attempt) return "it has not been recorded"
   if (task.record.outside.length > 0 && !task.outsideAccepted) return "it changed files outside its scope"
   if (unconfirmed(task)) return "it has changes without a matching approval"
-  if (task.record.markers.length > 0) return "it still has conflict markers"
+  if (markersLeft(task).length > 0) return "it still has conflict markers"
   return null
 }
 

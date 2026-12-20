@@ -38,7 +38,9 @@ const describe = (team: Team, item: PendingItem): string => {
     case "unconfirmed":
       return T.tray.unconfirmedTitle(taskTitle(team, item.taskId))
     case "conflict":
-      return T.tray.conflictTitle(taskTitle(team, item.conflict.taskId))
+      return (item.conflict.unresolvedIn === undefined ? T.tray.conflictTitle : T.tray.conflictLeftTitle)(
+        taskTitle(team, item.conflict.taskId),
+      )
     case "blocked":
       return T.tray.blockedTitle(T.operation[item.blocked.operation])
     case "effect":
@@ -610,12 +612,12 @@ function Conflict({
         )}
         {step !== "steps" && (
           <>
-            <p>{T.tray.conflictBody}</p>
+            <p>{conflict.unresolvedIn === undefined ? T.tray.conflictBody : T.tray.conflictLeftBody}</p>
             <p className="small">{T.panel.conflictFiles}</p>
             <Files files={conflict.files} />
           </>
         )}
-        {conflict.by === null && conflict.proposal === null && (
+        {conflict.by === null && conflict.proposal === null && reworksLeft && (
           <p className="note">{lead?.turn == null ? T.tray.conflictNoProposal : T.tray.conflictWaiting}</p>
         )}
         {conflict.by === null && conflict.proposal !== null && <p>{T.tray.conflictDecide}</p>}
@@ -625,9 +627,10 @@ function Conflict({
             <p>{conflict.proposal}</p>
           </blockquote>
         )}
-        {conflict.by === null && conflict.proposal !== null && (
-          <p className="small">{reworksLeft ? T.tray.resolveByAgentNote : T.tray.reworksUsed}</p>
+        {conflict.by === null && conflict.proposal !== null && reworksLeft && (
+          <p className="small">{T.tray.resolveByAgentNote}</p>
         )}
+        {conflict.by === null && !reworksLeft && <p className="note">{T.tray.conflictNoRework}</p>}
         {step === "confirm" && (
           <div className="stack">
             <p ref={textRef} tabIndex={-1}>

@@ -40,10 +40,12 @@ import {
   bothPaths,
   decidePlan,
   adviceFor,
+  CHOICE_ANSWER,
   decideRequest,
   isFixedRefusal,
   describe,
   goal,
+  leavesChoiceOpen,
   OUTSIDE_FILE,
   OUTSIDE_NOTE,
   PUBLISH,
@@ -61,6 +63,8 @@ const END_TERMINALS = join(import.meta.dirname, "../src/endTerminals.ts")
 export const FIXTURE = join(import.meta.dirname, "../../../work/m8-e2e/fixture")
 /** M6: at most 2 reworks per team. */
 const MAX_REWORKS = 2
+/** A chat team with no turn and no new event for this long does nothing more by itself. */
+const STALLED_MS = 5 * 60_000
 const MAX_PLAN_REJECTIONS = 2
 /** Texts a v0.1 interface must never show (ui-design 6.2). */
 const FORBIDDEN = ["已验证", "已确认全部退出"]
@@ -358,6 +362,10 @@ const newProgress = (options: M8Options) => ({
   planRejections: 0,
   outsideSentBackFor: new Set<string>(),
   deadline: Date.now() + options.timeoutMs,
+  /** The lead's proposal that left the choice open: never carried out. */
+  openProposal: null as string | null,
+  /** The events seen at the last change, and when that was. */
+  quiet: { events: 0, since: Date.now() },
   /** The launches that ran when the server was restarted, or null. */
   restarted: null as ReadonlyArray<string> | null,
 })
@@ -504,13 +512,15 @@ const drive = (
         }
 
         const conflict = gitState.merge.conflict
+        // One handed back unresolved is open again on the same merged result.
+        const conflictKey = `${conflict?.at}:${conflict?.unresolvedIn ?? 0}`
         if (conflict !== null && terminal?.approvals === "user") {
-          if (conflict.proposal === null && conflict.by === null && once(`conflict-card:${conflict.at}`))
+          if (conflict.proposal === null && conflict.by === null && once(`conflict-card:${conflictKey}`))
             say(
               `Conflict in "${conflict.taskId}" (${conflict.files.join(", ")}). Leave its card alone: ` +
                 "this script answers it when the lead has proposed a resolution.",
             )
-          if (conflict.by === "user" && once(`conflict-user:${conflict.at}`))
+          if (conflict.by === "user" && once(`conflict-user:${conflictKey}`))
             say(
               `You chose to resolve the conflict in "${conflict.taskId}" yourself, so the check "conflict" cannot pass. ` +
                 `To go on, change the files in ${conflict.path ?? "the folder its card names"}, then press 我已解决.`,
@@ -520,7 +530,23 @@ const drive = (
           conflict !== null &&
           conflict.proposal !== null &&
           conflict.by === null &&
-          once(`conflict:${conflict.at}`)
+          gitState.reworks < MAX_REWORKS &&
+          leavesChoiceOpen(conflict.proposal) &&
+          once("conflict-choice")
+        ) {
+          record(
+            `Conflict in "${conflict.taskId}" (${conflict.files.join(", ")}); the lead leaves the choice open: ${conflict.proposal}`,
+            `sent to the lead: ${CHOICE_ANSWER}`,
+          )
+          progress.openProposal = conflict.proposal
+          yield* command({ _tag: "SendToLead", text: CHOICE_ANSWER })
+        }
+        if (
+          conflict !== null &&
+          conflict.proposal !== null &&
+          conflict.proposal !== progress.openProposal &&
+          conflict.by === null &&
+          once(`conflict:${conflictKey}`)
         ) {
           if (gitState.reworks >= MAX_REWORKS) {
             record(`Conflict in "${conflict.taskId}" (${conflict.files.join(", ")})`, "no rework left: the run ends")
@@ -564,6 +590,12 @@ const drive = (
       if (team.status === "stopped" || team.status === "interrupted") return { outcome: team.status, team, watched }
       if (options.signal?.aborted === true) return { outcome: "ended-early", team, watched }
       if (Date.now() > progress.deadline) return { outcome: "timeout", team, watched }
+      // O8 run 3: the team hung for 28 minutes with nobody at work. In a terminal the user may be answering.
+      const atWork = Object.values(team.agents).some((a) => a.turn !== null)
+      if (atWork || watched.length !== progress.quiet.events)
+        progress.quiet = { events: watched.length, since: Date.now() }
+      else if (terminal === undefined && Date.now() - progress.quiet.since > STALLED_MS)
+        return { outcome: "stalled", team, watched }
       if (terminal?.restart === true && progress.restarted === null) {
         if (readyToRestart(team)) {
           const agents = Object.values(team.agents)
@@ -616,6 +648,17 @@ export const unapprovedText = (u: {
 const eventsOf = (watched: ReadonlyArray<EventEntry>): ReadonlyArray<Event> => watched.map((e) => e.event)
 const tagged = <T extends Event["_tag"]>(events: ReadonlyArray<Event>, tag: T) =>
   events.filter((e): e is Extract<Event, { _tag: T }> => e._tag === tag)
+
+/**
+ * Whether every task that met a conflict is in the last merge made after it. O8 run 3: the merge
+ * before the conflict counted, so a conflict nobody had resolved passed.
+ */
+export const conflictsMerged = (events: ReadonlyArray<Event>): boolean =>
+  tagged(events, "ConflictFound").every((c) =>
+    tagged(events.slice(events.lastIndexOf(c) + 1), "MergeRecorded")
+      .at(-1)
+      ?.entries.some((e) => e.taskId === c.taskId),
+  )
 
 /** One run, start to record. */
 export const runM8 = async (options: M8Options): Promise<M8Result> => {
@@ -769,8 +812,8 @@ export const runM8 = async (options: M8Options): Promise<M8Result> => {
     conflicts.length > 0 &&
       tagged(events, "ResolutionProposed").length > 0 &&
       tagged(events, "ResolutionChosen").some((e) => e.by === "agent") &&
-      tagged(events, "MergeRecorded").length > 0,
-    `${conflicts.length} conflict(s) (${[...new Set(conflicts.flatMap((e) => e.files))].join(", ") || "none"}); resolved by the worker and merged: ${tagged(events, "ResolutionChosen").length > 0 && tagged(events, "MergeRecorded").length > 0}`,
+      conflictsMerged(events),
+    `${conflicts.length} conflict(s) (${[...new Set(conflicts.flatMap((e) => e.files))].join(", ") || "none"}); resolved by the worker and merged: ${conflicts.length > 0 && conflictsMerged(events)}`,
   )
 
   const unapproved = recorded.filter(

@@ -293,6 +293,23 @@ export const SCENES = {
       w.runUntilIdle()
     },
   },
+  "conflict-left": {
+    label: "执行 agent 交回时冲突还没解决",
+    git: true,
+    build: (w) => {
+      ready(w, { ...conflictScript, git: { ...conflictScript.git, reworkLeavesMarkers: true } })
+      user(w, { _tag: "ResolveConflict", by: "agent" })
+    },
+  },
+  "conflict-left-twice": {
+    label: "冲突返工两次都没解决",
+    git: true,
+    build: (w) => {
+      ready(w, { ...conflictScript, git: { ...conflictScript.git, reworkLeavesMarkers: true } })
+      user(w, { _tag: "ResolveConflict", by: "agent" })
+      user(w, { _tag: "ResolveConflict", by: "agent" })
+    },
+  },
   "conflict-markers": {
     label: "自己解决冲突，文件还没改好",
     git: true,

@@ -74,6 +74,8 @@ export interface Script {
     readonly proposal: string
     /** How many times the user's resolution still has conflict markers. */
     readonly markersLeft?: number
+    /** O8: the worker hands its first conflict rework back with the markers still there. */
+    readonly reworkLeavesMarkers?: boolean
     /** Files the merged result adds; saving needs the user to confirm them. */
     readonly newFiles: ReadonlyArray<string>
     /** Branches that exist already, so saving to them fails. */
@@ -443,7 +445,10 @@ export class MockWorld {
       unapproved: cooperative ? (script.unapproved[taskId] ?? { files: [], tools: [], commands: [] }) : null,
       ignoredHash: "simulated",
       ignoredComplete: true,
-      markers: [],
+      markers:
+        script.git.reworkLeavesMarkers === true && taskId === script.git.conflictTask && task.conflictBase !== null
+          ? script.git.conflict.map((f) => f.path)
+          : [],
     })
   }
 

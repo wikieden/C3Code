@@ -2733,6 +2733,11 @@
                   "type": "string",
                   "maxLength": 1000
                 }
+              },
+              "unresolvedIn": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
               }
             },
             "required": [
@@ -5619,6 +5624,11 @@
                       "type": "string",
                       "maxLength": 1000
                     }
+                  },
+                  "unresolvedIn": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
                   }
                 },
                 "required": [
@@ -7972,6 +7982,11 @@
                                       "type": "string",
                                       "maxLength": 1000
                                     }
+                                  },
+                                  "unresolvedIn": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
                                   },
                                   "proposal": {
                                     "anyOf": [
