@@ -55,7 +55,7 @@
   - **Codex** 用 `--ask-for-approval on-request --sandbox workspace-write` 加 `approvals_reviewer="auto_review"`：在自己的 worktree 里照常做，要出沙箱时由它的审阅模型决定。**被拒绝的操作不会来问你**，Codex 只把原因告诉 agent；连续拒绝 3 次，它会中断这一轮。
   - **审阅模型可能判断错**，放行不该放行的，所以这不是安全边界。C3Code 没有给 Claude 开沙箱，放行后能改 worktree 以外的文件。
   - 信任文件夹的问题照样要你回答。单位统一管理的 Codex 可能规定某些命令必须由人批准，这时它只在「终端」里问，C3Code 不会提醒你。
-  - **还没有和真实模型一起运行过**：用假的命令行程序测过；启动参数和 hook 的先后顺序，是按 Claude 的文档和 Codex 0.174.0 的源码写的。
+  - **真实运行过一次**（Claude Code 2.1.353 执行和审阅，Codex 0.174.0 主导）：没有出现普通审批，守护命令照样拦住了。**Codex 的自动审阅还没有真实碰到过**，按 Codex 0.174.0 的源码写，用假的命令行程序测过；Claude 连续拦下后改为问你，也只用假的程序测过。
 - **任务文字在进程列表里看得到**：第一条消息作为命令行参数交给程序，本机能运行 `ps` 的用户和程序都能读到。不要在任务里写密钥。太长的任务（超过 10 万字符）不启动，会写明原因。
 - **用你自己的登录**：程序读你的 `~/.claude` 或 `~/.codex`（或 `CLAUDE_CONFIG_DIR`、`CODEX_HOME`），C3Code 不传 API key，并从它的环境里去掉 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY` 等登录变量。用订阅时消耗订阅额度。
 - **「信任这个文件夹吗？」由你在终端里回答。** Claude 第一次在某个 worktree 里启动时会问，C3Code 不替你写 `~/.claude.json`。Codex 只对这一次运行用 `-c projects=...` 信任它的 worktree，不改你的配置。真实运行过（Claude Code 2.1.337）：选「Yes」后第一条任务还在，照常执行；默认选中的是「No, exit」，没有回答之前任务不会开始。
