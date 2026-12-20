@@ -78,6 +78,7 @@ export const evolve = (team: Team, event: Event): Team => {
       return patchAgent(team, event.agentId, {
         // A new session for a provider that does not resume, so its new id is expected.
         ...(own(team.agents, event.agentId)?.capabilities.resumesSession === true ? {} : { sessionId: null }),
+        ...(own(team.agents, event.agentId)?.workLimit == null ? {} : { workLimit: null }),
         process: "requested",
         launchId: null,
         pid: null,
@@ -95,6 +96,8 @@ export const evolve = (team: Team, event: Event): Team => {
       })
     case "AgentStopRequested":
       return patchAgent(team, event.agentId, { stopRequested: true })
+    case "WorkLimitReached":
+      return patchAgent(team, event.agentId, { stopRequested: true, workLimit: event.limitMs })
     case "LaunchStarting":
       return patchAgent(team, event.agentId, {
         process: "starting",

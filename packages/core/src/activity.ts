@@ -3,7 +3,8 @@
  * the reports about it is shown. No I/O, clocks or random values.
  *
  * Only hooks (and the user) end a turn or allow typing (`mayType`). The program's own status
- * report in its terminal output is shown, and nothing else follows from it.
+ * report in its terminal output is shown, and nothing else follows from it, except whether
+ * its time counts as work (workLimit.ts).
  */
 import {
   type Agent,

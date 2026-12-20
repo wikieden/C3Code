@@ -129,15 +129,14 @@ const wanted = (team: Team): ReadonlyArray<readonly [string, Intent]> => {
         const { launchId, pid } = agent
         out.push([`stop:${agent.id}:${launchId}:${pid}`, { _tag: "StopLaunch", agentId: agent.id, launchId, pid }])
       }
-    } else if (team.status === "active") {
-      // M7: the user stopped this agent alone.
-      if (agent.stopRequested) {
-        if (!hasEnded(agent.process) && agent.process !== "requested" && agent.launchId !== null) {
-          const { launchId, pid } = agent
-          out.push([`stop:${agent.id}:${launchId}:${pid}`, { _tag: "StopLaunch", agentId: agent.id, launchId, pid }])
-        }
-        continue
+    } else if (agent.stopRequested) {
+      // M7: the user, or the work limit, stopped this agent alone. The limit also holds in an
+      // interrupted team, where an agent in a terminal may still be working (O3).
+      if (!hasEnded(agent.process) && agent.process !== "requested" && agent.launchId !== null) {
+        const { launchId, pid } = agent
+        out.push([`stop:${agent.id}:${launchId}:${pid}`, { _tag: "StopLaunch", agentId: agent.id, launchId, pid }])
       }
+    } else if (team.status === "active") {
       if (agent.process === "requested") {
         if (mayStart(team, agent)) out.push([`start:${agent.id}`, { _tag: "StartLaunch", agentId: agent.id }])
       } else if (

@@ -122,9 +122,15 @@ export type PendingItem =
   | { readonly kind: "effect"; readonly id: string; readonly effect: Team["effects"][number] }
   /**
    * M7: the user stopped this agent alone; the team goes on. M8: also an agent whose process
-   * ended on its own before its work was done ("interrupted") while the team is active.
+   * ended on its own before its work was done ("interrupted") while the team is active, and
+   * one C3Code stopped because it had worked too long without a break ("limit").
    */
-  | { readonly kind: "agent-stopped"; readonly id: string; readonly agent: Agent; readonly byUser: boolean }
+  | {
+      readonly kind: "agent-stopped"
+      readonly id: string
+      readonly agent: Agent
+      readonly why: "user" | "limit" | "exited"
+    }
   /** O5: a worker in a terminal ended a turn again without a result, after one reminder. The lead was told too. */
   | { readonly kind: "no-result"; readonly id: string; readonly agent: Agent }
 
@@ -144,7 +150,8 @@ const arrival = (entries: ReadonlyArray<Entry>) => {
     if (event._tag === "ConflictFound") seen.set(`conflict:${event.taskId}:${event.at}`, seq)
     if (event._tag === "GitBlocked") seen.set("blocked", seq)
     if (event._tag === "EffectHeld") seen.set(`effect:${event.effectId}`, seq)
-    if (event._tag === "AgentStopRequested") seen.set(`stopped:${event.agentId}`, seq)
+    if (event._tag === "AgentStopRequested" || event._tag === "WorkLimitReached")
+      seen.set(`stopped:${event.agentId}`, seq)
     if (event._tag === "AgentEnded" && event.outcome === "interrupted") seen.set(`exited:${event.agentId}`, seq)
     if (event._tag === "MessageQueued" && event.kind === "no-result") {
       const agentId = (event.body as { readonly agentId?: unknown } | null)?.agentId
@@ -195,9 +202,9 @@ export const pendingItems = (
   }
   for (const a of Object.values(team.agents)) {
     if (a.process === "stopped" && a.stopRequested && team.status === "active")
-      rest.push({ kind: "agent-stopped", id: `stopped:${a.id}`, agent: a, byUser: true })
+      rest.push({ kind: "agent-stopped", id: `stopped:${a.id}`, agent: a, why: a.workLimit == null ? "user" : "limit" })
     if (a.process === "interrupted" && team.status === "active")
-      rest.push({ kind: "agent-stopped", id: `exited:${a.id}`, agent: a, byUser: false })
+      rest.push({ kind: "agent-stopped", id: `exited:${a.id}`, agent: a, why: "exited" })
     // Until it submits or starts another turn.
     const stalled =
       a.taskId !== null &&
@@ -383,6 +390,14 @@ export type StreamItem =
     }
   | { readonly kind: "team"; readonly seq: number; readonly status: "stopping" | "stopped" | "interrupted" | "active" }
   /** Checkpoint budget: a task's ignored files were not fingerprinted, so they are not compared. */
+  /** C3Code stopped an agent after this long without a break. */
+  | {
+      readonly kind: "limit"
+      readonly seq: number
+      readonly at: string | null
+      readonly agentId: string
+      readonly limitMs: number
+    }
   | {
       readonly kind: "checkpoint"
       readonly seq: number
@@ -487,6 +502,9 @@ export const streamItems = (team: Team, entries: ReadonlyArray<Entry>): Readonly
         break
       case "AgentStopRequested":
         items.push({ kind: "decision", seq, at, text: `stop-agent:${event.agentId}`, note: null, detail: null })
+        break
+      case "WorkLimitReached":
+        items.push({ kind: "limit", seq, at, agentId: event.agentId, limitMs: event.limitMs })
         break
       case "OutOfScopeAccepted":
         items.push({ kind: "decision", seq, at, text: `outside:${event.taskId}`, note: null, detail: null })

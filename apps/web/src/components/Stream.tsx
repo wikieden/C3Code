@@ -157,6 +157,18 @@ function Item({
           </span>
         </p>
       )
+    case "limit": {
+      const agent = team.agents[item.agentId]
+      return (
+        <p className="record" data-record="limit">
+          <span aria-hidden="true">ⓘ</span>
+          <span>
+            {T.stream.workLimit(agent === undefined ? item.agentId : agentName(team, agent), item.limitMs)}
+            {item.at !== null && <span className="small"> · {T.time(item.at)}</span>}
+          </span>
+        </p>
+      )
+    }
     case "team":
       return <TeamLine status={item.status} team={team} latest={item.seq === lastTeamSeq(team, items)} />
   }

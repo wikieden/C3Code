@@ -44,7 +44,8 @@ const describe = (team: Team, item: PendingItem): string => {
     case "effect":
       return T.tray.effectTitle(T.effectStep[item.effect.intent._tag])
     case "agent-stopped":
-      return (item.byUser ? T.tray.agentStoppedTitle : T.tray.agentExitedTitle)(agentName(team, item.agent))
+      if (item.why === "limit") return T.tray.agentLimitTitle(agentName(team, item.agent), item.agent.workLimit ?? 0)
+      return (item.why === "user" ? T.tray.agentStoppedTitle : T.tray.agentExitedTitle)(agentName(team, item.agent))
     case "no-result":
       return T.tray.noResultTitle(agentName(team, item.agent))
   }
@@ -393,12 +394,20 @@ function Body({
         </>
       )
     }
-    case "agent-stopped":
+    case "agent-stopped": {
+      const lead = item.agent.role === "lead"
+      const body = {
+        user: T.tray.agentStoppedBody,
+        exited: T.tray.agentExitedBody,
+        limit: lead ? T.tray.leadLimitBody : T.tray.agentLimitBody,
+      }
       return (
         <>
           <div className="body">
-            <p>{item.byUser ? T.tray.agentStoppedBody : T.tray.agentExitedBody}</p>
-            {!item.byUser && item.agent.detail !== "" && <p className="small">{T.processDetail(item.agent.detail)}</p>}
+            <p>{body[item.why]}</p>
+            {item.why === "exited" && item.agent.detail !== "" && (
+              <p className="small">{T.processDetail(item.agent.detail)}</p>
+            )}
             {blocked(team) && <p className="warnText">{T.tray.resumeBlocked}</p>}
           </div>
           <footer>
@@ -409,12 +418,16 @@ function Body({
             >
               {T.tray.agentContinue}
             </button>
-            <button className="btn" onClick={focusComposer}>
-              {T.tray.agentAdjust}
-            </button>
+            {/* A lead that was stopped reads nothing until it goes on. */}
+            {!(lead && item.why === "limit") && (
+              <button className="btn" onClick={focusComposer}>
+                {T.tray.agentAdjust}
+              </button>
+            )}
           </footer>
         </>
       )
+    }
   }
 }
 

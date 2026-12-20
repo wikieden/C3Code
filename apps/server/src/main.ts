@@ -34,6 +34,7 @@ import type { ChatRuntimeOptions } from "./runtime/chat/runtime.ts"
 import { agentRuntimes, type TerminalConfig } from "./runtime/runtimes.ts"
 import * as AgentHooks from "./runtime/terminal/agentHooks.ts"
 import * as TeamStore from "./app/store/TeamStore.ts"
+import * as WorkLimit from "./app/workLimit.ts"
 
 interface Config {
   readonly port: number
@@ -51,6 +52,8 @@ interface Config {
   /** Tests only: the checkpoint budget (ms), and git's time limit for one call (ms). */
   readonly checkpointBudgetMs?: number
   readonly gitTimeoutMs?: number
+  /** Tests only: how long an agent may work without a break, instead of 30 minutes. */
+  readonly workLimitMs?: number
   /** ptyd's socket (O1); `<dataDir>/ptyd/ptyd.sock` when absent. Unix socket paths must be short. */
   readonly ptydSocket?: string
   readonly access?: ChatRuntimeOptions["access"]
@@ -198,6 +201,7 @@ const runtimes = agentRuntimes(
 const gitMode = config.repo !== undefined && config.access === "worker-tools"
 
 const server = HttpRouter.serve(routes, { disableLogger: true }).pipe(
+  Layer.provide(WorkLimit.layer({ limitMs: config.workLimitMs })),
   Layer.provide(supervisor),
   Layer.provide(Terminals.layer),
   Layer.provide(Running.layer),

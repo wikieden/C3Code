@@ -277,6 +277,27 @@ test("an agent whose process ended on its own is shown, and can be continued", a
   await expect.poll(() => team<string>(page, ".agents['w-backend'].process")).toBe("running")
 })
 
+test("an agent stopped at the work limit says why, and can be continued", async ({ page }) => {
+  await open(page, "agent-limit", 10)
+  await expect(page.locator("#tray-heading")).toContainText("连续工作满 30 分钟，已停下")
+  await expect(page.locator("#tray")).toContainText("等你处理的时间不算在内")
+  await expect(page.locator("#tray").getByRole("button", { name: "给主 agent 发消息" })).toBeVisible()
+  await expect(page.locator("[data-record=limit]")).toContainText("C3Code 停止了它")
+  expect(await team<string>(page, ".status")).toBe("active")
+  expect(await team<string>(page, ".agents['w-tests'].process")).toBe("running")
+  await page.locator("#tray").getByRole("button", { name: "让它继续" }).click()
+  await expect(page.locator("#tray")).toHaveCount(0)
+  await expect.poll(() => team<string>(page, ".agents['w-backend'].process")).toBe("running")
+})
+
+test("a lead stopped at the work limit is not offered a message it cannot read", async ({ page }) => {
+  await open(page, "lead-limit", 10)
+  await expect(page.locator("#tray-heading")).toContainText("连续工作满 30 分钟，已停下")
+  await expect(page.locator("#tray").getByRole("button", { name: "给主 agent 发消息" })).toHaveCount(0)
+  await page.locator("#tray").getByRole("button", { name: "让它继续" }).click()
+  await expect.poll(() => team<string>(page, ".agents['lead'].process")).toBe("running")
+})
+
 test("a message straight to one agent; the lead gets it too", async ({ page }) => {
   await open(page, "working", 10)
   await page

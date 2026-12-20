@@ -39,6 +39,7 @@ export const setup = async (
     readonly crashAt?: string
     /** The program's input box keeps a message when Enter is pressed. */
     readonly noSubmit?: boolean
+    readonly workLimitMs?: number
   } = {},
 ) => {
   const task = { taskId: "api", goal: "goal of api", scope: ["src/api"], doneWhen: "it works", provider }
@@ -67,6 +68,7 @@ export const setup = async (
     terminal: { workers: { claude: fake, codex: fake }, access: options.access, guarded: options.guarded },
     providerEnv: { claude: fakeEnv, codex: fakeEnv },
     env,
+    ...(options.workLimitMs === undefined ? {} : { workLimitMs: options.workLimitMs }),
   }
   await w.start(options.crashAt === undefined ? server : { ...server, crashAt: options.crashAt })
   const cli = () =>

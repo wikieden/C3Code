@@ -79,6 +79,8 @@ const guardedList = (gate: TerminalGate | undefined): string =>
     ? "没有设置需要批准的命令。"
     : `这些命令要你批准才会运行：${gate.guarded.join("、")}。写进脚本再运行的认不出来，所以这不是安全边界。`
 
+const minutes = (ms: number): string => `${Math.max(1, Math.round(ms / 60_000))} 分钟`
+
 export const T = {
   appName: "C3Code",
   newTask: "新任务",
@@ -385,6 +387,11 @@ export const T = {
     effectAbandon: "放弃这一步",
     agentStoppedTitle: (who: string) => `${who} 已停止`,
     agentStoppedBody: "团队里的其他 agent 还在工作。可以让它继续，通过主 agent 调整计划，或者停止整个团队。",
+    agentLimitTitle: (who: string, ms: number) => `${who} 连续工作满 ${minutes(ms)}，已停下`,
+    agentLimitBody:
+      "这是每个 agent 的时间限制，等你处理的时间不算在内。它的改动和消息都保留着。可以让它继续（开新会话，重新计时）；也可以通过主 agent 调整计划，或者停止整个团队。",
+    leadLimitBody:
+      "这是每个 agent 的时间限制，等你处理的时间不算在内。消息都保留着，其他 agent 还在工作。可以让它继续（开新会话，重新计时）；也可以停止整个团队。",
     agentExitedTitle: (who: string) => `${who} 的进程意外结束了`,
     noResultTitle: (who: string) => `${who} 停下了，但没有交结果`,
     noResultBody:
@@ -443,6 +450,7 @@ export const T = {
     answered: "回答了问题",
     resumed: "继续了团队",
     toAgent: (who: string) => `发给 ${who}（主 agent 也收到）`,
+    workLimit: (who: string, ms: number) => `${who} 连续工作满 ${minutes(ms)}，C3Code 停止了它`,
     stoppedAgent: (who: string) => `停止了 ${who}`,
     acceptedOutside: (task: string) => `接受了任务「${task}」范围以外的改动`,
     confirmedUnapproved: (task: string) => `确认了任务「${task}」没有经过审批的改动`,
