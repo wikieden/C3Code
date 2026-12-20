@@ -514,6 +514,12 @@ function ReworkHere({
  * A merge conflict (M6): the lead's proposal, then how to carry it out. The agent way is a
  * rework (at most 2 per team); the user way opens a worktree to resolve it in, then "resolved".
  */
+/**
+ * O8: in a real run the user chose to resolve a conflict themself six seconds after it came, when
+ * the lead had no proposal yet and nothing else could be chosen, and then pressed "resolved" nine
+ * times on files nobody had changed. So the card says what it waits for, choosing this takes a
+ * second step, and then it says what to do.
+ */
 function Conflict({
   item,
   team,
@@ -528,12 +534,31 @@ function Conflict({
   const { conflict } = item
   const lead = team.agents.lead
   const reworksLeft = (team.git?.reworks ?? 0) < 2
+  const [confirming, setConfirming] = useState(false)
+  const step = conflict.by === "user" ? "steps" : confirming ? "confirm" : "choose"
+  const textRef = useRef<HTMLParagraphElement>(null)
+  const chooseRef = useRef<HTMLButtonElement>(null)
+  const before = useRef(step)
+  useLayoutEffect(() => {
+    if (before.current === step) return
+    if (step === "choose") chooseRef.current?.focus()
+    else {
+      textRef.current?.focus({ preventScroll: true })
+      textRef.current?.parentElement?.scrollIntoView({ block: "nearest" })
+    }
+    before.current = step
+  }, [step])
   const run = async (command: Parameters<typeof act>[0], done: boolean) => {
     setBusy(true)
     const outcome = await act(command)
     setBusy(false)
     if (outcome.ok && done) onDone()
   }
+  // "Resolved" was refused: the reason in view, also the second time.
+  const markersRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (conflict.markers.length > 0) markersRef.current?.scrollIntoView({ block: "nearest" })
+  }, [conflict.request, conflict.markers.length])
   const view = (
     <button className="btn" onClick={(e) => openPanel({ kind: "conflict" }, e.currentTarget)}>
       {T.tray.viewConflict}
@@ -542,12 +567,46 @@ function Conflict({
   return (
     <>
       <div className="body">
-        <p>{T.tray.conflictBody}</p>
-        <p className="small">{T.panel.conflictFiles}</p>
-        <Files files={conflict.files} />
-        {conflict.proposal === null ? (
-          <p className="small">{T.tray.conflictWaiting}</p>
-        ) : (
+        {conflict.markers.length > 0 && (
+          <div ref={markersRef} className="note" role="alert" data-conflict="markers">
+            <p>{T.tray.markersLeft(conflict.request)}</p>
+            <Files files={conflict.markers} />
+          </div>
+        )}
+        {conflict.request > 0 && conflict.markers.length === 0 && <p className="small">{T.tray.conflictChecking}</p>}
+        {step === "steps" && (
+          <div className="stack" data-conflict="steps">
+            <p ref={textRef} tabIndex={-1}>
+              <strong>{T.tray.conflictSteps}</strong>
+            </p>
+            {conflict.path === null ? (
+              <p className="small">{T.tray.conflictPreparing}</p>
+            ) : (
+              <ol className="steps">
+                <li>
+                  {T.tray.conflictOpen}
+                  {conflict.files.map((f) => (
+                    <code key={f} className="block">{`${conflict.path}/${f}`}</code>
+                  ))}
+                </li>
+                <li>{T.tray.conflictEdit}</li>
+                <li>{T.tray.conflictReturn}</li>
+              </ol>
+            )}
+          </div>
+        )}
+        {step !== "steps" && (
+          <>
+            <p>{T.tray.conflictBody}</p>
+            <p className="small">{T.panel.conflictFiles}</p>
+            <Files files={conflict.files} />
+          </>
+        )}
+        {conflict.by === null && conflict.proposal === null && (
+          <p className="note">{lead?.turn == null ? T.tray.conflictNoProposal : T.tray.conflictWaiting}</p>
+        )}
+        {conflict.by === null && conflict.proposal !== null && <p>{T.tray.conflictDecide}</p>}
+        {conflict.proposal !== null && (
           <blockquote className="quote" data-source="agent">
             <span className="by">{T.stream.quote(lead === undefined ? "主 agent" : agentName(team, lead))}</span>
             <p>{conflict.proposal}</p>
@@ -556,28 +615,32 @@ function Conflict({
         {conflict.by === null && conflict.proposal !== null && (
           <p className="small">{reworksLeft ? T.tray.resolveByAgentNote : T.tray.reworksUsed}</p>
         )}
-        {conflict.by === "user" && conflict.path === null && <p className="small">{T.tray.conflictPreparing}</p>}
-        {conflict.by === "user" && conflict.path !== null && (
-          <>
-            <p>{T.tray.conflictPath}</p>
-            <p>
-              <code className="block">{conflict.path}</code>
+        {step === "confirm" && (
+          <div className="stack">
+            <p ref={textRef} tabIndex={-1}>
+              <strong>{T.tray.resolveByUserConfirm}</strong>
             </p>
-            {conflict.markers.length > 0 && (
-              <>
-                <p className="warnText">{T.tray.markersLeft}</p>
-                <Files files={conflict.markers} />
-              </>
-            )}
-            {conflict.request > 0 && conflict.markers.length === 0 && (
-              <p className="small">{T.tray.conflictChecking}</p>
-            )}
-          </>
+          </div>
         )}
       </div>
       <footer>
-        {view}
-        {conflict.by === null && (
+        {step !== "confirm" && view}
+        {step === "confirm" && (
+          <>
+            <button key="cancel" className="btn" onClick={() => setConfirming(false)}>
+              {T.plan.cancel}
+            </button>
+            <button
+              key="confirm"
+              className="btn apart"
+              disabled={busy}
+              onClick={() => void run({ _tag: "ResolveConflict", by: "user" }, false)}
+            >
+              {T.tray.resolveByUserYes}
+            </button>
+          </>
+        )}
+        {step === "choose" && (
           <>
             <button
               className="btn primary"
@@ -586,11 +649,7 @@ function Conflict({
             >
               {T.tray.resolveByAgent}
             </button>
-            <button
-              className="btn"
-              disabled={busy}
-              onClick={() => void run({ _tag: "ResolveConflict", by: "user" }, false)}
-            >
+            <button key="by-user" ref={chooseRef} className="btn" disabled={busy} onClick={() => setConfirming(true)}>
               {T.tray.resolveByUser}
             </button>
           </>

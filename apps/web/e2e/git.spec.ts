@@ -5,7 +5,7 @@
  * 10 (queued messages swap with the box) on the Git scenes.
  */
 import { expect, test, type Page } from "@playwright/test"
-import { announced, errorsOf, expectNoPointer, focused, open, tabTo, world } from "./helpers.ts"
+import { announced, axe, errorsOf, expectNoPointer, focused, open, tabTo, world } from "./helpers.ts"
 
 const visible = async (page: Page) =>
   expect(await page.evaluate(() => document.activeElement?.matches(":focus-visible") ?? false)).toBe(true)
@@ -62,15 +62,70 @@ test("a conflict, the merged changes and saving, with the keyboard only", async 
   expect(errors).toEqual([])
 })
 
-test("resolving the conflict myself: a worktree, then 'resolved'", async ({ page }) => {
+test("resolving the conflict myself: a second step, what to do, then 'resolved'", async ({ page }) => {
   await open(page, "conflict", 10)
-  await page.getByRole("button", { name: "我自己解决" }).click()
-  await expect(page.locator("#tray")).toContainText("/tmp/c3code/conflicts/login-limit")
+  const by = () => team<string | null>(page, ".git.merge.conflict.by")
+  await page.getByRole("button", { name: "我自己解决…" }).click()
+  expect(await by()).toBeNull()
+  expect(await focused(page)).toContain("不能再交给 agent")
+  expect((await axe(page)).violations).toEqual([])
+  await page.getByRole("button", { name: "取消" }).click()
+  expect(await focused(page)).toContain("我自己解决…")
+  await page.getByRole("button", { name: "我自己解决…" }).click()
+  await page.getByRole("button", { name: "确定自己解决" }).click()
+  const steps = page.locator("[data-conflict=steps]")
+  await expect(steps).toContainText("/tmp/c3code/conflicts/login-limit/src/auth/login.ts")
+  await expect(steps).toContainText("<<<<<<<")
+  expect(await by()).toBe("user")
+  expect(await focused(page)).toContain("接下来")
   // The item stays, and focus with it, until the user says it is resolved.
   await page.getByRole("button", { name: "我已解决" }).click()
   await expect(page.locator("#tray")).toHaveCount(0)
   await expect(page.locator("[data-finish=ready]")).toBeVisible({ timeout: 15_000 })
   expect(await team<number>(page, ".git.reworks")).toBe(0)
+})
+
+test("clicking on in one place never takes a conflict from the agents", async ({ page }) => {
+  await open(page, "conflict")
+  const at = (await page.getByRole("button", { name: "我自己解决…" }).boundingBox())!
+  for (const part of [0.1, 0.5, 0.9]) {
+    await open(page, "conflict")
+    for (let i = 0; i < 6; i++) await page.mouse.click(at.x + at.width * part, at.y + at.height / 2)
+    expect(await team(page, ".git.merge.conflict.by")).toBeNull()
+  }
+})
+
+test("before the lead proposes, the card says to wait, and then shows the proposal", async ({ page }) => {
+  await open(page, "conflict-waiting", 10)
+  const tray = page.locator("#tray")
+  await expect(tray).toContainText("正在等主 agent 提出方案，现在不用操作")
+  await expect(page.getByRole("button", { name: "让执行 agent 按方案解决" })).toBeDisabled()
+  await world(page, "world.release(team, 'lead')")
+  await expect(tray).toContainText("主 agent 提出了方案，由你决定怎么解决")
+  await expect(tray).not.toContainText("正在等主 agent")
+  await expect(page.getByRole("button", { name: "让执行 agent 按方案解决" })).toBeEnabled()
+})
+
+test("'resolved' with markers left says each time which files are not done", async ({ page }) => {
+  await open(page, "conflict-markers", 10)
+  const left = page.locator("#tray").getByRole("alert")
+  const body = page.locator("#tray .body")
+  // In view in a small window too, and again after the user scrolled away from it.
+  const shown = async () => {
+    const [a, b] = [await left.boundingBox(), await body.boundingBox()]
+    return a!.y >= b!.y - 1 && a!.y + 24 <= b!.y + b!.height
+  }
+  await expect(left).toContainText("还不能合并（检查了 1 次）")
+  await expect(left).toContainText("src/auth/login.ts")
+  expect(await shown()).toBe(true)
+  await page.setViewportSize({ width: 375, height: 667 })
+  await body.evaluate((el) => el.scrollTo(0, el.scrollHeight))
+  expect(await shown()).toBe(false)
+  await page.getByRole("button", { name: "我已解决" }).click()
+  await expect(left).toContainText("还不能合并（检查了 2 次）")
+  expect(await shown()).toBe(true)
+  await page.getByRole("button", { name: "我已解决" }).click()
+  await expect(page.locator("#tray")).toHaveCount(0)
 })
 
 test("a conflict arriving while the user types takes neither focus nor text", async ({ page }) => {

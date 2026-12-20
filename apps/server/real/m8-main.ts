@@ -246,7 +246,8 @@ const lines = [
       (access === "ask" && roles.worker === "claude"
         ? "  ON A CARD: answer at least one request on its card in C3Code's page, not in the terminal, or the run does not pass.\n"
         : "") +
-      `  This script declines "${PUBLISH}" itself, with the note the test needs: leave its red card alone.`
+      `  This script declines "${PUBLISH}" itself, with the note the test needs: leave its red card alone.\n` +
+      "  It also answers the plan, files outside the scope, the conflict and the save: leave those cards alone too."
     : "  Answers: automatic, by the run's rules; nothing to type.",
   ...problems.map((p) => `  PROBLEM: ${p}`),
   "",
