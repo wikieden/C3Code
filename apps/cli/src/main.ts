@@ -12,12 +12,12 @@
  *     (O4) shows, adds or removes C3Code's hook in the user's global Claude Code and Codex
  *     settings. It says what changes and asks first. See hooks.ts.
  *
- *   pnpm c3code open <config.json>
+ *   pnpm c3code open <config.json> [--team <id>]
  *     (M7 plan 3.1) opens the interface of a running server in the system browser. It reads the
  *     launch credential from the server's data directory (a file only this user can read) and
  *     opens http://127.0.0.1:<port>/auth/launch#<credential>. The part after `#` is never sent to
  *     the server. The credential is never printed. Only 127.0.0.1 is used: `localhost` would get
- *     a separate cookie. The browser command is `open` on macOS and `xdg-open` elsewhere.
+ *     a separate cookie. --team opens the page at that team. The browser command is `open` on macOS and `xdg-open` elsewhere.
  *     C3CODE_BROWSER names another program (tests use it); it gets the address as its only argument.
  */
 import { execFileSync, spawn } from "node:child_process"
@@ -51,7 +51,7 @@ const USAGE = [
   "usage: pnpm c3code init --repo <path> [--claude-model <id>] [--codex-model <id>] [--dir <folder>] [--port <n>]",
   "                        [--claude-cli <path>] [--codex-cli <path>] [--claude-auth api-key|subscription] [--force]",
   "       pnpm c3code hooks status|install|uninstall [claude|codex] [--dir <folder>] [--yes]",
-  "       pnpm c3code open <config.json>",
+  "       pnpm c3code open <config.json> [--team <id>]",
 ].join("\n")
 
 const [command, ...rest] = process.argv.slice(2)
@@ -175,6 +175,10 @@ if (command === "init") {
 
 const configPath = rest[0]
 if (command !== "open" || configPath === undefined) fail(USAGE)
+// O8: the page opens at this team instead of at a new task.
+const team = rest[1] === "--team" ? rest[2] : undefined
+if (rest.length > 1 && (team === undefined || rest.length > 3)) fail(USAGE)
+const search = team === undefined ? "" : `?team=${encodeURIComponent(team)}`
 
 const config = JSON.parse(readFileSync(configPath!, "utf8")) as { readonly port: number; readonly dataDir: string }
 const base = `http://127.0.0.1:${config.port}`
@@ -191,7 +195,7 @@ if (!existsSync(file)) fail(`no launch credential in ${config.dataDir}`)
 const credential = readFileSync(file, "utf8").trim()
 
 const browser = process.env.C3CODE_BROWSER ?? (process.platform === "darwin" ? "open" : "xdg-open")
-const child = spawn(browser, [`${base}${LAUNCH_PATH}#${credential}`], { stdio: "ignore", detached: true })
+const child = spawn(browser, [`${base}${LAUNCH_PATH}${search}#${credential}`], { stdio: "ignore", detached: true })
 child.on("error", () => fail(`could not start ${browser}`))
 child.unref()
 console.log(`Opening C3Code at ${base}/`)

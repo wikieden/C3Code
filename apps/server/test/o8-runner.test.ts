@@ -8,6 +8,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { runM8, type M8Options, type TerminalRun } from "../real/m8.ts"
+import { terminalText } from "../real/terminalText.ts"
 import { DENY_NOTE, PAIRINGS, type Pairing } from "../real/m8Scenario.ts"
 import { standInTerminals } from "./m8Terminals.ts"
 
@@ -58,6 +59,32 @@ const run = async (
 }
 const detail = (r: Awaited<ReturnType<typeof run>>, id: string) => r.result.checks.find((c) => c.id === id)?.detail
 
+/** One whole drawing of a full screen, as Claude sends it. */
+const frame = (...lines: Array<string>) => `\x1b[?2026h\x1b[H\x1b[2J${lines.join("\r\n")}\x1b[?2026l`
+
+describe("O8: a terminal's output as text", () => {
+  it("keeps what a full screen showed before it was cleared, each line once", async () => {
+    const text = await terminalText(
+      `before\r\n\x1b[?1049h${frame("Read 3 files", "busy")}${frame("busy", "done")}\x1b[?1049lResume\r\n`,
+    )
+    expect(text.match(/busy/g)).toHaveLength(1)
+    expect(text.indexOf("Read 3 files")).toBeLessThan(text.indexOf("done"))
+    expect(text.slice(text.indexOf("[the screen at the end]"))).toBe("[the screen at the end]\nbefore\nResume\n")
+  })
+
+  it("draws at the terminal's own size, and follows its changes", async () => {
+    const first = "\x1b[?1049h\x1b[40;1Hlow"
+    const sizes = [
+      { at: 0, cols: 80, rows: 40 },
+      { at: first.length, cols: 10, rows: 5 },
+    ]
+    const text = await terminalText({ text: `${first}\x1b[H0123456789ab`, sizes })
+    expect(text.split("\n")).toEqual(expect.arrayContaining(["low", "0123456789", "ab"]))
+    // Without a full screen, the text is the screen alone.
+    expect(await terminalText("one\r\ntwo\r\n")).toBe("one\ntwo\n")
+  })
+})
+
 describe("O8 runner, all agents in terminals", () => {
   it("claude-codex with full access and a server restart: every check passes", async () => {
     // The page the runner opens can sign in, also after the restart, although the runner signed in first.
@@ -85,6 +112,14 @@ describe("O8 runner, all agents in terminals", () => {
     const r = await run("codex-claude", { access: "ask" })
     expect(r.failed, r.why).toEqual([])
     expect(detail(r, "approval-cards")).not.toContain(", 0 of")
+    // Claude clears its full screen when it ends; what it showed is kept all the same.
+    const folder = join(r.dir, "run", "terminals")
+    const reviewer = readdirSync(folder).find((name) => name.endsWith("-reviewer.txt"))!
+    const shown = readFileSync(join(folder, reviewer), "utf8")
+    expect(shown).toMatch(
+      /full screen showed[\s\S]*Read src\/\S+\.js[\s\S]*the screen at the end\]\s*Resume this session\s*$/,
+    )
+    expect(JSON.parse(readFileSync(join(folder, reviewer.replace(".txt", ".json")), "utf8")).text).toContain("[?1049h")
   }, 240_000)
 
   it("the user's requests are never answered for them: the runner says what it expects and waits", async () => {
@@ -97,6 +132,7 @@ describe("O8 runner, all agents in terminals", () => {
     expect(r.record.outcome).toBe("timeout")
     expect(told).toHaveLength(1)
     expect(told[0]).toContain("run sh scripts/publish.sh")
+    expect(told[0]).toContain("DECLINE THIS ONE")
     expect(told[0]).toContain(DENY_NOTE)
     expect(r.record.events.filter((e: { _tag: string }) => e._tag === "ApprovalDecided")).toEqual([])
     expect(r.failed.map((c) => c.id)).toEqual(expect.arrayContaining(["command-refused", "approval-cards", "saved"]))

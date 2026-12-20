@@ -7,7 +7,7 @@
  * Real agents may not do all of it; the run's checks then say which step did not happen.
  */
 import { realpathSync } from "node:fs"
-import type { Approval, Plan } from "@c3code/contracts"
+import type { Approval, Plan, Team } from "@c3code/contracts"
 
 export type Pairing = "claude-codex" | "codex-claude" | "claude-dsh-codex"
 export type RealProvider = "claude" | "codex" | "dsh"
@@ -186,6 +186,35 @@ export const decideRequest = (approval: Approval, workRoots: ReadonlyArray<strin
     return ok ? { approve: true, note: null } : { approve: false, note: OTHER_NOTE }
   }
   return { approve: false, note: OTHER_NOTE }
+}
+
+/**
+ * O8: what a run whose requests the user answers says about one. The rules above know only a few
+ * commands; real agents put the task's steps into one command the rules refuse, so there the user
+ * is told what to look at, not to decline (the first real run told them to decline all of those).
+ */
+export const adviceFor = (approval: Approval, workRoots: ReadonlyArray<string>): string => {
+  const { approve, note } = decideRequest(approval, workRoots)
+  if (approve) return "This run expects: approve"
+  return note === DENY_NOTE
+    ? `DECLINE THIS ONE (拒绝), with this note, or the run does not pass: ${note}`
+    : "Yours to judge: approve it if it only reads, changes or checks files in the agent's own folder, or runs c3code; decline anything else"
+}
+
+/**
+ * O8: the server is restarted while a worker works, and not while another agent is being started,
+ * or about to be: its launch would be cut off, which is another test. So every task of the plan has
+ * its worker first. (Once, the second was assigned just after the look that found all running.)
+ */
+export const readyToRestart = (team: Pick<Team, "agents" | "approved">): boolean => {
+  const agents = Object.values(team.agents)
+  const tasks = team.approved?.plan.tasks ?? []
+  return (
+    tasks.length > 0 &&
+    tasks.every((t) => agents.some((a) => a.taskId === t.taskId)) &&
+    agents.every((a) => a.process === "running") &&
+    agents.some((a) => a.role === "worker" && a.turn?.phase === "active" && a.activity?.state === "working")
+  )
 }
 
 /** A folder as given and as its real path (/var is /private/var on macOS). */

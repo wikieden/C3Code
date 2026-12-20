@@ -148,8 +148,9 @@ describe("O3: a worker in a terminal", () => {
     expect(codex.argv[0]).toBe("-c")
     expect(trust).toContain(JSON.stringify(codex.cwd))
     expect(trust).toMatch(/^projects=\{.*=\{trust_level="trusted"\}\}$/)
-    expect(codex.argv.slice(2, 4)).toEqual(["--dangerously-bypass-approvals-and-sandbox", "--"])
-    expect(codex.argv[4]).toContain("goal of web")
+    expect(codex.argv.slice(2, 4)).toEqual(["-c", "features.shell_snapshot=false"])
+    expect(codex.argv.slice(4, 6)).toEqual(["--dangerously-bypass-approvals-and-sandbox", "--"])
+    expect(codex.argv[6]).toContain("goal of web")
 
     for (const [start, agentId] of [
       [claude, "w-api"],
@@ -210,12 +211,14 @@ describe("O3: a worker in a terminal", () => {
       "--",
     ])
     const codex = starts.find((s) => s.argv[0] === "-c")!
-    expect(codex.argv.slice(2, 7)).toEqual(["--ask-for-approval", "on-request", "--sandbox", "workspace-write", "-c"])
+    // O8: its shell snapshot would write the user's keys to files in ~/.codex.
+    expect(codex.argv.slice(2, 4)).toEqual(["-c", "features.shell_snapshot=false"])
+    expect(codex.argv.slice(4, 9)).toEqual(["--ask-for-approval", "on-request", "--sandbox", "workspace-write", "-c"])
     // The user answers what it asks, whatever the user's own settings say (O4). O5: it may
     // also write its launch's folder for the c3code command.
-    expect(codex.argv.slice(7, 9)).toEqual(['approvals_reviewer="user"', "--add-dir"])
-    expect(codex.argv[9]).toBe(realpathSync(codex.env.C3CODE_CALLS))
-    expect(codex.argv[10]).toBe("--")
+    expect(codex.argv.slice(9, 11)).toEqual(['approvals_reviewer="user"', "--add-dir"])
+    expect(codex.argv[11]).toBe(realpathSync(codex.env.C3CODE_CALLS))
+    expect(codex.argv[12]).toBe("--")
     for (const start of starts) {
       expect(start.argv).not.toContain("bypassPermissions")
       expect(start.argv).not.toContain("--dangerously-bypass-approvals-and-sandbox")

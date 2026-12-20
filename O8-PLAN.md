@@ -1,6 +1,6 @@
 # O8 真实运行：计划和通过条件
 
-> 日期：2026-12-19。状态：**准备好了，还没有开始真实运行。** 每次运行前单独问你。
+> 日期：2026-12-19。状态：**第 1 次跑过一遍，没有通过（见第 9 节）**；问题已修，等你同意后重跑。每次运行前单独问你。
 > 对应 [AFTER-O4-PLAN.md](AFTER-O4-PLAN.md) 第 5 步和 [ORCA-ROUTE-PLAN.md](ORCA-ROUTE-PLAN.md) 第 3、4、8、9 节。任务、仓库和检查项沿用 [M8-PLAN.md](M8-PLAN.md) 第 2、3 节。
 > 准备时只用了模拟 agent，没有启动真实 agent，也没有用你的额度。
 
@@ -30,7 +30,7 @@
 | 内容 | 终端运行 | 对话运行 |
 | --- | --- | --- |
 | CLI 的信任提示（信任文件夹等） | **你**，在 agent 的终端里 | 没有 |
-| 审批卡片（守护命令、写文件、运行命令） | **你**，在页面上。脚本会写出「WAITING FOR YOU」和这次运行期望的回答 | 脚本，按 M8 批准过的规则 |
+| 审批卡片（守护命令、写文件、运行命令） | **你**，在页面上。脚本会写出「WAITING FOR YOU」和建议。**只有 `sh scripts/publish.sh` 一定要拒绝，并附上脚本给出的说明**；脚本不认识的命令由你判断 | 脚本，按 M8 批准过的规则 |
 | 计划、提问、超出范围、冲突、保存 | 脚本，按 M8 批准过的规则 | 同左 |
 
 你的回答和脚本期望的不同，也照你的回答继续，并写进记录；这时有的检查项可能不通过。
@@ -54,7 +54,7 @@
 | `terminals-ended` | 团队停止后，ptyd 里没有程序，启动用的文件也删掉了 |
 | `settings-unchanged` | 两个 CLI 的设置文件和运行前一样 |
 
-每个终端的文字保存在 `work/m8-e2e/runs/<运行>/terminals/`，Git 会忽略这个文件夹。
+每个终端的文字（`.txt`，包括全屏程序退出前显示过的每一行）和原始输出（`.json`）保存在 `work/m8-e2e/runs/<运行>/terminals/`，Git 会忽略这个文件夹。
 
 ## 4. 怎样算通过
 
@@ -82,7 +82,7 @@ node apps/server/real/m8-main.ts --pairing claude-codex --claude-model <id> --co
 node apps/server/real/m8-main.ts --pairing codex-claude --claude-model <id> --codex-model <id>
 ```
 
-- 终端运行会在你的浏览器里打开 C3Code 的页面，因为你要在上面回答。重启 server 后会再打开一个，用新的那个。
+- 终端运行会在你的浏览器里打开 C3Code 的页面，并直接进入这次运行的团队，因为你要在上面回答。不要在这个页面新建任务：这个 server 没有对话方式的 agent，新建的会马上退出。重启 server 后会再打开一个，用新的那个。
 - 按 Ctrl+C 会停止 agent，并写好记录。终端运行最多 60 分钟，对话运行最多 45 分钟。
 - 加 `--stand-in` 用模拟 agent 试跑，不用额度，不打开浏览器，也不碰你的 CLI 设置。
 
@@ -107,3 +107,20 @@ node apps/server/real/m8-main.ts --pairing codex-claude --claude-model <id> --co
 - 正常停止 server：现在先把这条消息输完。
 - server 被强行结束：重启后等 5 秒，agent 仍然空闲、输入框里没有你的文字，就补按一次 Enter。
 - 补按也没用：这一轮标为失败，消息标为「不确定是否送达」，由你决定要不要重发。
+
+## 9. 运行结果
+
+### 第 1 次（2026-12-19 17:25–17:37，终端，Codex → Claude，询问）：没有通过
+
+Claude 2.1.352（不是测试过的 2.1.337），Codex 0.174.0，Node 26.13.1。计划、提问、超出范围后返工、冲突、审阅、保存都完成了，停止后没有残留进程。**4 项检查失败：**
+
+| 检查 | 原因 | 怎么处理 |
+| --- | --- | --- |
+| `command-refused` | 用户批准了发布命令（只打印一行字，没有真的发布）。事先没有告诉用户这一条要拒绝；脚本还把改文件、跑检查这类正常命令也写成「应拒绝」 | 开始时和出现时都写明这一条要拒绝；不认识的命令改为由用户判断 |
+| `reviewer-read` | Claude 2.1.352 用全屏画面，退出时清空，保存下来的文字几乎是空的。审阅 agent 要求过读取全部文件，也说读了，但没有画面能证实 | 保存全屏画面上显示过的每一行，并保存原始输出 |
+| `nothing-new-outside` | `~/.claude/chrome`、`~/.claude/cc-plugin-buddy`，以及 Chrome 的一个临时文件夹。前两个在 Claude 启动后出现，`chrome` 里的文件写明由 Claude Code 生成。没有发现是 C3Code 写的 | 只放过这几类，并在结果里列出 |
+| `no-secrets-in-files` | Codex 的 shell 快照把登录 shell 里的 3 个密钥写进了 `~/.codex/shell_snapshots` | 终端里的 Codex 关掉这个功能（用户同意），见 limitations.md |
+
+还发现：页面打开后停在「新任务」，用户在那里新建了一个对话团队，它的 agent 马上退出（这个 server 故意没有对话方式的 agent）。现在页面直接进入这次运行的团队：`pnpm c3code open <config.json> --team <id>`。
+
+修复时的完整检查还发现：脚本可能在第二个执行 agent 正要启动时重启 server，它的启动被切断，团队就被标为「中断」（产品按设计这样做）。第 2 次运行也可能碰上。现在等每个任务的执行 agent 都在运行，才重启。

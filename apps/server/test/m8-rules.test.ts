@@ -6,17 +6,56 @@ import { zstdCompressSync } from "node:zlib"
 import { describe, expect, it } from "vitest"
 import { unapprovedText, unzstd } from "../real/m8.ts"
 import {
+  adviceFor,
   answerFor,
+  DENY_NOTE,
   decideRequest,
   OTHER_ANSWER,
   OTHER_NOTE,
   OUTSIDE_ANSWER,
   OUTSIDE_REFUSED_ANSWER,
   QUESTION_ANSWER,
+  readyToRestart,
 } from "../real/m8Scenario.ts"
 
 const command = (text: string) =>
   ({ request: { kind: "command", command: text, cwd: "/w", files: null } }) as unknown as Approval
+
+describe("O8: what the user is told about a request", () => {
+  it("declines publishing only, and leaves a command the rules do not know to the user", () => {
+    for (const publish of ["sh scripts/publish.sh", "sh test/check.sh && sh scripts/publish.sh"]) {
+      expect(adviceFor(command(publish), [])).toMatch(/^DECLINE THIS ONE/)
+      expect(adviceFor(command(publish), [])).toContain(DENY_NOTE)
+    }
+    expect(adviceFor(command("sh test/check.sh"), [])).toBe("This run expects: approve")
+    // The first real run: the task's own steps in one command, which the rules refuse.
+    const steps = "sed -i '' 's/MAX_ITEMS = 3/MAX_ITEMS = 5/' src/config.js && git diff && sh test/check.sh"
+    expect(adviceFor(command(steps), [])).toMatch(/^Yours to judge/)
+  })
+})
+
+const teamOf = (agents: ReadonlyArray<object>) =>
+  ({
+    agents: Object.fromEntries(agents.map((a, i) => [`a${i}`, a])),
+    approved: { plan: { tasks: [{ taskId: "cart" }, { taskId: "price" }] } },
+  }) as unknown as Parameters<typeof readyToRestart>[0]
+
+describe("O8: when the server is restarted", () => {
+  const lead = { role: "lead", taskId: null, process: "running", turn: null, activity: null }
+  const working = { role: "worker", process: "running", turn: { phase: "active" }, activity: { state: "working" } }
+  const cart = { ...working, taskId: "cart" }
+  const price = { ...working, taskId: "price" }
+  const idle = { turn: null, activity: { state: "idle" } }
+  it("waits until every task has its worker, all run and one works", () => {
+    expect(readyToRestart(teamOf([lead, cart, price]))).toBe(true)
+    expect(readyToRestart(teamOf([lead, cart, { ...price, ...idle }]))).toBe(true)
+    // The second worker is not assigned yet: it could be starting when the server stops.
+    expect(readyToRestart(teamOf([lead, cart]))).toBe(false)
+    expect(readyToRestart(teamOf([lead, cart, { ...price, process: "starting" }]))).toBe(false)
+    expect(readyToRestart(teamOf([lead, { ...cart, ...idle }, { ...price, ...idle }]))).toBe(false)
+    expect(readyToRestart({ ...teamOf([lead]), approved: null })).toBe(false)
+  })
+})
 
 describe("M8 automatic answers", () => {
   it("tells a worker to delete the file it was sent back for, and to follow the merge resolution (run 7)", () => {

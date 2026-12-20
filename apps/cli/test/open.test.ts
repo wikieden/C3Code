@@ -3,7 +3,7 @@
  * browser's place. The launch page is tested in apps/server/test/m7-launch.test.ts.
  */
 import { execFileSync, spawnSync } from "node:child_process"
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { pause, plan, task, World } from "../../server/test/harness.ts"
@@ -55,6 +55,26 @@ describe("M7 3.1: pnpm c3code open", () => {
       headers: { authorization: `Bearer ${credential}`, origin: `http://127.0.0.1:${w.port}` },
     })
     expect(session.status).toBe(200)
+  })
+
+  it("opens at a team when one is named, and refuses other arguments", async () => {
+    const w = await start()
+    const seen = join(w.dir, "browser-argv.txt")
+    const browser = join(w.dir, "browser.sh")
+    writeFileSync(browser, `#!/bin/sh\nprintf %s "$1" > '${seen}'\n`, { mode: 0o700 })
+    const open = (...args: ReadonlyArray<string>) =>
+      spawnSync(process.execPath, [CLI, "open", join(w.dir, "config.json"), ...args], {
+        env: { ...process.env, C3CODE_BROWSER: browser },
+        encoding: "utf8",
+      })
+    for (const wrong of [["--team"], ["--other", "x"], ["--team", "a", "b"]]) expect(open(...wrong).status).toBe(1)
+    expect(open("--team", "a b").status).toBe(0)
+    let address = ""
+    for (let i = 0; i < 200 && address === ""; i++) {
+      await pause(50)
+      if (existsSync(seen)) address = readFileSync(seen, "utf8")
+    }
+    expect(address).toBe(`http://127.0.0.1:${w.port}/auth/launch?team=a%20b#${w.launchCredential}`)
   })
 
   it("says so when the server is not running", async () => {

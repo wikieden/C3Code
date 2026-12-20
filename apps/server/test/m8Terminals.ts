@@ -27,6 +27,7 @@ export const standInTerminals = (dir: string, options: { readonly hooks?: boolea
     FAKE_CLI_LOG: join(dir, `cli-${provider}.jsonl`),
     FAKE_CLI_HOOKS: provider,
     FAKE_CLI_M8: "1",
+    ...(provider === "claude" ? { FAKE_CLI_FULL_SCREEN: "1" } : {}),
   })
   return {
     env,

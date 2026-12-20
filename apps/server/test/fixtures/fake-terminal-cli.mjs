@@ -13,13 +13,14 @@
 //                       use a tool as the real one does, see `act` below)
 //   FAKE_CLI_BEFORE=<JSON array>  O4: hook calls made before the program's own first ones, as a
 //                       CLI's background agent (another session, another folder) can
+//   FAKE_CLI_FULL_SCREEN=1  O8: use the full screen, and clear it at the end
 //   FAKE_CLI_M8=1       O8: act out the real runs' task by itself (fake-role.ts "fake-m8"), with
 //                       `c3code` and its own tools, as a well-behaved agent would. Needs
 //                       FAKE_CLI_HOOKS. In ask mode the Claude stand-in asks about each command and
 //                       file; the Codex one does not, since its sandbox allows its folder
 //   FAKE_CLI_REPLAY=<file>  print that file (output a real program printed) instead of the usual
 import { spawn, spawnSync } from "node:child_process"
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, readFileSync, writeFileSync, writeSync } from "node:fs"
 import { join } from "node:path"
 
 // O7: asked before C3Code installs its hook. FAKE_CLI_VERSION=<text> answers something else.
@@ -52,6 +53,7 @@ log("start", {
 })
 process.on("SIGHUP", () => {
   log("hup")
+  if (process.env.FAKE_CLI_FULL_SCREEN === "1") writeSync(1, "\x1b[?1049l\r\nResume this session\r\n")
   process.exit(129)
 })
 if (process.env.FAKE_CLI_HELLO === "1")
@@ -245,6 +247,8 @@ if (kind !== undefined) {
   }, 30)
 }
 
+// O8: as Claude 2.1.352: it fills the screen, and clears it when it ends.
+if (process.env.FAKE_CLI_FULL_SCREEN === "1") process.stdout.write("\x1b[?1049h\x1b[H")
 process.stdin.setRawMode(true)
 let typed = ""
 process.stdin.on("data", (chunk) => {
