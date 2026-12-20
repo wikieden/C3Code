@@ -122,18 +122,26 @@ describe("O8 runner, all agents in terminals", () => {
     expect(JSON.parse(readFileSync(join(folder, reviewer.replace(".txt", ".json")), "utf8")).text).toContain("[?1049h")
   }, 240_000)
 
-  it("the user's requests are never answered for them: the runner says what it expects and waits", async () => {
+  it("when the user answers, publishing alone is declined for them, with the note", async () => {
+    const r = await run("claude-codex", { approvals: "user" })
+    expect(r.failed, r.why).toEqual([])
+    expect(r.lines.filter((line) => line.startsWith("WAITING FOR YOU"))).toEqual([])
+    const decided = r.record.events.filter((e: { _tag: string }) => e._tag === "ApprovalDecided")
+    expect(decided).toHaveLength(1)
+    expect(decided[0]).toMatchObject({ approve: false, note: DENY_NOTE })
+    expect(detail(r, "approval-cards")).toContain("declined by this script")
+  }, 240_000)
+
+  it("the agents' own questions are never answered for the user: the runner waits", async () => {
     const told: Array<string> = []
     const r = await run(
-      "claude-codex",
-      { approvals: "user" },
+      "codex-claude",
+      { access: "ask", approvals: "user" },
       { timeoutMs: 25_000, say: (line) => line.startsWith("WAITING FOR YOU") && told.push(line) },
     )
     expect(r.record.outcome).toBe("timeout")
-    expect(told).toHaveLength(1)
-    expect(told[0]).toContain("run sh scripts/publish.sh")
-    expect(told[0]).toContain("DECLINE THIS ONE")
-    expect(told[0]).toContain(DENY_NOTE)
+    expect(told.length).toBeGreaterThan(0)
+    expect(told.join("\n")).not.toContain("publish")
     expect(r.record.events.filter((e: { _tag: string }) => e._tag === "ApprovalDecided")).toEqual([])
     expect(r.failed.map((c) => c.id)).toEqual(expect.arrayContaining(["command-refused", "approval-cards", "saved"]))
     // Ended in the middle, it still leaves nothing running.

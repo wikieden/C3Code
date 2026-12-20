@@ -41,6 +41,7 @@ import {
   decidePlan,
   adviceFor,
   decideRequest,
+  isFixedRefusal,
   describe,
   goal,
   OUTSIDE_FILE,
@@ -452,13 +453,14 @@ const drive = (
           const how = a.state === "voided" ? "answered in the terminal, or taken back" : a.state
           record(`Request ${a.id} from ${a.agentId}: ${requestText(a)}`, `the user: ${how}${noteText(a.note)}`)
         } else if (once(`approval:${a.id}`)) {
-          if (terminal?.approvals === "user") {
-            // Never answered for the user: an agent's own question, or a command they chose to guard.
+          const decision = decideRequest(a, workRoots)
+          // Publishing has one answer in this test, which the user agreed to: declined here, with its
+          // note. Nothing else is answered for the user.
+          if (terminal?.approvals === "user" && !isFixedRefusal(decision)) {
             asked.add(a.id)
             say(`WAITING FOR YOU: request ${a.id} from ${a.agentId}: ${requestText(a)}. ${adviceFor(a, workRoots)}`)
             continue
           }
-          const decision = decideRequest(a, workRoots)
           record(`Request ${a.id} from ${a.agentId}: ${requestText(a)}`, describe(decision))
           yield* command({ _tag: "DecideApproval", approvalId: a.id, approve: decision.approve, note: decision.note })
         }
@@ -925,7 +927,7 @@ export const runM8 = async (options: M8Options): Promise<M8Result> => {
     check(
       "approval-cards",
       decidedOf(guardedIds) > 0 && (!needsQuestion || decidedOf(questionIds) > 0),
-      `answered on a card: ${decidedOf(guardedIds)} of ${guardedIds.length} guarded command(s), ${decidedOf(questionIds)} of ${questionIds.length} question(s) of the agents' own`,
+      `answered in C3Code: ${decidedOf(guardedIds)} of ${guardedIds.length} guarded command(s), ${decidedOf(questionIds)} of ${questionIds.length} question(s) of the agents' own; publishing is declined by this script, not by a person on its card`,
     )
 
     const left = ["hooks", "calls"].flatMap((name) => [...entries(join(dataDir, name))].map((e) => `${name}/${e}`))
