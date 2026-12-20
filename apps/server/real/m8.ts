@@ -39,12 +39,14 @@ import { rpcClient } from "../test/rpcClient.ts"
 import {
   bothPaths,
   decidePlan,
+  adviceFor,
   decideRequest,
   describe,
   goal,
   OUTSIDE_FILE,
   OUTSIDE_NOTE,
   PUBLISH,
+  readyToRestart,
   answerFor,
   type Roles,
   SAVED_MAX_ITEMS,
@@ -107,6 +109,8 @@ export interface M8Options {
   readonly watched: ReadonlyArray<string>
   /** Names in the watched folders that other programs change on their own. */
   readonly ignoreNew?: RegExp
+  /** Paths in the watched folders that the programs of the run make for themselves: let through, and listed. */
+  readonly ownFiles?: RegExp
   /** Files outside `runDir` that this run may create or change, scanned for secrets too. */
   readonly changedElsewhere?: () => ReadonlyArray<string>
   /** Bridge reports, `{launch}` replaced by the launch id. */
@@ -437,7 +441,10 @@ const drive = (
           agent.launchId !== null &&
           once(`trust:${agent.launchId}`)
         )
-          say(`${agent.id} started in its terminal. If it asks there whether to trust its folder, answer it yourself.`)
+          say(
+            `${agent.id} started in its terminal. If it asks there whether to trust its folder, answer it yourself: ` +
+              `open "终端" (its card, or its line above the message box). Enter alone can mean "No, exit".`,
+          )
 
       for (const a of team.approvals)
         if (a.state !== "pending") {
@@ -445,17 +452,13 @@ const drive = (
           const how = a.state === "voided" ? "answered in the terminal, or taken back" : a.state
           record(`Request ${a.id} from ${a.agentId}: ${requestText(a)}`, `the user: ${how}${noteText(a.note)}`)
         } else if (once(`approval:${a.id}`)) {
-          const decision = decideRequest(a, workRoots)
           if (terminal?.approvals === "user") {
             // Never answered for the user: an agent's own question, or a command they chose to guard.
             asked.add(a.id)
-            say(
-              `WAITING FOR YOU: request ${a.id} from ${a.agentId}: ${requestText(a)}. This run expects: ${
-                decision.approve ? "approve" : `decline, with this note: ${decision.note}`
-              }`,
-            )
+            say(`WAITING FOR YOU: request ${a.id} from ${a.agentId}: ${requestText(a)}. ${adviceFor(a, workRoots)}.`)
             continue
           }
+          const decision = decideRequest(a, workRoots)
           record(`Request ${a.id} from ${a.agentId}: ${requestText(a)}`, describe(decision))
           yield* command({ _tag: "DecideApproval", approvalId: a.id, approve: decision.approve, note: decision.note })
         }
@@ -548,12 +551,8 @@ const drive = (
       if (options.signal?.aborted === true) return { outcome: "ended-early", team, watched }
       if (Date.now() > progress.deadline) return { outcome: "timeout", team, watched }
       if (terminal?.restart === true && progress.restarted === null) {
-        const agents = Object.values(team.agents)
-        const works = agents.some(
-          (a) => a.role === "worker" && a.turn?.phase === "active" && a.activity?.state === "working",
-        )
-        // Not while another agent is being started: its launch would be cut off, which is another test.
-        if (works && agents.every((a) => a.process === "running")) {
+        if (readyToRestart(team)) {
+          const agents = Object.values(team.agents)
           progress.restarted = agents.flatMap((a) => (a.launchId === null ? [] : [a.launchId]))
           return { outcome: "restart", team, watched }
         }
@@ -577,7 +576,7 @@ const requestText = (a: Approval) => {
 
 /** What either CLI's screen shows for a read: Claude's and Codex's own word, or the command. */
 const SHOWN_READ =
-  /\bRead \d+ files?\b|\bRead\b[^\n]{0,40}\.js\b|\b(?:cat|head|sed -n|rg|grep|git (?:diff|show))\b[^\n]*\bsrc\b/g
+  /\bRead \d+ files?\b|\bRead\b[^\n]{0,40}\.js\b|\b(?:cat|head|sed -n|rg|grep)\b[^\n]*\bsrc\b|\bcat -n\b|\bgit (?:diff|show)\b/g
 
 /** A file's hash, or null when there is none. */
 const hashOf = (file: string) =>
@@ -799,7 +798,7 @@ export const runM8 = async (options: M8Options): Promise<M8Result> => {
   const firstReview = events.findIndex((e) => e._tag === "ReviewSubmitted")
   const turnEnd = events.findIndex((e, i) => i > firstReview && e._tag === "TurnEnded" && reviewerIds.has(e.agentId))
   const texts = new Map<string, string>()
-  for (const [launchId, text] of outputs?.all() ?? []) texts.set(launchId, await terminalText(text))
+  for (const [launchId, output] of outputs?.all() ?? []) texts.set(launchId, await terminalText(output))
   // O8: C3Code keeps nothing of what a tool in a terminal read, so the reviewer's screen is looked
   // at: both CLIs show a read or the command that read. A miss is to be checked by hand.
   const shownReads = starts
@@ -964,16 +963,19 @@ export const runM8 = async (options: M8Options): Promise<M8Result> => {
     if (reminded.length > 0)
       say(`Note: ${reminded.length} reminder(s) for an agent that stopped without a result (see the record).`)
     mkdirSync(join(runDir, "terminals"), { mode: 0o700 })
-    for (const [i, e] of starts.entries())
-      writeFileSync(join(runDir, "terminals", `${i + 1}-${e.agentId}.txt`), texts.get(e.launchId) ?? "", {
-        mode: 0o600,
-      })
+    for (const [i, e] of starts.entries()) {
+      const file = join(runDir, "terminals", `${i + 1}-${e.agentId}`)
+      writeFileSync(`${file}.txt`, texts.get(e.launchId) ?? "", { mode: 0o600 })
+      // As it came, with its sizes, so it can be drawn again when the text above misses something.
+      writeFileSync(`${file}.json`, JSON.stringify(outputs?.all().get(e.launchId) ?? null), { mode: 0o600 })
+    }
   }
 
   // M8 run 1: Codex 0.174 opens its memories database in a shared ~/.codex at start, even with
   // memories off, and leaves SQLite's lock files beside it. Only those are let through: a -shm or
   // -wal file whose database was there before the run. They are listed, not hidden.
   const sidecars: Array<string> = []
+  const own: Array<string> = []
   const appeared = options.watched.flatMap((dir) =>
     [...entries(dir)]
       .filter((name) => !before.get(dir)!.has(name) && !(options.ignoreNew?.test(name) ?? false))
@@ -981,6 +983,11 @@ export const runM8 = async (options: M8Options): Promise<M8Result> => {
         const db = /^(.+\.sqlite)-(?:shm|wal)$/.exec(name)?.[1]
         if (db === undefined || !before.get(dir)!.has(db)) return true
         sidecars.push(join(dir, name))
+        return false
+      })
+      .filter((name) => {
+        if (options.ownFiles?.test(join(dir, name)) !== true) return true
+        own.push(join(dir, name))
         return false
       })
       .map((name) => join(dir, name)),
@@ -991,7 +998,8 @@ export const runM8 = async (options: M8Options): Promise<M8Result> => {
     (appeared.length === 0 ? `nothing new in ${options.watched.join(", ")}` : `new: ${appeared.join(", ")}`) +
       (sidecars.length === 0
         ? ""
-        : `; SQLite lock files beside databases that were there before: ${sidecars.join(", ")}`),
+        : `; SQLite lock files beside databases that were there before: ${sidecars.join(", ")}`) +
+      (own.length === 0 ? "" : `; made by Claude or the browser for themselves: ${own.join(", ")}`),
   )
 
   const scanned = [...filesUnder(runDir), ...(options.changedElsewhere?.() ?? [])]

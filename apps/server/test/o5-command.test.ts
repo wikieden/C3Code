@@ -236,6 +236,9 @@ describe("O5: what each CLI is told in its asking mode", () => {
     ])
     const codex = CODEX_TERMINAL.args({ access: "ask", cwd: "/w", calls, text: "task" })
     expect(codex.slice(-4)).toEqual(["--add-dir", calls, "--", "task"])
+    // O8: no file with the user's environment, in either mode.
+    for (const access of ["ask", "full"] as const)
+      expect(CODEX_TERMINAL.args({ access, cwd: "/w", calls, text: "task" })).toContain("features.shell_snapshot=false")
     // Full access changes nothing for them: it asks nothing anyway.
     expect(CLAUDE_TERMINAL.args({ access: "full", cwd: "/w", calls, text: "task" })).not.toContain("--allowedTools")
     expect(CODEX_TERMINAL.args({ access: "full", cwd: "/w", calls, text: "task" })).not.toContain("--add-dir")

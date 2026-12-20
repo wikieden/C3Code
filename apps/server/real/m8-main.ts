@@ -23,7 +23,7 @@
  * nothing. The run's folder and record go to work/m8-e2e/runs/ (ignored by Git), not /tmp.
  */
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { checkDshProgram, DSH_TESTED_VERSION, findDsh } from "../src/runtime/providers/dsh.ts"
@@ -34,7 +34,7 @@ import { CLAUDE_HOOKS } from "../src/runtime/providers/claude.ts"
 import { CODEX_HOOKS } from "../src/runtime/providers/codex.ts"
 import { standInTerminals } from "../test/m8Terminals.ts"
 import { runM8, type Program, type Secret } from "./m8.ts"
-import { PAIRINGS, type Pairing } from "./m8Scenario.ts"
+import { DENY_NOTE, PAIRINGS, PUBLISH, type Pairing } from "./m8Scenario.ts"
 
 const AGENTS = resolve(import.meta.dirname, "../agents")
 const RUNS = resolve(import.meta.dirname, "../../../work/m8-e2e/runs")
@@ -51,6 +51,12 @@ const CLIS = {
 } as const
 /** Decision F: the lowest supported Node, and the one the project develops on. */
 const NODES = [MIN_NODE, DEV_NODE]
+
+/**
+ * What the user's own Claude makes in ~/.claude when it first runs in a terminal (its Chrome helper,
+ * its plugins' folders), and the folder Chrome makes when the page opens (O8's first real run).
+ */
+const OWN_FILES = /\/\.claude\/(?:chrome|cc-plugin-[\w-]+)$|\/com\.google\.Chrome\.\w+$/
 
 const argv = process.argv.slice(2)
 const option = (name: string) => {
@@ -236,7 +242,8 @@ const lines = [
   `  Run folder: ${runDir}`,
   `  New entries reported in: ${watched.join(", ")}${ignoreNew === undefined ? "" : ` (ignoring /${ignoreNew}/)`}`,
   inTerminal && byHand
-    ? "  Answers: YOU answer each trust question (in the agent's Terminal tab) and each request to approve (on its card); the rest is automatic."
+    ? "  Answers: YOU answer each trust question (in the agent's 终端 tab) and each request to approve (on its card); the rest is automatic.\n" +
+      `  ONE ANSWER IS FIXED: DECLINE (拒绝) "${PUBLISH}", with this note: ${DENY_NOTE}`
     : "  Answers: automatic, by the run's rules; nothing to type.",
   ...problems.map((p) => `  PROBLEM: ${p}`),
   "",
@@ -297,8 +304,14 @@ process.on("SIGINT", () => {
 })
 /** Opens C3Code's own page, signed in, as `pnpm c3code open` does. */
 const openPage = (configPath: string) => {
-  execFileSync(process.execPath, [join(ROOT, "apps/cli/src/main.ts"), "open", configPath], { stdio: "inherit" })
-  process.stdout.write("C3Code's page was opened in your browser. After a server restart, use the newest one.\n")
+  execFileSync(process.execPath, [join(ROOT, "apps/cli/src/main.ts"), "open", configPath, "--team", "team"], {
+    stdio: "inherit",
+  })
+  const { port } = JSON.parse(readFileSync(configPath, "utf8")) as { readonly port: number }
+  process.stdout.write(
+    "C3Code's page was opened in your browser, at this run's team. After a server restart, use the newest one.\n" +
+      `If it shows another task: http://127.0.0.1:${port}/#team=team (start no new task there: this server has no chat agents).\n`,
+  )
 }
 const result = await runM8({
   roles,
@@ -336,6 +349,7 @@ const result = await runM8({
     : {}),
   secrets,
   watched,
+  ...(inTerminal ? { ownFiles: OWN_FILES } : {}),
   ...(ignoreNew === undefined ? {} : { ignoreNew: new RegExp(ignoreNew) }),
   changedElsewhere: () => [
     ...changedSince(CODEX_HOME, started, 6, (p) => !p.endsWith("auth.json")),

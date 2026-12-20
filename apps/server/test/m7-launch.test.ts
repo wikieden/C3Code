@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { request } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { runInNewContext } from "node:vm"
 import { afterEach, describe, expect, it } from "vitest"
 import { pause, plan, task, World } from "./harness.ts"
 
@@ -82,6 +83,32 @@ describe("M7 3.1: the launch page", () => {
     expect(script.body).toContain("pnpm c3code open")
     // Neither holds the credential.
     for (const r of [page, script]) expect(r.body.includes(w.launchCredential)).toBe(false)
+  })
+})
+
+/** Runs the served script as the page would, with a made-up browser. */
+const opened = async (script: string, search: string) => {
+  const went: Array<string> = []
+  const location = { hash: `#${"c".repeat(32)}`, search, replace: (to: string) => went.push(to) }
+  const history = { replaceState: (_: null, __: string, to: string) => went.push(to) }
+  const answered = Promise.resolve({ ok: true })
+  runInNewContext(script, { location, history, URLSearchParams, fetch: () => answered })
+  await new Promise((done) => setTimeout(done, 0))
+  return went
+}
+
+describe("O8: the launch page opens at a team", () => {
+  it("goes to / without one, and only ever to this server's own page with one", async () => {
+    const script = (await get(await start(), "/auth/launch.js")).body
+    expect(await opened(script, "")).toEqual(["/auth/launch", "/"])
+    expect(await opened(script, "?team=t-1")).toEqual(["/auth/launch", "/#team=t-1"])
+    expect(await opened(script, "?team=//evil.example/%23x")).toEqual([
+      "/auth/launch",
+      "/#team=%2F%2Fevil.example%2F%23x",
+    ])
+  })
+  it("serves the page with a team in its address", async () => {
+    expect((await get(await start(), "/auth/launch?team=t-1")).status).toBe(200)
   })
 })
 

@@ -213,7 +213,8 @@ export const CODEX_HOOKS: HookDefinition = {
  * chat runtime does, so nothing is written to the user's Codex settings and Codex does not
  * ask whether to trust it. O5: its sandbox refuses local connections, so the `c3code` command
  * talks to C3Code through the launch's own folder, the one more folder it may write (the user's
- * choice).
+ * choice). Its shell snapshot is off, as in the chat runtime: it writes the login shell's whole
+ * environment, the user's keys included, to files in ~/.codex (seen in O8's first real run).
  */
 export const CODEX_TERMINAL: TerminalProgram = {
   hooks: CODEX_HOOKS,
@@ -223,6 +224,8 @@ export const CODEX_TERMINAL: TerminalProgram = {
         "-c",
         // The folder as given and as Codex resolves it (on macOS, /var is /private/var).
         `projects={${[...new Set([cwd, realOrSame(cwd)])].map((f) => `${JSON.stringify(f)}={trust_level="trusted"}`).join(",")}}`,
+        "-c",
+        "features.shell_snapshot=false",
         ...(access === "full"
           ? ["--dangerously-bypass-approvals-and-sandbox"]
           : // The user, not Codex's automatic reviewer, answers what it asks.

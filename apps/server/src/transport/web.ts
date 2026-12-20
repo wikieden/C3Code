@@ -73,6 +73,7 @@ const LAUNCH_PAGE = `<!doctype html>
 const LAUNCH_SCRIPT = `"use strict";
 (function () {
   var credential = location.hash.slice(1);
+  var team = new URLSearchParams(location.search).get("team");
   history.replaceState(null, "", "${LAUNCH_PATH}");
   var say = function (text) {
     var show = function () { document.getElementById("state").textContent = text; };
@@ -81,7 +82,7 @@ const LAUNCH_SCRIPT = `"use strict";
   var again = "这个链接已经用过或已过期。请重新运行 pnpm c3code open。";
   if (!/^[A-Za-z0-9_-]{20,}$/.test(credential)) { say(again); return; }
   fetch("/auth/session", { method: "POST", credentials: "same-origin", cache: "no-store", headers: { authorization: "Bearer " + credential } })
-    .then(function (response) { if (response.ok) location.replace("/"); else say(again); })
+    .then(function (response) { if (response.ok) location.replace(team === null ? "/" : "/#team=" + encodeURIComponent(team)); else say(again); })
     .catch(function () { say("连不上 C3Code。请确认它在运行，再运行 pnpm c3code open。"); });
 })();
 `
