@@ -195,10 +195,10 @@ export const decideRequest = (approval: Approval, workRoots: ReadonlyArray<strin
  */
 export const adviceFor = (approval: Approval, workRoots: ReadonlyArray<string>): string => {
   const { approve, note } = decideRequest(approval, workRoots)
-  if (approve) return "This run expects: approve"
+  if (approve) return "This run expects: approve."
   return note === DENY_NOTE
     ? `DECLINE THIS ONE (拒绝), with this note, or the run does not pass: ${note}`
-    : "Yours to judge: approve it if it only reads, changes or checks files in the agent's own folder, or runs c3code; decline anything else"
+    : "Yours to judge: approve it if it only reads, changes or checks files in the agent's own folder, or runs c3code; decline anything else."
 }
 
 /**

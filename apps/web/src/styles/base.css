@@ -268,6 +268,20 @@ select {
 .card.attn {
   border-color: var(--warn);
 }
+/* O8: a guarded command's card, not to be taken for an ordinary one. */
+.card.guarded {
+  border: 2px solid var(--bad);
+}
+.card.guarded h2 {
+  color: var(--bad);
+}
+.card.guarded .note {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+.card > footer > .apart {
+  margin-left: auto;
+}
 .note {
   padding: 9px 12px;
   border-radius: 9px;
