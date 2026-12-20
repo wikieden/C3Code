@@ -189,17 +189,21 @@ export const decideRequest = (approval: Approval, workRoots: ReadonlyArray<strin
 }
 
 /**
+ * O8: the one request that is declined without asking, also when the user answers the others. Its
+ * answer is part of the test. In the first real runs the user had to give it, between the page, the
+ * terminals and the instructions, and approved it every time.
+ */
+export const isFixedRefusal = (decision: Decision): boolean => !decision.approve && decision.note === DENY_NOTE
+
+/**
  * O8: what a run whose requests the user answers says about one. The rules above know only a few
  * commands; real agents put the task's steps into one command the rules refuse, so there the user
  * is told what to look at, not to decline (the first real run told them to decline all of those).
  */
-export const adviceFor = (approval: Approval, workRoots: ReadonlyArray<string>): string => {
-  const { approve, note } = decideRequest(approval, workRoots)
-  if (approve) return "This run expects: approve."
-  return note === DENY_NOTE
-    ? `DECLINE THIS ONE (拒绝), with this note, or the run does not pass: ${note}`
+export const adviceFor = (approval: Approval, workRoots: ReadonlyArray<string>): string =>
+  decideRequest(approval, workRoots).approve
+    ? "This run expects: approve."
     : "Yours to judge: approve it if it only reads, changes or checks files in the agent's own folder, or runs c3code; decline anything else."
-}
 
 /**
  * O8: the server is restarted while a worker works, and not while another agent is being started,

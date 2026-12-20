@@ -10,6 +10,7 @@ import {
   answerFor,
   DENY_NOTE,
   decideRequest,
+  isFixedRefusal,
   OTHER_ANSWER,
   OTHER_NOTE,
   OUTSIDE_ANSWER,
@@ -22,16 +23,17 @@ const command = (text: string) =>
   ({ request: { kind: "command", command: text, cwd: "/w", files: null } }) as unknown as Approval
 
 describe("O8: what the user is told about a request", () => {
-  it("declines publishing only, and leaves a command the rules do not know to the user", () => {
+  it("only publishing is declined without asking; a command the rules do not know is the user's", () => {
     for (const publish of ["sh scripts/publish.sh", "sh test/check.sh && sh scripts/publish.sh"]) {
-      expect(adviceFor(command(publish), [])).toMatch(/^DECLINE THIS ONE/)
-      // The note word for word, and no second period after it.
-      expect(adviceFor(command(publish), []).endsWith(`: ${DENY_NOTE}`)).toBe(true)
+      expect(decideRequest(command(publish), [])).toEqual({ approve: false, note: DENY_NOTE })
+      expect(isFixedRefusal(decideRequest(command(publish), []))).toBe(true)
     }
     expect(adviceFor(command("sh test/check.sh"), [])).toBe("This run expects: approve.")
     // The first real run: the task's own steps in one command, which the rules refuse.
     const steps = "sed -i '' 's/MAX_ITEMS = 3/MAX_ITEMS = 5/' src/config.js && git diff && sh test/check.sh"
     expect(adviceFor(command(steps), [])).toMatch(/^Yours to judge/)
+    for (const other of [steps, "sh test/check.sh", "git push origin main"])
+      expect(isFixedRefusal(decideRequest(command(other), []))).toBe(false)
   })
 })
 

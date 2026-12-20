@@ -34,7 +34,7 @@ import { CLAUDE_HOOKS } from "../src/runtime/providers/claude.ts"
 import { CODEX_HOOKS } from "../src/runtime/providers/codex.ts"
 import { standInTerminals } from "../test/m8Terminals.ts"
 import { runM8, type Program, type Secret } from "./m8.ts"
-import { DENY_NOTE, PAIRINGS, PUBLISH, type Pairing } from "./m8Scenario.ts"
+import { PAIRINGS, PUBLISH, type Pairing } from "./m8Scenario.ts"
 
 const AGENTS = resolve(import.meta.dirname, "../agents")
 const RUNS = resolve(import.meta.dirname, "../../../work/m8-e2e/runs")
@@ -242,8 +242,11 @@ const lines = [
   `  Run folder: ${runDir}`,
   `  New entries reported in: ${watched.join(", ")}${ignoreNew === undefined ? "" : ` (ignoring /${ignoreNew}/)`}`,
   inTerminal && byHand
-    ? "  Answers: YOU answer each trust question (in the agent's 终端 tab) and each request to approve (on its card); the rest is automatic.\n" +
-      `  ONE ANSWER IS FIXED: DECLINE (拒绝) "${PUBLISH}", with this note: ${DENY_NOTE}`
+    ? "  Answers: YOU answer each trust question (in the agent's 终端 tab) and each request to approve; the rest is automatic.\n" +
+      (access === "ask" && roles.worker === "claude"
+        ? "  ON A CARD: answer at least one request on its card in C3Code's page, not in the terminal, or the run does not pass.\n"
+        : "") +
+      `  This script declines "${PUBLISH}" itself, with the note the test needs: leave its red card alone.`
     : "  Answers: automatic, by the run's rules; nothing to type.",
   ...problems.map((p) => `  PROBLEM: ${p}`),
   "",
