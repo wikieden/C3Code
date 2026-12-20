@@ -7,7 +7,7 @@
  *   - Approving has no shortcut. Each approval is for this one action.
  */
 import { REQUEST_TEXT_MAX, type Team } from "@c3code/contracts"
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import { useAnnounce } from "../a11y/live.tsx"
 import { useApp } from "../app/App.tsx"
 import { agentName, blocked, taskTitle, type PendingItem } from "../model/team.ts"
@@ -17,7 +17,10 @@ import { activityText } from "./TerminalState.tsx"
 const describe = (team: Team, item: PendingItem): string => {
   switch (item.kind) {
     case "approval":
-      return T.tray.approvalTitle(agentName(team, item.agent), T.approvalKind[item.approval.request.kind])
+      return (item.approval.ask?._tag === "Guarded" ? T.tray.guardedTitle : T.tray.approvalTitle)(
+        agentName(team, item.agent),
+        T.approvalKind[item.approval.request.kind],
+      )
     case "question":
       return T.tray.questionTitle(agentName(team, item.agent))
     case "in-terminal":
@@ -56,6 +59,9 @@ const Files = ({ files }: { readonly files: ReadonlyArray<string> }) => (
     ))}
   </ul>
 )
+
+/** O6: a command on the list of those that always wait for the user. */
+const isGuarded = (item: PendingItem) => item.kind === "approval" && item.approval.ask?._tag === "Guarded"
 
 export function Tray({ items }: { readonly items: ReadonlyArray<PendingItem> }) {
   const { team, focusComposer } = useApp()
@@ -99,7 +105,7 @@ export function Tray({ items }: { readonly items: ReadonlyArray<PendingItem> }) 
   }
   return (
     <section id="tray" aria-label={T.tray.region}>
-      <div className="card attn" data-item={first.kind} data-id={first.id}>
+      <div className={isGuarded(first) ? "card attn guarded" : "card attn"} data-item={first.kind} data-id={first.id}>
         <header>
           <div className="grow">
             <p className="small">
@@ -603,6 +609,12 @@ function Conflict({
   )
 }
 
+/**
+ * O8: in the first real runs the user approved a guarded command 1.5 seconds after its card came,
+ * right after approving an ordinary one: it looked the same, with the same button in the same
+ * place. So a guarded card looks different, declining stands where approving does elsewhere, and
+ * approving takes two clicks in two places, so that clicking on in one place never runs it.
+ */
 function Approval({
   item,
   team,
@@ -613,12 +625,42 @@ function Approval({
   readonly onDone: () => void
 }) {
   const { act, openPanel } = useApp()
-  const [denying, setDenying] = useState(false)
+  const [step, setStep] = useState<"choose" | "deny" | "confirm">("choose")
   const [note, setNote] = useState("")
   const [busy, setBusy] = useState(false)
   const noteRef = useRef<HTMLTextAreaElement>(null)
+  const confirmRef = useRef<HTMLParagraphElement>(null)
+  const approveRef = useRef<HTMLButtonElement>(null)
   const id = useId()
   const { request, ask } = item.approval
+  const guarded = isGuarded(item)
+  // Before the next key or click: Enter held down must not reach the button of the next step.
+  const before = useRef(step)
+  useLayoutEffect(() => {
+    if (before.current === step) return
+    if (step === "deny") noteRef.current?.focus()
+    else if (step === "confirm") {
+      confirmRef.current?.focus({ preventScroll: true })
+      // The question and the command in view, or the start of them when they are too long.
+      confirmRef.current?.parentElement?.scrollIntoView({ block: "nearest" })
+    } else if (before.current === "confirm") approveRef.current?.focus()
+    before.current = step
+  }, [step])
+  const denyButton = (
+    <button key="deny" className={guarded ? "btn primary" : "btn"} onClick={() => setStep("deny")}>
+      {T.tray.deny}
+    </button>
+  )
+  const cancelButton = (
+    <button key="cancel" className="btn" onClick={() => setStep("choose")}>
+      {T.plan.cancel}
+    </button>
+  )
+  const denySendButton = (
+    <button key="deny-send" className="btn danger" disabled={busy} onClick={() => void decide(false)}>
+      {T.tray.denySend}
+    </button>
+  )
   const openTerminal = (from: HTMLElement) =>
     openPanel({ kind: "agent", agentId: item.agent.id, tab: "terminal" }, from)
   const decide = async (approve: boolean) => {
@@ -635,6 +677,11 @@ function Approval({
   return (
     <>
       <div className="body">
+        {ask?._tag === "Guarded" && (
+          <p className="note" data-ask="guarded">
+            {T.tray.guarded(ask.entry)}
+          </p>
+        )}
         <p className="small">{T.tray.from(agentName(team, item.agent))}</p>
         <dl className="facts">
           {request.tool !== null && (request.command === null || request.kind === "tool") && (
@@ -686,13 +733,19 @@ function Approval({
             </>
           )}
         </dl>
-        {ask !== undefined && (
-          <p data-ask={ask._tag === "Guarded" ? "guarded" : ask.open ? "open" : "held"}>
-            {ask._tag === "Guarded" ? T.tray.guarded(ask.entry) : ask.open ? T.tray.askedInBoth : T.tray.askedHere}
-          </p>
+        {ask?._tag === "Question" && (
+          <p data-ask={ask.open ? "open" : "held"}>{ask.open ? T.tray.askedInBoth : T.tray.askedHere}</p>
         )}
         <p className="small">{T.tray.once}</p>
-        {denying && (
+        {step === "confirm" && (
+          <div className="stack">
+            <p ref={confirmRef} tabIndex={-1}>
+              <strong>{T.tray.confirmGuarded}</strong>
+            </p>
+            {request.command !== null && <code className="cmd">{request.command}</code>}
+          </div>
+        )}
+        {step === "deny" && (
           <div className="stack">
             <label htmlFor={`${id}-note`}>{T.tray.denyNote}</label>
             <textarea
@@ -711,20 +764,40 @@ function Approval({
         )}
       </div>
       <footer>
-        {!denying ? (
+        {step === "confirm" ? (
           <>
-            <button className="btn primary" disabled={busy} onClick={() => void decide(true)}>
+            {cancelButton}
+            {/* At the other end, away from the button that led here. */}
+            <button key="run" className="btn danger apart" disabled={busy} onClick={() => void decide(true)}>
+              {T.tray.runGuarded}
+            </button>
+          </>
+        ) : step === "deny" ? (
+          // Cancelling stands where the button that led here was.
+          guarded ? (
+            <>
+              {cancelButton}
+              {denySendButton}
+            </>
+          ) : (
+            <>
+              {denySendButton}
+              {cancelButton}
+            </>
+          )
+        ) : guarded ? (
+          <>
+            {denyButton}
+            <button key="approve" ref={approveRef} className="btn" onClick={() => setStep("confirm")}>
+              {T.tray.approveGuarded}
+            </button>
+          </>
+        ) : (
+          <>
+            <button key="approve-once" className="btn primary" disabled={busy} onClick={() => void decide(true)}>
               {T.tray.approve}
             </button>
-            <button
-              className="btn"
-              onClick={() => {
-                setDenying(true)
-                requestAnimationFrame(() => noteRef.current?.focus())
-              }}
-            >
-              {T.tray.deny}
-            </button>
+            {denyButton}
             {ask?._tag === "Question" && ask.open && (
               <button className="btn" onClick={(e) => openTerminal(e.currentTarget)}>
                 {T.tray.openTerminal}
@@ -745,15 +818,6 @@ function Approval({
                 {T.tray.answerInTerminal}
               </button>
             )}
-          </>
-        ) : (
-          <>
-            <button className="btn danger" disabled={busy} onClick={() => void decide(false)}>
-              {T.tray.denySend}
-            </button>
-            <button className="btn" onClick={() => setDenying(false)}>
-              {T.plan.cancel}
-            </button>
           </>
         )}
       </footer>

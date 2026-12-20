@@ -287,6 +287,7 @@ export const T = {
     count: (n: number, of: number) => `第 ${n} 项，共 ${of} 项`,
     from: (who: string) => `来自 ${who}`,
     approvalTitle: (who: string, kind: string) => `${who} 请求${kind}`,
+    guardedTitle: (who: string, kind: string) => `守护命令：${who} 请求${kind}`,
     command: "命令",
     input: "内容",
     cut: (n: number) => `太长了，只显示前 ${n} 个字符。完整的内容在它的终端里看。`,
@@ -303,6 +304,10 @@ export const T = {
     files: "文件",
     once: "只允许这一次",
     approve: "批准一次",
+    /** O8: a guarded command takes two steps, so a quick click cannot run it. */
+    approveGuarded: "批准…",
+    confirmGuarded: "确定要运行这条守护命令吗？只运行这一次，运行后 C3Code 不能撤销。",
+    runGuarded: "确认运行",
     deny: "拒绝",
     denyNote: "拒绝说明（可选）",
     denyNoteHint: "告诉 agent 希望它怎么做。",

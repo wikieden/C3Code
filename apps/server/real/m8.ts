@@ -455,7 +455,7 @@ const drive = (
           if (terminal?.approvals === "user") {
             // Never answered for the user: an agent's own question, or a command they chose to guard.
             asked.add(a.id)
-            say(`WAITING FOR YOU: request ${a.id} from ${a.agentId}: ${requestText(a)}. ${adviceFor(a, workRoots)}.`)
+            say(`WAITING FOR YOU: request ${a.id} from ${a.agentId}: ${requestText(a)}. ${adviceFor(a, workRoots)}`)
             continue
           }
           const decision = decideRequest(a, workRoots)
