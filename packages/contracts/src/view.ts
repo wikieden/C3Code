@@ -179,6 +179,8 @@ export const ConflictView = Schema.Struct({
   /** The merged result the task could not be merged into. */
   at: CommitId,
   files: Schema.Array(RepoPath),
+  /** The worker's attempt that was delivered with conflict markers still in `files`. Absent: just found by merging. */
+  unresolvedIn: Schema.optionalKey(Schema.Int),
   proposal: Schema.NullOr(Schema.String),
   by: Schema.NullOr(Schema.Literals(["agent", "user"])),
   /** The worktree the user resolves it in. */

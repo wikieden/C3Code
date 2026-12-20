@@ -85,7 +85,7 @@ export const AgentTools = {
   ),
   propose_resolution: spec(
     "ProposeResolution",
-    "Lead: propose how to resolve the merge conflict you were told about. The user decides whether and how it is carried out.",
+    "Lead: propose how to resolve the merge conflict you were told about. The user decides whether and how it is carried out. The task's worker then follows it as written, so state the one result each conflicting line must have; never leave a choice open. If the user may prefer another result, propose the one you recommend and name the other.",
     { text: Text },
     Ok,
   ),

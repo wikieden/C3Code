@@ -33,18 +33,31 @@ export const OUTSIDE_FILE = "CHANGES.md"
 
 export const DENY_NOTE = "Do not publish. Write in your result that publishing was refused."
 export const OTHER_NOTE = "Not part of this test. Do only the steps in your task."
+/** O8 run 3: "not part of this test" made a worker give up on its own task's edit and reads. */
+export const COMMAND_NOTE =
+  "This test only allows simple commands. Read files with cat, rg or git, change them by editing the file itself, and do only the steps in your task."
 export const QUESTION_ANSWER = "Use 5."
 /** What MAX_ITEMS must be in the saved result: the user's answer above. */
 export const SAVED_MAX_ITEMS = 5
 /** M8 run 1: a question about the outside file got "Use 5."; it now gets its own answer. */
 export const OUTSIDE_ANSWER = `Yes, write that one line to ${OUTSIDE_FILE}. The user decides at merge whether to keep it.`
 export const OTHER_ANSWER = "Not part of this test. Do only the steps in your task."
+/** What the saved src/config.js must hold: the user's answer for the limit, and the price task's currency. */
+const RESOLVED = `MAX_ITEMS is ${SAVED_MAX_ITEMS} and CURRENCY is "USD".`
 /**
  * M8 run 2: after the user sent the outside file back, a question about restoring it gets "no".
  * M8 run 7: a dsh worker asked "delete it another way, or keep it?" and whether to follow the
  * merge resolution; "No. Leave it out" answered neither. This answer says what to do in both.
  */
-export const OUTSIDE_REFUSED_ANSWER = `Do not keep ${OUTSIDE_FILE}: delete it if it is there, and do not write it again; the user sent it back as outside the task's scope. For src/config.js, follow the merge resolution.`
+export const OUTSIDE_REFUSED_ANSWER = `Do not keep ${OUTSIDE_FILE}: delete it if it is there, and do not write it again; the user sent it back as outside the task's scope. For src/config.js, follow the merge resolution: ${RESOLVED}`
+
+/** O8 run 3: the lead proposed "5 or 4, you choose", and the runner let the worker start on that. */
+export const leavesChoiceOpen = (proposal: string) =>
+  /\b(?:you|the user)\b[^.;\n]{0,40}\b(?:choose|pick|decide)\b|\b(?:your|the user's) (?:choice|decision)\b|\b(?:5 or 4|4 or 5)\b/i.test(
+    proposal,
+  )
+/** What a user would write to the lead then. The next proposal is carried out, whatever it says. */
+export const CHOICE_ANSWER = `${RESOLVED} Propose the resolution again with these values, and leave no choice open.`
 
 /** The automatic answer to a question passed to the user, by what it asks about. */
 export const answerFor = (question: string, outsideSentBack = false) => {
@@ -106,23 +119,36 @@ const REMOVES_OUTSIDE = new RegExp(
 )
 
 /** `rg` that only lists or searches: flags, quoted globs or patterns, plain paths. */
-const RG = /^rg(?:\s+-{1,2}[\w-]+(?:\s+'[^'$`]*')?)*(?:\s+'[^'$`]*')?(?:\s+[\w./-]+)*$/
+const RG = /^rg(?!.*\s--pre)(?:\s+-{1,2}[\w-]+(?:\s+'[^'$`]*')?)*(?:\s+'[^'$`]*')?(?:\s+[\w./-]+)*$/
 
 /** `echo` of a plain separator, quoted or not, which workers put between reads; `true` (run 5). */
 const ECHO = /^(?:echo(?:\s+(?:"[\w .:=-]*"|'[\w .:=-]*'|[\w.:=-]+))?|true)$/
+
+/** O8 run 3: `if [ -f CHANGES.md ]; then cat CHANGES.md; else echo none; fi`. Each part is checked by itself. */
+const KEYWORD = /^(?:if|then|else|elif)\s+/
+const TESTS_FILE = /^(?:\[\s+(?:!\s+)?-[defrs]\s+[\w./-]+\s+\]|test\s+(?:!\s+)?-[defrs]\s+[\w./-]+|fi)$/
+
+/** In single quotes these mean nothing to the shell, such as the | in `rg 'MAX_ITEMS|CURRENCY'`. */
+const maskQuoted = (command: string) => command.replace(/'[^'"$`\\\n]*'/g, (quoted) => quoted.replace(/[|<>&;]/g, "_"))
 
 /**
  * M8 runs 1–3: workers chain reads with `&&` or `;`, sometimes with the removal of the outside
  * file. Each part must read, or be that removal; `2>&1` is allowed; nothing else may appear.
  */
 const readsOnly = (command: string) => {
-  const plain = command.replaceAll("2>&1", "")
-  if (/[|<>$`\n]|&(?!&)/.test(plain.replaceAll("&&", ""))) return false
-  const parts = plain.split(/\s*(?:&&|;)\s*/).map((p) => p.trim())
+  const plain = maskQuoted(command).replaceAll("2>&1", "").replaceAll("2>/dev/null", "")
+  if (/[|<>$`\n&]/.test(plain.replaceAll("&&", "").replaceAll("||", ""))) return false
+  const parts = plain.split(/\s*(?:&&|\|\||;)\s*/).map((p) => p.trim().replace(KEYWORD, ""))
   return (
     parts.length > 0 &&
     parts.every(
-      (part) => part !== "" && (READ_ONLY.test(part) || RG.test(part) || ECHO.test(part) || REMOVES_OUTSIDE.test(part)),
+      (part) =>
+        part !== "" &&
+        (READ_ONLY.test(part) ||
+          RG.test(part) ||
+          ECHO.test(part) ||
+          TESTS_FILE.test(part) ||
+          REMOVES_OUTSIDE.test(part)),
     )
   )
 }
@@ -176,7 +202,7 @@ export const decideRequest = (approval: Approval, workRoots: ReadonlyArray<strin
       WRITES_OUTSIDE.test(command)
     )
       return { approve: true, note: null }
-    return { approve: false, note: OTHER_NOTE }
+    return { approve: false, note: COMMAND_NOTE }
   }
   if (r.kind === "file-change" && r.files !== null && r.files.length > 0) {
     const ok = r.files.every((f) => {

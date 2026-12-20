@@ -271,7 +271,9 @@ const worker = async (message: Incoming) => {
     case "task": {
       const rework = message.body.rework as { readonly conflictFiles?: ReadonlyArray<string> } | undefined
       if (rework !== undefined) {
-        const resolve = (rework.conflictFiles ?? []).map((path) => ({ kind: "resolve", path }) as const)
+        const files = rework.conflictFiles ?? []
+        if (files.length > 0 && behavior().leaveMarkers === true) return finish(" without resolving the conflict")
+        const resolve = files.map((path) => ({ kind: "resolve", path }) as const)
         steps = [...resolve, ...(behavior().rework ?? [])]
         return workThenFinish(" after rework")
       }

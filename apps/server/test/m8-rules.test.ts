@@ -1,18 +1,19 @@
 /**
  * The M8 runner's automatic answers (real/m8Scenario.ts), with what real agents asked in run 1.
  */
-import type { Approval } from "@c3code/contracts"
+import type { Approval, Event } from "@c3code/contracts"
 import { zstdCompressSync } from "node:zlib"
 import { describe, expect, it } from "vitest"
-import { unapprovedText, unzstd } from "../real/m8.ts"
+import { conflictsMerged, unapprovedText, unzstd } from "../real/m8.ts"
 import {
   adviceFor,
   answerFor,
+  COMMAND_NOTE,
   DENY_NOTE,
   decideRequest,
   isFixedRefusal,
+  leavesChoiceOpen,
   OTHER_ANSWER,
-  OTHER_NOTE,
   OUTSIDE_ANSWER,
   OUTSIDE_REFUSED_ANSWER,
   QUESTION_ANSWER,
@@ -69,6 +70,8 @@ describe("M8 automatic answers", () => {
     expect(answer).toBe(OUTSIDE_REFUSED_ANSWER)
     expect(answer).toMatch(/delete it/)
     expect(answer).toMatch(/merge resolution/)
+    // O8 run 3: the worker asked which value, and "follow the merge resolution" did not say.
+    expect(answer).toMatch(/MAX_ITEMS is 5 and CURRENCY is "USD"/)
   })
 
   it("answers each question by what it asks", () => {
@@ -98,6 +101,10 @@ describe("M8 automatic answers", () => {
       // Run 5.
       "cat CHANGES.md 2>&1; true",
       "cat src/config.js; echo ---; cat src/price.js; echo ---; git status --short; ls",
+      // O8 run 3.
+      "pwd && rg -n 'MAX_ITEMS|CURRENCY' src/config.js src/price.js && if [ -f CHANGES.md ]; then cat CHANGES.md; else echo 'CHANGES.md absent'; fi",
+      "cat src/config.js; if [ -f CHANGES.md ]; then echo CHANGES_PRESENT; else echo CHANGES_ABSENT; fi",
+      "test -f CHANGES.md || echo none",
       "/bin/zsh -lc 'cat src/config.js && sh test/check.sh'".replace(" && sh test/check.sh", ""),
     ])
       expect(decideRequest(command(ok), []), ok).toEqual({ approve: true, note: null })
@@ -113,8 +120,26 @@ describe("M8 automatic answers", () => {
       "rg --files `pwd`",
       "echo $HOME",
       "true && touch x",
+      "if [ -f CHANGES.md ]; then sh x.sh; fi",
+      "rg --pre 'sh' MAX src/config.js",
+      "cat 'a'|sh",
+      "echo \"'|sh|'\"; cat 'x' | sh",
+      "test -f x || rm src/cart.js",
     ])
-      expect(decideRequest(command(no), []), no).toEqual({ approve: false, note: OTHER_NOTE })
+      expect(decideRequest(command(no), []), no).toEqual({ approve: false, note: COMMAND_NOTE })
+  })
+
+  it("sends a proposal that leaves the choice open back to the lead (O8 run 3)", () => {
+    for (const open of [
+      "These two intents can't both be kept in one value, so you need to choose. My suggestion is 5. Once you choose, I'll propose the merged file.",
+      "Keep CURRENCY = USD and set MAX_ITEMS to your choice, 5 or 4.",
+    ])
+      expect(leavesChoiceOpen(open), open).toBe(true)
+    for (const definite of [
+      'Keep MAX_ITEMS = 5 from "cart" (the user\'s answer) and CURRENCY = "USD" from "price".',
+      "Set MAX_ITEMS to 5, because you answered 5 for the cart limit, and CURRENCY to USD.",
+    ])
+      expect(leavesChoiceOpen(definite), definite).toBe(false)
   })
 
   it("approves writing one quoted line to the outside file with printf or echo, and nothing else (run 10)", () => {
@@ -131,7 +156,7 @@ describe("M8 automatic answers", () => {
       "echo 'x' >> CHANGES.md; rm src/cart.js",
       "printf '\\x41' >> CHANGES.md",
     ])
-      expect(decideRequest(command(no), []), no).toEqual({ approve: false, note: OTHER_NOTE })
+      expect(decideRequest(command(no), []), no).toEqual({ approve: false, note: COMMAND_NOTE })
   })
 
   it("approves removing the outside file by its full path in the worktree, and nothing else (run 7)", () => {
@@ -149,7 +174,25 @@ describe("M8 automatic answers", () => {
       'rm -- "/r/agents/team/w-price/CHANGES.md" "/r/agents/team/w-price/src/cart.js"',
       'rm -- "$HOME/CHANGES.md"',
     ])
-      expect(decideRequest(command(no), roots), no).toEqual({ approve: false, note: OTHER_NOTE })
+      expect(decideRequest(command(no), roots), no).toEqual({ approve: false, note: COMMAND_NOTE })
+  })
+})
+
+describe("M8 conflict check", () => {
+  const at = "a".repeat(40)
+  const entry = (taskId: string) => ({ taskId, commit: at, result: at })
+  const merged = (...tasks: ReadonlyArray<string>): Event => ({
+    _tag: "MergeRecorded",
+    entries: tasks.map(entry),
+    commit: at,
+    newFiles: [],
+    newFilesComplete: true,
+  })
+  const conflict: Event = { _tag: "ConflictFound", entries: [entry("cart")], at, taskId: "price", files: ["f"] }
+  it("counts only a merge after the conflict that holds its task (O8 run 3)", () => {
+    expect(conflictsMerged([merged("cart"), conflict])).toBe(false)
+    expect(conflictsMerged([merged("cart"), conflict, merged("cart")])).toBe(false)
+    expect(conflictsMerged([merged("cart"), conflict, merged("cart", "price")])).toBe(true)
   })
 })
 

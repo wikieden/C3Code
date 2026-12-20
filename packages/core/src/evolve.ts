@@ -340,8 +340,9 @@ export const evolve = (team: Team, event: Event): Team => {
       )
     }
     case "ConflictFound": {
-      const { entries, at, taskId, files } = event
-      const conflict = { taskId, at, files, proposal: null, by: null, path: null, request: 0, markers: [] }
+      const { entries, at, taskId, files, unresolvedIn } = event
+      const again = unresolvedIn === undefined ? {} : { unresolvedIn }
+      const conflict = { taskId, at, files, ...again, proposal: null, by: null, path: null, request: 0, markers: [] }
       return patchGit(team, (git) =>
         staleReview({ ...git, merge: { ...git.merge, entries, commit: at, newFiles: [], conflict } }, at),
       )

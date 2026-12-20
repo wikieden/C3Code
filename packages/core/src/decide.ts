@@ -23,7 +23,16 @@ import {
 import { mayType, noResultState, observeHook } from "./activity.ts"
 import { afterAnswer, settledAsks } from "./asks.ts"
 import { evolve } from "./evolve.ts"
-import { allMerged, MAX_REWORKS, outsideScope, reviewCurrent, taskGit, workerOf } from "./git.ts"
+import {
+  allMerged,
+  markersLeft,
+  MAX_REWORKS,
+  outsideScope,
+  planTasks,
+  reviewCurrent,
+  taskGit,
+  workerOf,
+} from "./git.ts"
 import { intentsFor } from "./intents.ts"
 import { type DecideContext, hasEnded, isCurrentAgent, lateReason, MAX_AGENTS, own } from "./team.ts"
 import { workState } from "./workLimit.ts"
@@ -58,6 +67,10 @@ const mayBeAlive = (process: ProcessStatus) => process === "starting" || process
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /** Collects events and applies each one, so later steps see earlier changes. */
+/** O8: told to the lead when a conflict rework comes back with conflict markers. */
+export const UNRESOLVED_NOTE =
+  "The worker delivered this task with conflict markers still in these files, so it was not merged. Propose a resolution again, with the exact result each conflicting line must have. The user decides."
+
 class Draft {
   readonly events: Array<Event> = []
   team: Team
@@ -107,6 +120,28 @@ class Draft {
       if (agent.process === "requested") this.end(agent, "stopped", PROCESS_DETAIL.neverStarted)
     }
     return this.settleStop()
+  }
+  /**
+   * O8: a worker delivered its conflict rework with markers still in the files. The task is not
+   * merged, so the conflict is open again: the lead is told, and the user decides as before.
+   * One at a time, so another waits until the current one is settled and merged.
+   */
+  reopenConflict() {
+    const git = this.team.git
+    if (git === null || git.merge.conflict !== null || git.merge.commit === null) return this
+    const taskId = planTasks(this.team).find((id) => markersLeft(taskGit(git, id)).length > 0)
+    if (taskId === undefined) return this
+    const task = taskGit(git, taskId)
+    const files = markersLeft(task)
+    const { entries, commit: at } = git.merge
+    this.add({ _tag: "ConflictFound", entries, at, taskId, files, unresolvedIn: task.attempt })
+    return this.message("lead", "conflict", {
+      taskId,
+      files,
+      unresolved: true,
+      reworksLeft: MAX_REWORKS - git.reworks,
+      note: UNRESOLVED_NOTE,
+    })
   }
   /** "Stopped" appears only when no running processes were found for any agent. This cannot prove that all exited. */
   settleStop() {
@@ -273,7 +308,7 @@ const decideAgent = (team: Team, agent: Agent, command: AgentCommand, context: D
  * M6: sends a delivered task back to its worker, in a new session, in the same worktree.
  * At most MAX_REWORKS per team, by the lead or the user; then the user decides.
  */
-const rework = (team: Team, draft: Draft, taskId: string, note: string, by: "lead" | "user", conflict: boolean) => {
+const rework = (team: Team, draft: Draft, taskId: string, note: string, by: "lead" | "user", agreed: boolean) => {
   const git = team.git
   if (git === null) return reject("this team has no repository")
   if (team.status !== "active") return reject("the team is not active")
@@ -285,6 +320,16 @@ const rework = (team: Team, draft: Draft, taskId: string, note: string, by: "lea
   const worker = workerOf(team, taskId)
   if (worker === undefined || !hasEnded(worker.process)) return reject("its worker has not finished yet")
   if (git.save?.status === "requested") return reject("a save is in progress")
+  // A task in a conflict is done again on the merged result, with the conflict in its files:
+  // as an ordinary rework, markers left in them would no longer be looked for.
+  const open = git.merge.conflict
+  const conflicted = open?.taskId === taskId || markersLeft(taskGit(git, taskId)).length > 0
+  if (conflicted && !agreed) {
+    if (by === "lead") return reject("this task is in a merge conflict; propose a resolution, and the user decides")
+    if (open?.taskId !== taskId) return reject("another task's conflict has to be resolved first")
+    if (open.by === "user") return reject("you chose to resolve this task's conflict yourself")
+  }
+  const conflict = agreed || conflicted
   const files = conflict ? (git.merge.conflict?.files ?? []) : []
   draft.add({ _tag: "ReworkRequested", taskId, note, by, conflict })
   draft.add({ _tag: "AgentRelaunchRequested", agentId: worker.id })
@@ -1013,13 +1058,14 @@ const decideGitSystem = (team: Team, command: Exclude<Command, AgentCommand>): D
       const { taskId, attempt, commit, changed, outside, unapproved, ignoredHash, ignoredComplete, markers } = command
       const recorded = { taskId, attempt, commit, changed, outside, unapproved, ignoredHash, ignoredComplete, markers }
       draft.add({ _tag: "TaskRecorded", ...recorded })
-      return accept(draft.events)
+      return accept(draft.reopenConflict().events)
     }
     case "RecordMerge": {
       if (git === null) return reject("this team has no repository")
       if (git.merge.commit === command.commit && same(git.merge.entries, command.entries)) return accept([])
       const { entries, commit, newFiles, newFilesComplete } = command
-      return accept(draft.add({ _tag: "MergeRecorded", entries, commit, newFiles, newFilesComplete }).events)
+      draft.add({ _tag: "MergeRecorded", entries, commit, newFiles, newFilesComplete })
+      return accept(draft.reopenConflict().events)
     }
     case "RecordConflict": {
       if (git === null) return reject("this team has no repository")

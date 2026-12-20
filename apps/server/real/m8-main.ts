@@ -56,8 +56,9 @@ const NODES = [MIN_NODE, DEV_NODE]
 /**
  * What the user's own Claude makes in ~/.claude when it first runs in a terminal (its Chrome helper,
  * its plugins' folders), and the folder Chrome makes when the page opens (O8's first real run).
+ * In a chat too: the folder for Claude Code's own sockets (O8 run 3, Claude Code 2.1.353).
  */
-const OWN_FILES = /\/\.claude\/(?:chrome|cc-plugin-[\w-]+)$|\/com\.google\.Chrome\.\w+$/
+const OWN_FILES = /\/\.claude\/(?:chrome|cc-plugin-[\w-]+)$|\/com\.google\.Chrome\.\w+$|^\/private\/tmp\/cc-socks-\d+$/
 
 const argv = process.argv.slice(2)
 const option = (name: string) => {
@@ -356,7 +357,7 @@ const result = await runM8({
     : {}),
   secrets,
   watched,
-  ...(inTerminal ? { ownFiles: OWN_FILES } : {}),
+  ownFiles: OWN_FILES,
   ...(ignoreNew === undefined ? {} : { ignoreNew: new RegExp(ignoreNew) }),
   changedElsewhere: () => [
     ...changedSince(CODEX_HOME, started, 6, (p) => !p.endsWith("auth.json")),

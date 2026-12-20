@@ -139,7 +139,9 @@ function Item({
         <p className="record warn" data-record="git">
           <span aria-hidden="true">⇄</span>
           <span>
-            {T.stream.conflictFound(taskTitle(team, item.text.split(":")[1] ?? ""))}
+            {(item.text.startsWith("unresolved:") ? T.stream.conflictLeft : T.stream.conflictFound)(
+              taskTitle(team, item.text.split(":")[1] ?? ""),
+            )}
             {item.files.map((f) => (
               <code key={f}> {f}</code>
             ))}

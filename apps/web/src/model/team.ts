@@ -134,6 +134,10 @@ export type PendingItem =
   /** O5: a worker in a terminal ended a turn again without a result, after one reminder. The lead was told too. */
   | { readonly kind: "no-result"; readonly id: string; readonly agent: Agent }
 
+/** A conflict that came back unresolved is a new item, also on the same merged result. */
+const conflictId = (c: { readonly taskId: string; readonly at: string; readonly unresolvedIn?: number | undefined }) =>
+  `conflict:${c.taskId}:${c.at}${c.unresolvedIn === undefined ? "" : `:${c.unresolvedIn}`}`
+
 /** The order things arrived in, from the event log. Unknown items sort last. */
 const arrival = (entries: ReadonlyArray<Entry>) => {
   const seen = new Map<string, number>()
@@ -147,7 +151,7 @@ const arrival = (entries: ReadonlyArray<Entry>) => {
       seen.set(`outside:${event.taskId}`, seq)
       seen.set(`unconfirmed:${event.taskId}`, seq)
     }
-    if (event._tag === "ConflictFound") seen.set(`conflict:${event.taskId}:${event.at}`, seq)
+    if (event._tag === "ConflictFound") seen.set(conflictId(event), seq)
     if (event._tag === "GitBlocked") seen.set("blocked", seq)
     if (event._tag === "EffectHeld") seen.set(`effect:${event.effectId}`, seq)
     if (event._tag === "AgentStopRequested" || event._tag === "WorkLimitReached")
@@ -234,7 +238,7 @@ export const pendingItems = (
     const conflict = git.merge.conflict
     // While the worker resolves it (by "agent"), nothing waits for the user.
     if (conflict !== null && conflict.by !== "agent" && team.status === "active")
-      rest.push({ kind: "conflict", id: `conflict:${conflict.taskId}:${conflict.at}`, conflict })
+      rest.push({ kind: "conflict", id: conflictId(conflict), conflict })
     if (git.blocked !== null) rest.push({ kind: "blocked", id: "blocked", blocked: git.blocked })
   }
   for (const effect of team.effects) rest.push({ kind: "effect", id: `effect:${effect.id}`, effect })
@@ -523,7 +527,13 @@ export const streamItems = (team: Team, entries: ReadonlyArray<Entry>): Readonly
         })
         break
       case "ConflictFound":
-        items.push({ kind: "git", seq, at, text: `conflict:${event.taskId}`, files: event.files })
+        items.push({
+          kind: "git",
+          seq,
+          at,
+          text: `${event.unresolvedIn === undefined ? "conflict" : "unresolved"}:${event.taskId}`,
+          files: event.files,
+        })
         break
       case "CheckpointSkipped":
         items.push({ kind: "checkpoint", seq, at, taskId: event.taskId, stage: event.stage, reason: event.reason })

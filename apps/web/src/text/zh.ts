@@ -350,6 +350,9 @@ export const T = {
     unconfirmedCommands: "你批准过的命令（这些改动可能来自它们）",
     confirmUnapproved: "确认这些改动",
     conflictTitle: (task: string) => `任务「${task}」和已合并的改动有冲突`,
+    /** O8: the worker's rework came back with conflict markers; before, nobody was told. */
+    conflictLeftTitle: (task: string) => `任务「${task}」的冲突还没有解决`,
+    conflictLeftBody: "执行 agent 交回了这个任务，但下面的文件里还有冲突标记，所以没有合并。",
     conflictBody: "冲突没有自动解决，两份改动都保留着。",
     conflictWaiting: "正在等主 agent 提出方案，现在不用操作。方案来了以后，可以让执行 agent 按它解决。",
     conflictNoProposal: "主 agent 还没有提出方案。可以发消息让它提，或者你自己解决。",
@@ -363,6 +366,7 @@ export const T = {
     resolveByUserConfirm: "确定自己解决吗？要由你去改冲突的文件，而且不能再交给 agent。",
     resolveByUserYes: "确定自己解决",
     reworksUsed: "这个团队已经返工 2 次，不能再让 agent 返工。",
+    conflictNoRework: "这个团队已经返工 2 次，不能再交给 agent。请选「我自己解决…」，或者停止整个团队。",
     conflictPreparing: "正在准备给你解决冲突用的 worktree…",
     conflictSteps: "你选了自己解决，接下来：",
     conflictOpen: "用编辑器打开这些文件：",
@@ -457,6 +461,7 @@ export const T = {
     rework: (by: "lead" | "user", task: string) =>
       by === "user" ? `让任务「${task}」返工` : `主 agent 让任务「${task}」返工`,
     conflictFound: (task: string) => `合并任务「${task}」时有冲突`,
+    conflictLeft: (task: string) => `任务「${task}」交回时冲突还没有解决，没有合并`,
     checkpointSkipped: (task: string, stage: "record" | "recheck", reason: "too-many" | "over-budget") =>
       `${stage === "record" ? "记录" : "再次检查"}任务「${task}」时，${
         reason === "too-many" ? "被忽略的文件太多" : "读取被忽略的文件超出了时间预算"
