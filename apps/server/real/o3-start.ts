@@ -2,7 +2,7 @@
  * One short real start of a worker's own CLI in a terminal (O3), to learn what fake CLIs
  * cannot show. Run it in your own terminal, from the project:
  *
- *   node apps/server/real/o3-start.ts --program claude|codex --access ask|full [--minutes 5]
+ *   node apps/server/real/o3-start.ts --program claude|codex --access ask|auto|full [--minutes 5]
  *     [--hooks] [--check-only] [--stand-in]
  *
  * A real C3Code server with the simulated lead (no model runs for it) and one worker whose
@@ -46,7 +46,7 @@ import {
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 import { findPtyd, type PtydClient } from "@c3code/ptyd/client"
-import type { Event } from "@c3code/contracts"
+import type { Event, TerminalAccess } from "@c3code/contracts"
 import { hookSetup } from "../src/infra/hooks/install.ts"
 import { turnText } from "../src/runtime/prompts.ts"
 import { CLAUDE_HOOKS, CLAUDE_TERMINAL } from "../src/runtime/providers/claude.ts"
@@ -87,9 +87,9 @@ const program = option("program")
 if (program !== "claude" && program !== "codex") fail("use --program claude | codex")
 const name = program as "claude" | "codex"
 const accessOption = option("access")
-if (accessOption !== "ask" && accessOption !== "full")
-  fail("use --access ask | full (full skips the program's approvals)")
-const access = accessOption as "ask" | "full"
+if (accessOption !== "ask" && accessOption !== "auto" && accessOption !== "full")
+  fail("use --access ask | auto | full (auto: the program's own reviewer decides; full skips the program's approvals)")
+const access = accessOption as TerminalAccess
 const minutes = Number(option("minutes") ?? "5")
 if (!Number.isFinite(minutes) || minutes < 1 || minutes > 30) fail("--minutes must be 1 to 30")
 const checkOnly = argv.includes("--check-only")

@@ -52,6 +52,11 @@ export type HookAsk =
   | {
       readonly _tag: "Question"
       readonly open: boolean
+      /**
+       * False when the CLI's own reviewer answers it, not the user: C3Code then only passes on
+       * the user's approval of the same guarded command, and otherwise says nothing.
+       */
+      readonly forUser: boolean
       readonly session: string
       readonly request: ApprovalRequest
     }
@@ -238,7 +243,7 @@ export const layer = Layer.effect(
         if (launch.seen.size > REMEMBERED) launch.seen.delete(launch.seen.values().next().value!)
         yield* record(launchId, call, payload)
       }
-      if (asked === null) return TAKEN
+      if (asked === null || (asked._tag === "Question" && !asked.forUser)) return TAKEN
 
       let ask: TerminalAsk
       if (asked._tag === "Question") {

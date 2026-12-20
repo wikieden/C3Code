@@ -837,6 +837,14 @@
                   "disabled",
                   "unreadable"
                 ]
+              },
+              "access": {
+                "type": "string",
+                "enum": [
+                  "full",
+                  "auto",
+                  "ask"
+                ]
               }
             },
             "required": [
@@ -3685,6 +3693,14 @@
                       "changed",
                       "disabled",
                       "unreadable"
+                    ]
+                  },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "full",
+                      "auto",
+                      "ask"
                     ]
                   }
                 },
@@ -6841,6 +6857,14 @@
                         }
                       ]
                     },
+                    "access": {
+                      "type": "string",
+                      "enum": [
+                        "full",
+                        "auto",
+                        "ask"
+                      ]
+                    },
                     "activity": {
                       "anyOf": [
                         {
@@ -8662,6 +8686,7 @@
                     "type": "string",
                     "enum": [
                       "full",
+                      "auto",
                       "ask"
                     ]
                   },

@@ -101,6 +101,7 @@ export const evolve = (team: Team, event: Event): Team => {
         launchId: event.launchId,
         runtime: event.runtime ?? "chat",
         hooks: event.hooks ?? null,
+        ...(event.access === undefined ? {} : { access: event.access }),
       })
     case "ActivityObserved":
       return patchAgent(team, event.agentId, { activity: event.activity })

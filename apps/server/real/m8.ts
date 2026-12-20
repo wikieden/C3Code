@@ -32,7 +32,7 @@ import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { zstdDecompressSync } from "node:zlib"
 import { DatabaseSync } from "node:sqlite"
-import type { Approval, Event, EventEntry, Team, UserCommand } from "@c3code/contracts"
+import type { Approval, Event, EventEntry, Team, TerminalAccess, UserCommand } from "@c3code/contracts"
 import { DEFAULT_GUARDED } from "@c3code/core"
 import { listProcesses } from "../src/infra/processes.ts"
 import { rpcClient } from "../test/rpcClient.ts"
@@ -79,7 +79,7 @@ export interface Secret {
 export interface TerminalRun {
   /** The agents' own CLIs. */
   readonly programs: Readonly<Record<string, Program>>
-  readonly access: "ask" | "full"
+  readonly access: TerminalAccess
   /** C3Code's own folder, with the installed hook script. */
   readonly home: string
   /** "user": the runner never answers a request to approve; it waits for the user. "rules": stand-ins only. */

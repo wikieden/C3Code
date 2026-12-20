@@ -251,6 +251,18 @@ export interface NoticeLine {
   readonly gate?: TerminalGate
 }
 
+/**
+ * What C3Code holds back of an agent in a terminal: in the mode it was started in, which the
+ * server may since have changed for new ones.
+ */
+export const gateOf = (
+  agent: Pick<Agent, "provider" | "access">,
+  providers: ReadonlyArray<ProviderInfo>,
+): TerminalGate | null => {
+  const gate = providers.find((p) => p.provider === agent.provider)?.terminalGate ?? null
+  return gate === null || agent.access === undefined ? gate : { ...gate, access: agent.access }
+}
+
 /** O5-3: what running in a terminal means is told only for an agent the user chose to run in one. */
 const noticesOf = (entry: ProviderInfo, terminal: boolean): ReadonlyArray<NoticeLine> => {
   const ids = new Set<NoticeLine["id"]>(entry.notices.filter((id) => terminal || id !== "terminal-workers"))

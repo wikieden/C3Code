@@ -135,7 +135,7 @@ describe("O6: what settles a request", () => {
   })
 })
 
-const LAUNCH = { folder: "/w" }
+const LAUNCH = { folder: "/w", access: "ask" as const }
 const call = (hook_event_name: string, tool_name: string, tool_input: unknown, more = {}) => ({
   session_id: "s",
   cwd: "/w",
@@ -151,6 +151,7 @@ describe("O6: how each CLI's calls are read", () => {
     expect(ask("Write", { file_path: "/w/a", content: "the text" })).toEqual({
       _tag: "Question",
       open: true,
+      forUser: true,
       session: "s",
       request: { kind: "file-change", tool: "Write", command: null, cwd: "/w", reason: null, files: ["/w/a"] },
     })
@@ -171,11 +172,24 @@ describe("O6: how each CLI's calls are read", () => {
       CODEX_HOOKS.ask(call("PermissionRequest", "apply_patch", { command: patch }, more), LAUNCH)
     expect(ask()).toMatchObject({
       open: false,
+      forUser: true,
       request: { kind: "file-change", command: null, files: ["src/a.ts", "b.md"] },
     })
     expect(ask({ cwd: "/elsewhere" })).toBe(null)
     expect(ask({ permission_mode: "bypassPermissions" })).toBe(null)
     expect(CODEX_HOOKS.ask(call("PreToolUse", "apply_patch", { command: "git push origin main" }), LAUNCH)).toBe(null)
+  })
+
+  it("auto mode: Codex's questions go to its own reviewer, Claude's to the user", () => {
+    const auto = { ...LAUNCH, access: "auto" as const }
+    const asked = call("PermissionRequest", "Bash", { command: "make" })
+    expect(CODEX_HOOKS.ask(asked, auto)).toMatchObject({ _tag: "Question", forUser: false })
+    expect(CODEX_HOOKS.fact(asked, auto)).toBe(null)
+    expect(CODEX_HOOKS.fact(asked, LAUNCH)).toMatchObject({ _tag: "Ask" })
+    expect(CLAUDE_HOOKS.ask(asked, auto)).toMatchObject({ _tag: "Question", forUser: true })
+    expect(CLAUDE_HOOKS.fact(asked, auto)).toMatchObject({ _tag: "Ask" })
+    for (const hooks of [CLAUDE_HOOKS, CODEX_HOOKS])
+      expect(hooks.ask(call("PreToolUse", "Bash", { command: "ls" }), auto)).toMatchObject({ _tag: "Command" })
   })
 
   it("a question and the end of its action are the same action", () => {

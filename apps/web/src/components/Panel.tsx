@@ -8,7 +8,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 
 import { EnterGuard } from "../a11y/enter.ts"
 import { useAnnounce } from "../a11y/live.tsx"
 import { useApp } from "../app/App.tsx"
-import { agentName, agentStatus, diffFiles, diffPartEnd, taskTitle } from "../model/team.ts"
+import { agentName, agentStatus, diffFiles, diffPartEnd, gateOf, taskTitle } from "../model/team.ts"
 import { PROVIDER_NAME, ROLE_NAME, STATUS, STATUS_ICON, T } from "../text/zh.ts"
 import { ConfirmStopAgent } from "./Dialog.tsx"
 import { TerminalState } from "./TerminalState.tsx"
@@ -100,7 +100,7 @@ type Tab = (typeof TABS)[number]
 
 function AgentView({ team, agent, first }: { readonly team: Team; readonly agent: Agent; readonly first: Tab }) {
   const { act, now, providers } = useApp()
-  const gate = providers.find((p) => p.provider === agent.provider)?.terminalGate ?? null
+  const gate = gateOf(agent, providers)
   const [tab, setTab] = useState<Tab>(first)
   const [confirming, setConfirming] = useState(false)
   const refs = useRef<Record<string, HTMLButtonElement | null>>({})

@@ -30,7 +30,7 @@ export const setup = async (
   provider: Cli,
   options: {
     readonly install?: boolean
-    readonly access?: "ask"
+    readonly access?: "ask" | "auto"
     /** O6: the config's list of guarded commands. */
     readonly guarded?: ReadonlyArray<string>
     /** Hook calls the program makes before its own first ones. */
@@ -87,7 +87,7 @@ export const setup = async (
     call({ hook_event_name, ...fields })
   /** O6: the program uses a tool as the real CLI would, with its hooks and questions, and does not wait for the end. */
   const act = (tool_input: Readonly<Record<string, unknown>>, more: Readonly<Record<string, unknown>> = {}) =>
-    call({ act: { tool_name: "Bash", tool_input, ask: options.access === "ask", ...more } })
+    call({ act: { tool_name: "Bash", tool_input, ask: options.access !== undefined, ...more } })
   /** How each of those ended, in the order they did. */
   const acts = () => cli().filter((e) => e.event === "act")
   /** O5: the worker submits its result, so ending a turn brings no reminder. */

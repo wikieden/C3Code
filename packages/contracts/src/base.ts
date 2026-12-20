@@ -3,7 +3,7 @@
  * unknown field (such as a made-up `agentId` or `approved`) is rejected, never ignored.
  */
 import * as Schema from "effect/Schema"
-import { AgentActivity, type HookFact, HookSetup, ProgramStatus } from "./activity.ts"
+import { AgentActivity, type HookFact, HookSetup, ProgramStatus, TerminalAccess } from "./activity.ts"
 import { Capabilities } from "./capabilities.ts"
 import {
   ApprovalKind,
@@ -263,6 +263,8 @@ export type SystemCommand =
       readonly runtime?: AgentRuntimeKind | undefined
       /** O4: whether its CLI's hooks were installed; terminal launches only. */
       readonly hooks?: HookSetup | undefined
+      /** The mode its CLI starts in; terminal launches only. */
+      readonly access?: TerminalAccess | undefined
     }
   /** O4: a terminal agent's CLI called C3Code's hook. */
   | {
@@ -576,6 +578,8 @@ export const Event = Schema.Union([
     runtime: Schema.optionalKey(AgentRuntimeKind),
     /** O4: terminal launches since O4. */
     hooks: Schema.optionalKey(HookSetup),
+    /** Terminal launches since auto mode. */
+    access: Schema.optionalKey(TerminalAccess),
   }),
   /** O4: a terminal agent's state changed, with who said so. Calls that change nothing are not saved. */
   Schema.TaggedStruct("ActivityObserved", { ...launch, activity: AgentActivity }),

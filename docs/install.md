@@ -130,6 +130,16 @@ pnpm c3code hooks install
 - **以前装过的，要再运行一次 `pnpm c3code hooks install`**：旧的 hook 只报告状态，不会等回答。`pnpm c3code hooks status` 会写「changed since」。
 - 新的 hook 只对之后启动的 agent 有效。移动了 `~/.c3code` 或 `~/.codex` 后，要重新安装。
 
+**agent 在终端里要不要问你**，在配置的 `terminal.access` 里选，改了要重启 server，只对之后启动的 agent 有效，正在运行的保持原来那一档。写了别的值，server 不启动。
+
+| 值 | 谁来批准 |
+| --- | --- |
+| `"full"`（默认） | 没有人：写文件、运行命令前都不问 |
+| `"auto"` | 程序自带的审阅模型，多数不问你；它可能判断错 |
+| `"ask"` | 你：程序要问时出审批卡片 |
+
+下面清单里的命令，三种都要你批准。各档的限制见 [limitations.md](limitations.md)。
+
 **需要批准的命令**（默认：推送到 `main` 或 `master`、强制推送、`terraform apply`、`terraform destroy`）可以在配置里换掉。写了就代替整个默认清单，所以要保留的也写上；空的清单 `[]` 表示都不拦。改了配置要重启 server。
 
 ```json

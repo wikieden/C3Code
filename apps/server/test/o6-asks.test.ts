@@ -14,8 +14,8 @@ vi.setConfig({ testTimeout: 90_000 })
 const PUSH = "git push origin main"
 const ran = (t: HookWorld, name = "ran") => existsSync(join(t.w.dir, name))
 /** The program uses Bash; what "really runs" only leaves a file. */
-const use = (t: HookWorld, command: string, name = "ran") =>
-  t.act({ command, description: "why it wants to" }, { run: `touch '${join(t.w.dir, name)}'` })
+const use = (t: HookWorld, command: string, name = "ran", more = {}) =>
+  t.act({ command, description: "why it wants to" }, { run: `touch '${join(t.w.dir, name)}'`, ...more })
 const card = async (t: HookWorld, state: Approval["state"] = "pending", at = 0) =>
   (await t.w.untilTeam(`request ${at} to be ${state}`, (x) => x.approvals[at]?.state === state)).approvals[at]!
 const decide = async (t: HookWorld, approve: boolean, note: string | null = null, approvalId = "a1") =>
@@ -194,6 +194,94 @@ describe.each(["claude", "codex"] as const)("O6: %s, its own permission question
       approvals: [],
     })
     expect(t.acts()).toEqual([])
+  })
+})
+
+describe.each(["claude", "codex"] as const)("%s in auto mode", (provider) => {
+  it("its own reviewer decides: no card, and it is never shown as waiting for the user", async () => {
+    const t = await begin(provider, { access: "auto" })
+    await use(t, "make build", "ran", { review: "allow" })
+    expect((await ended(t)).result).toBe("ran")
+    await use(t, "make worse", "worse", { review: "deny" })
+    expect(await ended(t, 2)).toMatchObject({ result: "refused", message: "denied by the reviewer" })
+    expect(ran(t, "worse")).toBe(false)
+    expect(t.cli().filter((e) => e.event === "reviewed")).toHaveLength(2)
+    expect(t.cli().some((e) => e.event === "question")).toBe(false)
+    const team = await t.w.team()
+    expect(team.approvals).toEqual([])
+    expect(worker(team).activity?.state).toBe("working")
+    const states = (await t.w.read()).events.flatMap((e) => (e._tag === "ActivityObserved" ? [e.activity.state] : []))
+    expect(states).toContain("working")
+    expect(states).not.toContain("waiting")
+  })
+
+  it("a guarded command still waits for the user, whatever the reviewer would say", async () => {
+    const t = await begin(provider, { access: "auto" })
+    await use(t, PUSH, "ran", { review: "allow" })
+    expect((await card(t)).ask?._tag).toBe("Guarded")
+    await pauseFor(3_000)
+    expect(t.acts()).toEqual([])
+    await decide(t, false)
+    expect((await ended(t)).result).toBe("refused")
+    expect(ran(t)).toBe(false)
+    expect(t.cli().some((e) => e.event === "reviewed")).toBe(false)
+  })
+
+  it("a guarded command the user approved runs, and the reviewer cannot refuse it", async () => {
+    const t = await begin(provider, { access: "auto" })
+    await use(t, PUSH, "ran", { review: "deny" })
+    await card(t)
+    await decide(t, true)
+    expect((await ended(t)).result).toBe("ran")
+    expect((await t.w.team()).approvals).toHaveLength(1)
+    expect(t.cli().some((e) => e.event === "reviewed")).toBe(false)
+  })
+})
+
+const restart = async (t: HookWorld, access: "ask" | "auto") => {
+  await t.w.killServer()
+  await t.w.start({ ...t.server, terminal: { ...t.server.terminal, access } })
+  expect((await t.w.user({ _tag: "ResumeTeam" })).status).toBe(200)
+}
+
+describe("the mode changed in the config while an agent runs", () => {
+  it("Codex started in ask mode still asks the user, also after the config says auto", async () => {
+    const t = await begin("codex", { access: "ask" })
+    expect(worker(await t.w.team()).access).toBe("ask")
+    await restart(t, "auto")
+    await use(t, "make build")
+    expect((await card(t)).ask).toEqual({ _tag: "Question", open: false })
+    await decide(t, true)
+    expect((await ended(t)).result).toBe("ran")
+  })
+
+  it("Codex started in auto mode keeps its own reviewer; started again, it takes the new mode", async () => {
+    const t = await begin("codex", { access: "auto" })
+    await restart(t, "ask")
+    await use(t, "make build", "ran", { review: "allow" })
+    expect((await ended(t)).result).toBe("ran")
+    expect((await t.w.team()).approvals).toEqual([])
+    const first = worker(await t.w.team()).launchId
+    expect((await t.w.user({ _tag: "StopAgent", agentId: "w-api" })).status).toBe(200)
+    await t.w.untilTeam("the worker to stop", (x) => ["stopped", "interrupted"].includes(worker(x).process))
+    expect((await t.w.user({ _tag: "ResumeTeam" })).status).toBe(200)
+    await t.w.untilTeam(
+      "the next launch to work",
+      (x) => worker(x).launchId !== first && worker(x).activity?.state === "working",
+    )
+    expect(worker(await t.w.team()).access).toBe("ask")
+    await use(t, "make more", "more")
+    expect((await card(t)).ask).toEqual({ _tag: "Question", open: false })
+  })
+})
+
+describe("auto mode, when Claude asks the user after all", () => {
+  it("the question is a card", async () => {
+    const t = await begin("claude", { access: "auto" })
+    await use(t, "make build")
+    expect((await card(t)).ask).toEqual({ _tag: "Question", open: true })
+    await decide(t, true)
+    expect((await ended(t)).result).toBe("ran")
   })
 })
 
