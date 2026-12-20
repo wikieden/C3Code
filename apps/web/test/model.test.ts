@@ -91,8 +91,13 @@ describe("pending items (one at a time, ui-design 2 and 5)", () => {
     // M8: a process that ended on its own gets the same card, worded for it.
     const e = at("agent-exited")
     expect(pendingItems(e.team, e.entries, NOW)).toMatchObject([
-      { kind: "agent-stopped", id: "exited:w-backend", byUser: false },
+      { kind: "agent-stopped", id: "exited:w-backend", why: "exited" },
     ])
+    const l = at("agent-limit")
+    expect(pendingItems(l.team, l.entries, NOW)).toMatchObject([
+      { kind: "agent-stopped", id: "stopped:w-backend", why: "limit", agent: { workLimit: 30 * 60_000 } },
+    ])
+    expect(streamItems(l.team, l.entries).filter((i) => i.kind === "limit")).toMatchObject([{ agentId: "w-backend" }])
     expect(kinds("ready")).toEqual([])
     const o = at("outside")
     const item = pendingItems(o.team, o.entries, NOW)[0]

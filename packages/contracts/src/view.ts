@@ -75,8 +75,10 @@ export const AgentView = Schema.Struct({
   paused: Schema.NullOr(Schema.Literals(["failed", "interrupted"])),
   detail: Schema.String,
   capabilities: Capabilities,
-  /** M7: the user stopped this agent alone; cleared when it is continued. */
+  /** M7: the user, or the work limit, stopped this agent alone; cleared when it is continued. */
   stopRequested: Schema.Boolean,
+  /** C3Code stopped it after this long without a break (ms). Absent: never; null: continued since. */
+  workLimit: Schema.optionalKey(Schema.NullOr(Schema.Int)),
   /** O4: terminal launches only: whether the CLI's hooks were installed when it started. */
   hooks: Schema.NullOr(HookSetup),
   /**

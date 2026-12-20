@@ -268,7 +268,7 @@ export const layer = (context: DecideContext) =>
             let seq = last
             let next = team
             const saved: Array<{ readonly seq: number; readonly event: Event; readonly at: string }> = []
-            // M7: when the server committed it, for display only; never read by the rules.
+            // M7: when the server committed it, for display and for counting work (workLimit.ts); `decide` never reads it.
             const at = new Date().toISOString()
             for (const event of decision.events) {
               // Encode and decode before saving, so an unreadable event can never be stored.

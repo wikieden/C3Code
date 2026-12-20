@@ -38,7 +38,7 @@ Your goal → lead agent proposes a plan → [you approve] → workers run in pa
 
 Claude Code and Codex can take any role. dsh (DeepSeek Harness) can work as a worker through ACP.
 
-v0.1 limits: up to 3 agents besides the lead, one level of delegation, 2 rounds of rework, and 30 minutes of continuous work per agent.
+v0.1 limits: up to 3 agents besides the lead, one level of delegation, 2 rounds of rework, and 30 minutes of continuous work per agent (time spent waiting for you does not count).
 
 ## Architecture
 

@@ -48,6 +48,8 @@ export interface ServerOptions {
   /** Checkpoint budget: lower it to make a fixture take longer than its budget. */
   readonly checkpointBudgetMs?: number
   readonly gitTimeoutMs?: number
+  /** How long an agent may work without a break, instead of 30 minutes. */
+  readonly workLimitMs?: number
   readonly env?: Readonly<Record<string, string>>
   readonly readyTimeoutMs?: number
   /** Start agents through a separate launcher program. */
@@ -144,6 +146,7 @@ export class World {
       retryDelayMs: options.retryDelayMs,
       checkpointBudgetMs: options.checkpointBudgetMs,
       gitTimeoutMs: options.gitTimeoutMs,
+      workLimitMs: options.workLimitMs,
       workRoot: this.workRoot,
       readyTimeoutMs: options.readyTimeoutMs,
       access: options.access,

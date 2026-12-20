@@ -5,6 +5,7 @@
  * server could not be in.
  */
 import type { ApprovalRequest, HookFact, HookSetup, TerminalAsk } from "@c3code/contracts"
+import { MAX_WORK_MS } from "@c3code/core"
 import { MockTerminal } from "./terminal.ts"
 import { DEFAULT_SCRIPT, type FileChange, GOAL, MockWorld, NO_PROCESSES, type Script } from "./world.ts"
 
@@ -58,6 +59,28 @@ const ready = (world: MockWorld, script: Script = DEFAULT_SCRIPT) => {
 const holdWorkers = (world: MockWorld) => {
   world.hold(TEAM, "w-backend")
   world.hold(TEAM, "w-tests")
+}
+
+/** The server's timer found that this agent had worked for 30 minutes without a break. */
+const workLimit = (world: MockWorld, agentId: "lead" | "w-backend") => {
+  create(world)
+  holdWorkers(world)
+  approve(world)
+  world.runUntilIdle()
+  if (agentId === "lead") {
+    world.hold(TEAM, "lead")
+    user(world, { _tag: "SendToLead", text: "先整理一下现有的限流代码。" })
+  }
+  const agent = world.snapshot(TEAM).team.agents[agentId]
+  if (agent?.launchId == null || agent.turn === null) throw new Error(`${agentId} is not in a turn`)
+  world.system(TEAM, {
+    _tag: "StopAtWorkLimit",
+    agentId,
+    launchId: agent.launchId,
+    turnId: agent.turn.id,
+    limitMs: MAX_WORK_MS,
+  })
+  world.runUntilIdle()
 }
 
 /** The point where one approval and one question wait for the user. */
@@ -376,6 +399,14 @@ export const SCENES = {
       w.runUntilIdle()
       user(w, { _tag: "StopAgent", agentId: "w-backend" })
     },
+  },
+  "agent-limit": {
+    label: "一个 agent 连续工作满 30 分钟",
+    build: (w) => workLimit(w, "w-backend"),
+  },
+  "lead-limit": {
+    label: "主 agent 连续工作满 30 分钟",
+    build: (w) => workLimit(w, "lead"),
   },
   "agent-exited": {
     label: "一个 agent 自己退出了",

@@ -1651,6 +1651,35 @@
               "_tag": {
                 "type": "string",
                 "enum": [
+                  "WorkLimitReached"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "launchId": {
+                "type": "string"
+              },
+              "limitMs": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId",
+              "launchId",
+              "limitMs"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
                   "MessagesHeld"
                 ]
               },
@@ -4508,6 +4537,35 @@
                   "_tag": {
                     "type": "string",
                     "enum": [
+                      "WorkLimitReached"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "launchId": {
+                    "type": "string"
+                  },
+                  "limitMs": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId",
+                  "launchId",
+                  "limitMs"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
                       "MessagesHeld"
                     ]
                   },
@@ -6839,6 +6897,18 @@
                     },
                     "stopRequested": {
                       "type": "boolean"
+                    },
+                    "workLimit": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "hooks": {
                       "anyOf": [

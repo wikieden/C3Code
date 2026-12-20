@@ -26,6 +26,7 @@ import { evolve } from "./evolve.ts"
 import { allMerged, MAX_REWORKS, outsideScope, reviewCurrent, taskGit, workerOf } from "./git.ts"
 import { intentsFor } from "./intents.ts"
 import { type DecideContext, hasEnded, isCurrentAgent, lateReason, MAX_AGENTS, own } from "./team.ts"
+import { workState } from "./workLimit.ts"
 
 type ProcessStatus = Agent["process"]
 
@@ -952,12 +953,23 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
       if (agent.programStatus?.state === status.state && agent.programStatus.kind === status.kind) return accept([])
       return accept(draft.add({ _tag: "ProgramStatusObserved", agentId: agent.id, launchId, status }).events)
     }
+    case "StopAtWorkLimit": {
+      const { launchId, turnId, limitMs } = command
+      // Counted a moment ago: it may have ended the turn, begun another, or asked the user since.
+      if ((agent.turn?.id ?? null) !== turnId || workState(team, agent) !== "working") {
+        return reject("this agent is no longer in the work that was counted")
+      }
+      return accept(draft.add({ _tag: "WorkLimitReached", agentId: agent.id, launchId, limitMs }).events)
+    }
     case "RecordEnd":
       if (!mayBeAlive(agent.process)) return accept([])
       if (!command.confirmed) {
         if (agent.process === "unknown" && agent.detail === command.detail) return accept([])
         return accept(draft.end(agent, "unknown", command.detail).events)
       }
+      // Stopped at the work limit after it had delivered: nothing is left for the user to decide.
+      if (team.status === "active" && agent.workLimit != null && !unfinished(team, agent))
+        return accept(draft.end(agent, "finished", command.detail).events)
       if (team.status === "stopping" || agent.stopRequested)
         return accept(draft.end(agent, "stopped", command.detail).events)
       // M6: a worker or reviewer that has done its work and was ended has finished, not been interrupted.

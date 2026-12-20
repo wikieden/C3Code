@@ -133,7 +133,7 @@ export const makeOutbox = (
         const agent = own(team.agents, intent.agentId)
         const launch = agent === undefined ? null : launchOf(agent)
         if (agent === undefined || launch?.launchId !== intent.launchId) return false
-        if (team.status !== "stopping" && !(team.status === "active" && agent.stopRequested)) return false
+        if (team.status !== "stopping" && !agent.stopRequested) return false
         if (hasEnded(agent.process) || agent.process === "requested") return false
         return yield* stop(teamId, agent, launch)
       }

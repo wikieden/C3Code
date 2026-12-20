@@ -363,6 +363,15 @@ export type SystemCommand =
       readonly launchId: string
       readonly reason: FaultReason
     }
+  /** The agent worked for `limitMs` without a break, so C3Code stops it and asks the user. */
+  | {
+      readonly _tag: "StopAtWorkLimit"
+      readonly agentId: string
+      readonly launchId: string
+      /** The turn that was counted; null for work the user gave a terminal agent directly. */
+      readonly turnId: string | null
+      readonly limitMs: number
+    }
   | {
       readonly _tag: "RecordEnd"
       readonly agentId: string
@@ -639,6 +648,8 @@ export const Event = Schema.Union([
   Schema.TaggedStruct("MessageDeleted", { messageId: Id }),
   /** M7: the user stopped this agent alone. Its launch is stopped like a team's. */
   Schema.TaggedStruct("AgentStopRequested", { agentId: Id }),
+  /** It worked for `limitMs` without a break (ui-design 4.3). Its launch is stopped, and the user decides. */
+  Schema.TaggedStruct("WorkLimitReached", { ...launch, limitMs: Schema.Int }),
   Schema.TaggedStruct("MessagesHeld", {
     messageIds: Schema.Array(Id),
     delivery: Schema.Literals(["unsent", "unknown"]),
