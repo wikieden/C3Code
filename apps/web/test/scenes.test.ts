@@ -77,6 +77,10 @@ describe("simulated scenes", () => {
     const conflict = team("conflict").git!.merge.conflict!
     expect(conflict).toMatchObject({ taskId: "tests", by: null, files: ["src/auth/login.ts"] })
     expect(conflict.proposal).not.toBeNull()
+    const waiting = team("conflict-waiting")
+    expect(waiting.git!.merge.conflict).toMatchObject({ by: null, proposal: null })
+    expect(waiting.agents.lead!.turn).not.toBeNull()
+    expect(team("conflict-markers").git!.merge.conflict).toMatchObject({ request: 1, markers: ["src/auth/login.ts"] })
     expect(team("conflict-user").git!.merge.conflict).toMatchObject({ by: "user", path: expect.any(String) })
     expect(team("review-stale").git!.review?.status).toBe("stale")
     expect(team("review-stale").git!.reworks).toBe(1)

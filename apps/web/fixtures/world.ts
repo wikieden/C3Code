@@ -72,6 +72,8 @@ export interface Script {
       readonly theirs: string
     }>
     readonly proposal: string
+    /** How many times the user's resolution still has conflict markers. */
+    readonly markersLeft?: number
     /** Files the merged result adds; saving needs the user to confirm them. */
     readonly newFiles: ReadonlyArray<string>
     /** Branches that exist already, so saving to them fails. */
@@ -377,7 +379,11 @@ export class MockWorld {
         }, null)
       case "RecordResolution":
         return later(() => {
-          this.system(teamId, { _tag: "RecordResolution", request: intent.request, commit: commit(), markers: [] })
+          const { request } = intent
+          const git = this.record(teamId).script.git
+          const left = request <= (git.markersLeft ?? 0)
+          const markers = left ? git.conflict.map((f) => f.path) : []
+          this.system(teamId, { _tag: "RecordResolution", request, commit: left ? null : commit(), markers })
         }, null)
       case "PrepareReview":
         // Held under its own key, so a scene can keep a review "stale".

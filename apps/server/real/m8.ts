@@ -504,6 +504,18 @@ const drive = (
         }
 
         const conflict = gitState.merge.conflict
+        if (conflict !== null && terminal?.approvals === "user") {
+          if (conflict.proposal === null && conflict.by === null && once(`conflict-card:${conflict.at}`))
+            say(
+              `Conflict in "${conflict.taskId}" (${conflict.files.join(", ")}). Leave its card alone: ` +
+                "this script answers it when the lead has proposed a resolution.",
+            )
+          if (conflict.by === "user" && once(`conflict-user:${conflict.at}`))
+            say(
+              `You chose to resolve the conflict in "${conflict.taskId}" yourself, so the check "conflict" cannot pass. ` +
+                `To go on, change the files in ${conflict.path ?? "the folder its card names"}, then press 我已解决.`,
+            )
+        }
         if (
           conflict !== null &&
           conflict.proposal !== null &&

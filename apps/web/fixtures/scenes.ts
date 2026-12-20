@@ -256,6 +256,31 @@ export const SCENES = {
       user(w, { _tag: "ResolveConflict", by: "user" })
     },
   },
+  "conflict-waiting": {
+    label: "有冲突，主 agent 还没提方案",
+    git: true,
+    build: (w) => {
+      create(w, { ...conflictScript, approvalTask: null, questionTask: null })
+      holdWorkers(w)
+      approve(w)
+      w.runUntilIdle()
+      w.hold(TEAM, "lead")
+      w.release(TEAM, "w-backend")
+      w.release(TEAM, "w-tests")
+      w.runUntilIdle()
+    },
+  },
+  "conflict-markers": {
+    label: "自己解决冲突，文件还没改好",
+    git: true,
+    build: (w) => {
+      ready(w, { ...conflictScript, git: { ...conflictScript.git, markersLeft: 2 } })
+      user(w, { _tag: "ResolveConflict", by: "user" })
+      w.runUntilIdle()
+      user(w, { _tag: "MarkResolved" })
+      w.runUntilIdle()
+    },
+  },
   "review-stale": {
     label: "审阅已过期",
     git: true,

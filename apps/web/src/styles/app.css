@@ -140,6 +140,15 @@
   padding-left: 18px;
   font-size: 14px;
 }
+.steps {
+  margin: 0;
+  padding-left: 22px;
+  display: grid;
+  gap: 6px;
+}
+.steps code {
+  overflow-wrap: anywhere;
+}
 .avail {
   list-style: none;
   margin: 0;
