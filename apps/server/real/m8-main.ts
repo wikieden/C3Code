@@ -6,7 +6,7 @@
  *     --claude-model <id> --codex-model <id> [--claude-auth subscription|api-key] [--check-only]
  *     [--ignore-new <regex>]
  *   node apps/server/real/m8-main.ts --pairing claude-codex|codex-claude --runs-in terminal \
- *     --access ask|full [--restart] [--check-only] [--ignore-new <regex>] [--stand-in [--by-hand]]
+ *     --access ask|auto|full [--restart] [--check-only] [--ignore-new <regex>] [--stand-in [--by-hand]]
  *
  * The second form is O8's: every agent runs its own CLI in a terminal, with the model the user
  * set in it, and C3Code's hooks as the user installed them. The page opens in the browser. Each
@@ -25,6 +25,7 @@
 import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
+import type { TerminalAccess } from "@c3code/contracts"
 import { join, resolve } from "node:path"
 import { checkDshProgram, DSH_TESTED_VERSION, findDsh } from "../src/runtime/providers/dsh.ts"
 import { captureShellEnv } from "../src/infra/shellEnv.ts"
@@ -80,8 +81,10 @@ const restart = argv.includes("--restart")
 const standIn = argv.includes("--stand-in")
 const byHand = !standIn || argv.includes("--by-hand")
 if (inTerminal) {
-  if (access !== "ask" && access !== "full")
-    fail("with --runs-in terminal use --access ask | full (full skips the programs' own approvals)")
+  if (access !== "ask" && access !== "auto" && access !== "full")
+    fail(
+      "with --runs-in terminal use --access ask | auto | full (auto: each program's own reviewer decides; full skips the programs' own approvals)",
+    )
   if (roles.worker === "dsh") fail("dsh does not run in a terminal here")
   for (const name of ["claude-model", "codex-model", "claude-auth"])
     if (option(name) !== undefined)
@@ -224,7 +227,7 @@ const lines = [
   `  codex:  ${versions.codex}${versions.codex === CLIS.codex.tested ? "" : ` (NOT the tested ${CLIS.codex.tested})`}, model ${models.codex ?? "as you set it"}`,
   ...(inTerminal
     ? [
-        `  Access: ${access}${access === "full" ? " (the agents do not ask before they write or run commands; only guarded commands wait for you)" : ""}`,
+        `  Access: ${access}${access === "full" ? " (the agents do not ask before they write or run commands; only guarded commands wait for you)" : access === "auto" ? " (each program's own reviewer decides; guarded commands wait for you, and a program may still ask you)" : ""}`,
         `  Hooks: ${standIn ? "installed in settings made for this run" : hookPlans.map((p) => `${p.file}: ${hookSetup(p, C3_HOME)}`).join(", ")}`,
         `  Server restart in the middle: ${restart ? "once" : "no"}`,
       ]
@@ -338,7 +341,7 @@ const result = await runM8({
             claude: { command: CLIS.claude.path, args: [] },
             codex: { command: CLIS.codex.path, args: [] },
           },
-          access: access as "ask" | "full",
+          access: access as TerminalAccess,
           home: fake?.home ?? C3_HOME,
           approvals: byHand ? "user" : "rules",
           restart,

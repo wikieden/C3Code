@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import type { Capabilities, Provider } from "@c3code/contracts"
+import { type Capabilities, type Provider, TerminalAccess } from "@c3code/contracts"
 import { DEFAULT_GUARDED, guardProblem } from "@c3code/core"
 import { ADAPTERS, capabilitiesOf, unavailableReason } from "./runtime/providers/index.ts"
 import { checkVersion, makeGit } from "./infra/git/runner.ts"
@@ -58,8 +58,8 @@ interface Config {
    * O3, O5-3: these providers' own CLIs can run in a terminal (ptyd), with the user's own
    * login. The user chooses, for each agent before it starts, chat (the default) or a terminal.
    * `workers` is the name before O5-3; it no longer sends workers to a terminal by itself.
-   * `access`: "full" (default) passes the CLI's flag that skips its approvals; "ask" lets it
-   * ask, in C3Code and in its own terminal (O6).
+   * `access`: "full" (default) passes the CLI's flag that skips its approvals; "auto" lets the
+   * CLI's own automatic reviewer decide; "ask" lets it ask, in C3Code and in its own terminal (O6).
    * `guarded` (O6): the commands that wait for the user's approval in every mode, instead of
    * DEFAULT_GUARDED (core's guard.ts); [] for none.
    */
@@ -117,6 +117,14 @@ if (config.repo !== undefined) {
   }
 }
 
+const access = config.terminal?.access ?? "full"
+if (!TerminalAccess.literals.includes(access)) {
+  console.error(
+    `refusing to start: terminal.access in the config must be ${TerminalAccess.literals.join(", ")}: ${JSON.stringify(access)}`,
+  )
+  process.exit(2)
+}
+
 const guarded: ReadonlyArray<string> = config.terminal?.guarded ?? DEFAULT_GUARDED
 for (const entry of Array.isArray(guarded) ? guarded : [null]) {
   const problem = guardProblem(entry)
@@ -171,7 +179,7 @@ const runtimes = agentRuntimes(
   {
     programs: terminalPrograms,
     planProviders: Object.keys(config.providers),
-    access: config.terminal?.access,
+    access,
     guarded,
     maxFirstTurn: config.terminal?.maxFirstTurn,
     hookFiles: hookFiles(join(config.dataDir, "hooks"), config.port),
@@ -215,7 +223,7 @@ const server = HttpRouter.serve(routes, { disableLogger: true }).pipe(
         ...(canRunInTerminal(provider) ? (["terminal-workers"] as const) : []),
       ],
       terminal: canRunInTerminal,
-      terminalGate: { access: config.terminal?.access ?? "full", guarded },
+      terminalGate: { access, guarded },
       unavailable: (provider) => unavailableReason(provider, config.providers[provider]),
     }),
   ),

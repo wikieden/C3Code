@@ -105,6 +105,8 @@ export const claudeAction = (payload: unknown): ApprovalRequest | null => {
  * O6 (tried on Claude Code 2.1.352): while its `PermissionRequest` hook runs, Claude already
  * shows the same question in the terminal, and the first answer counts. `PreToolUse` can allow
  * or refuse a command in every permission mode, and one it allows is not asked about again.
+ * In its auto mode Claude calls `PermissionRequest` only when it is about to ask the user
+ * (its hooks reference), so what its classifier decides is no question here.
  * Questions that need more than yes or no stay in the terminal.
  */
 export const claudeHookAsk = (payload: unknown): HookAsk | null => {
@@ -114,7 +116,7 @@ export const claudeHookAsk = (payload: unknown): HookAsk | null => {
   if (request === null || session === null || (tool !== null && ASKING_TOOLS.has(tool))) return null
   switch (field(payload, "hook_event_name")) {
     case "PermissionRequest":
-      return { _tag: "Question", open: true, session, request }
+      return { _tag: "Question", open: true, forUser: true, session, request }
     case "PreToolUse": {
       const command = toolInput(payload)!.command
       return request.kind === "command" && typeof command === "string" ? { _tag: "Command", command, request } : null
@@ -171,6 +173,9 @@ export const CLAUDE_HOOKS: HookDefinition = {
  * no mode, Claude uses the user's default, which can be `auto` and asks nothing (O3 real
  * start, run 1). O5: in that mode only C3Code's own `c3code` command is allowed without
  * asking, for this run alone (the user's choice); Claude's settings are not changed.
+ * Auto access is its `auto` mode: a classifier decides instead of the user, and after it has
+ * blocked several actions Claude asks the user again. Where auto mode is not available, Claude
+ * starts in its manual mode, which asks more, not less.
  */
 export const CLAUDE_TERMINAL: TerminalProgram = {
   hooks: CLAUDE_HOOKS,
@@ -178,7 +183,13 @@ export const CLAUDE_TERMINAL: TerminalProgram = {
     withTask(
       access === "full"
         ? ["--permission-mode", "bypassPermissions"]
-        : ["--permission-mode", "manual", "--allowedTools", "Bash(c3code)", "Bash(c3code *)"],
+        : [
+            "--permission-mode",
+            access === "auto" ? "auto" : "manual",
+            "--allowedTools",
+            "Bash(c3code)",
+            "Bash(c3code *)",
+          ],
       text,
     ),
   typedLead: "Read the messages from C3Code I paste below and act on them: ",

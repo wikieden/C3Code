@@ -4,6 +4,7 @@
  * branches on the provider's name. Anything not declared is shown as unavailable (M7).
  */
 import * as Schema from "effect/Schema"
+import { TerminalAccess } from "./activity.ts"
 import { ApprovalKind, Provider, Role } from "./primitives.ts"
 
 /**
@@ -67,12 +68,12 @@ export type UnavailableReason = typeof UnavailableReason.Type
 
 /**
  * O6: what C3Code can hold back of an agent in a terminal, if its hooks are installed.
- *   access   "ask": the CLI asks, in C3Code and in its terminal; "full": it asks about nothing
- *   guarded  the commands that wait for the user's approval in both. Only a command written out
+ *   access   what the CLI asks by itself; its questions are in C3Code and in its terminal
+ *   guarded  the commands that wait for the user's approval in every mode. Only a command written out
  *            is recognized, not one in a script: this is not a security boundary
  */
 export const TerminalGate = Schema.Struct({
-  access: Schema.Literals(["full", "ask"]),
+  access: TerminalAccess,
   guarded: Schema.Array(Schema.String),
 })
 export type TerminalGate = typeof TerminalGate.Type

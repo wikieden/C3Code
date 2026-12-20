@@ -43,7 +43,8 @@ export const CODEX_LISTINGS: ReadonlySet<string> = new Set(["list_mcp_resources"
 /**
  * O4: what one call of Codex's hook means (its hook schemas, 0.174.0). Codex names its turns,
  * so `turn_id` is the prompt. It starts no tool while it waits for a permission, so the next
- * tool shows the question is closed. With full access it asks nothing.
+ * tool shows the question is closed. With full access it asks nothing. In auto mode its own
+ * reviewer answers, and the hook runs before that, so there it is no question to the user.
  *
  * Codex runs agents of its own in the same process, with the same environment, so their hooks
  * come here too. Its memory agent (real run 2, 0.174.0) works in ~/.codex/memories, has no
@@ -68,7 +69,7 @@ export const codexHookFact = (payload: unknown, launch: HookLaunch): HookFact | 
     case "PreToolUse":
       return subagent ? null : { _tag: "ToolStart", session, closes: true }
     case "PermissionRequest":
-      return field(payload, "permission_mode") === "bypassPermissions"
+      return field(payload, "permission_mode") === "bypassPermissions" || launch.access === "auto"
         ? null
         : { _tag: "Ask", session, waitingFor: "permission", tool }
     case "PostToolUse":
@@ -110,6 +111,10 @@ export const codexAction = (payload: unknown): ApprovalRequest | null => {
  * own question only when the hook ends without an answer. Its `PreToolUse` can refuse a command,
  * also with full access, but not allow one, so in ask mode Codex can still ask about a guarded
  * command the user has approved; C3Code then answers that with the same approval.
+ *
+ * In auto mode Codex calls the same hook before its own reviewer, and the reviewer decides only
+ * if the hook does not (codex-rs core/src/tools/approvals.rs, 0.174.0). So C3Code leaves the
+ * question to the reviewer, except for a guarded command the user has approved already.
  */
 export const codexHookAsk = (payload: unknown, launch: HookLaunch): HookAsk | null => {
   const session = field(payload, "session_id")
@@ -119,7 +124,7 @@ export const codexHookAsk = (payload: unknown, launch: HookLaunch): HookAsk | nu
     case "PermissionRequest":
       return field(payload, "permission_mode") === "bypassPermissions" || elsewhere(payload, launch)
         ? null
-        : { _tag: "Question", open: false, session, request }
+        : { _tag: "Question", open: false, forUser: launch.access !== "auto", session, request }
     case "PreToolUse": {
       const command = toolInput(payload)!.command
       return request.kind === "command" && typeof command === "string" ? { _tag: "Command", command, request } : null
@@ -215,6 +220,8 @@ export const CODEX_HOOKS: HookDefinition = {
  * talks to C3Code through the launch's own folder, the one more folder it may write (the user's
  * choice). Its shell snapshot is off, as in the chat runtime: it writes the login shell's whole
  * environment, the user's keys included, to files in ~/.codex (seen in O8's first real run).
+ * Auto access is ask access with Codex's own automatic reviewer in the user's place: the same
+ * sandbox, and what it refuses does not run; Codex tells the agent why and does not ask the user.
  */
 export const CODEX_TERMINAL: TerminalProgram = {
   hooks: CODEX_HOOKS,
@@ -228,14 +235,14 @@ export const CODEX_TERMINAL: TerminalProgram = {
         "features.shell_snapshot=false",
         ...(access === "full"
           ? ["--dangerously-bypass-approvals-and-sandbox"]
-          : // The user, not Codex's automatic reviewer, answers what it asks.
-            [
+          : [
               "--ask-for-approval",
               "on-request",
               "--sandbox",
               "workspace-write",
               "-c",
-              'approvals_reviewer="user"',
+              // Named in both modes: the user's own Codex settings can choose either.
+              `approvals_reviewer="${access === "auto" ? "auto_review" : "user"}"`,
               "--add-dir",
               realOrSame(calls),
             ]),

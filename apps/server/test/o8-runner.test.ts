@@ -122,6 +122,13 @@ describe("O8 runner, all agents in terminals", () => {
     expect(JSON.parse(readFileSync(join(folder, reviewer.replace(".txt", ".json")), "utf8")).text).toContain("[?1049h")
   }, 240_000)
 
+  it("codex-claude in auto mode: their reviewers decide, and publishing is still held", async () => {
+    const r = await run("codex-claude", { access: "auto" })
+    expect(r.failed, r.why).toEqual([])
+    expect(r.record).toMatchObject({ access: "auto", outcome: "save-saved" })
+    expect(detail(r, "approval-cards")).toContain("1 of 1 guarded command(s), 0 of 0 question(s)")
+  }, 240_000)
+
   it("when the user answers, publishing alone is declined for them, with the note", async () => {
     const r = await run("claude-codex", { approvals: "user" })
     expect(r.failed, r.why).toEqual([])

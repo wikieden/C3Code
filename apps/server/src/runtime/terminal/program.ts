@@ -3,21 +3,15 @@
  * terminal declares one (runtime/providers); the runtime itself never names a provider.
  */
 
+import type { TerminalAccess } from "@c3code/contracts"
 import type { HookDefinition } from "./hooks.ts"
-
-/**
- * "full": the CLI's own flag that skips its approvals (the Orca route's default, decision of
- * ORCA-ROUTE-PLAN section 1). "ask": the CLI's own asking mode, named on every start so the
- * user's default settings cannot replace it; the CLI asks in its own terminal, which C3Code
- * neither sees nor answers until O6.
- */
-export type TerminalAccess = "full" | "ask"
 
 export interface TerminalProgram {
   /** O4: how its hooks are installed and read. */
   readonly hooks: HookDefinition
   /**
-   * The arguments after the configured ones: the access flags, then `--` and the first
+   * The arguments after the configured ones: the access flags (named on every start, so the
+   * user's default settings cannot replace the mode), then `--` and the first
    * turn's text (Orca's `argvPromptSeparator`, so a task such as `-x` or `help` stays a task).
    */
   readonly args: (options: {

@@ -52,6 +52,15 @@ export type ProgramStatus = typeof ProgramStatus.Type
 export const HookSetup = Schema.Literals(["installed", "not-installed", "changed", "disabled", "unreadable"])
 export type HookSetup = typeof HookSetup.Type
 
+/**
+ * Who approves what an agent in a terminal does (the config's `terminal.access`).
+ *   full  nobody: the CLI's own flag that skips its approvals
+ *   auto  the CLI's own automatic reviewer, a model; the user only when the CLI still asks
+ *   ask   the user: the CLI's own asking mode
+ */
+export const TerminalAccess = Schema.Literals(["full", "auto", "ask"])
+export type TerminalAccess = typeof TerminalAccess.Type
+
 /** One hook call, reduced by the provider's definition to what the rules need. */
 export type HookFact =
   /** `switched`: the program itself moved to another session (clear, resume). */

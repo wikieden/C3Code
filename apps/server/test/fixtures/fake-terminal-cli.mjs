@@ -95,8 +95,12 @@ const hook = (call) => {
 //   PermissionRequest  Claude shows its own question at once, and the first answer counts; a hook
 //                      still waiting is left alone. Codex shows it only after the hook ended
 //                      without a decision.
+//   auto mode          its own reviewer decides. Claude then calls PermissionRequest only when it is
+//                      about to ask the user; Codex always calls it first, and the reviewer decides
+//                      if the hook does not.
 //   no decision, or a hook that ran past its time: as if there were no hook
 //   Esc                stops the hook, and the tool does not run
+const auto = process.argv.includes("auto") || process.argv.includes('approvals_reviewer="auto_review"')
 const running = new Set()
 let onKey = null
 let stopped = false
@@ -123,12 +127,13 @@ const hookDecision = (call) =>
     child.stdin.end(found.input)
   })
 /**
- * {tool_name, tool_input, ask: whether it asks before using it, run: what the tool really does (a
+ * {tool_name, tool_input, ask: whether it asks before using it, review: what its own reviewer says
+ * instead of the user ("allow" or "deny"), run: what the tool really does (a
  * shell command, or a function), response}. Returns "ran", "refused" or "interrupted".
  */
-const act = async ({ ask, run, response, ...tool }) => {
+const act = async ({ ask, review, run, response, ...tool }) => {
   stopped = false
-  const base = { ...tool, permission_mode: ask ? "default" : "bypassPermissions" }
+  const base = { ...tool, permission_mode: !ask ? "bypassPermissions" : kind === "claude" && auto ? "auto" : "default" }
   const end = (result, message) => {
     log("act", { tool_input: tool.tool_input, result, message })
     return result
@@ -136,7 +141,11 @@ const act = async ({ ask, run, response, ...tool }) => {
   const before = await hookDecision({ hook_event_name: "PreToolUse", tool_use_id: "use-1", ...base })
   if (stopped) return end("interrupted")
   if (before.behavior === "deny") return end("refused", before.message)
-  if (ask && !(kind === "claude" && before.behavior === "allow")) {
+  const allowed = kind === "claude" && before.behavior === "allow"
+  if (ask && !allowed && kind === "claude" && review !== undefined) {
+    log("reviewed", { tool_input: tool.tool_input, review })
+    if (review === "deny") return end("refused", "denied by the reviewer")
+  } else if (ask && !allowed) {
     const inTerminal = () => {
       log("question", { tool_input: tool.tool_input })
       return new Promise((done) => (onKey = (key) => done({ behavior: key === "1" ? "allow" : "deny" })))
@@ -147,7 +156,10 @@ const act = async ({ ask, run, response, ...tool }) => {
     if (kind === "claude") answer = await Promise.race([inTerminal(), decided])
     else {
       answer = await byHook
-      if (!stopped && answer.behavior === undefined) answer = await inTerminal()
+      if (!stopped && answer.behavior === undefined && review !== undefined) {
+        log("reviewed", { tool_input: tool.tool_input, review })
+        answer = { behavior: review, message: "denied by the reviewer" }
+      } else if (!stopped && answer.behavior === undefined) answer = await inTerminal()
     }
     onKey = null
     if (stopped) return end("interrupted")
@@ -184,7 +196,7 @@ const asks = kind === "claude" && !process.argv.includes("bypassPermissions")
 const bash = async (command, ask) => {
   let out = ""
   const run = async () => (out = await shell(command))
-  const result = await act({ tool_name: "Bash", tool_input: { command }, ask, run })
+  const result = await act({ tool_name: "Bash", tool_input: { command }, ask, review: auto ? "allow" : undefined, run })
   process.stdout.write(`\r\n$ ${command.slice(0, 80)}: ${result}\r\n`)
   return out
 }
@@ -198,6 +210,7 @@ const write = (path, content) =>
           tool_input: { command: `*** Begin Patch\n*** Update File: ${path}\n*** End Patch` },
         }),
     ask: asks,
+    review: auto ? "allow" : undefined,
     run: () => writeFileSync(path, content),
   })
 const ROLES = { "the lead": "lead", "a worker": "worker", "the reviewer": "reviewer" }

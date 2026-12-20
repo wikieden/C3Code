@@ -130,7 +130,7 @@ describe("O4: which folder a call comes from", () => {
   it("counts calls from the launch's folder, a folder below it, the same folder by a link, or none", () => {
     const real = realpathSync(mkdtempSync(join(tmpdir(), "c3code-folder-")))
     mkdirSync(join(real, "notes"))
-    const launch = { folder: real }
+    const launch = { folder: real, access: "ask" as const }
     expect(elsewhere({ cwd: real }, launch)).toBe(false)
     expect(elsewhere({ cwd: join(real, "notes") }, launch)).toBe(false)
     expect(elsewhere({}, launch)).toBe(false)

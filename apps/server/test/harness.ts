@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import type { Capabilities, Event, Plan, Provider, UserCommand } from "@c3code/contracts"
+import type { Capabilities, Event, Plan, Provider, TerminalAccess, UserCommand } from "@c3code/contracts"
 import type { Team } from "@c3code/core"
 import { listProcesses } from "../src/infra/processes.ts"
 import { makeMcpClient } from "../sim/mcp.ts"
@@ -76,7 +76,7 @@ export interface ServerOptions {
   readonly terminal?: {
     readonly workers?: Readonly<Record<string, { readonly command: string; readonly args?: ReadonlyArray<string> }>>
     readonly programs?: Readonly<Record<string, { readonly command: string; readonly args?: ReadonlyArray<string> }>>
-    readonly access?: "full" | "ask" | undefined
+    readonly access?: TerminalAccess | undefined
     readonly maxFirstTurn?: number
     readonly guarded?: ReadonlyArray<string> | undefined
   }

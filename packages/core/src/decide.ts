@@ -754,6 +754,7 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
       tokenHash: command.tokenHash,
       ...(command.runtime === "terminal" ? { runtime: "terminal" as const } : {}),
       ...(command.hooks === undefined ? {} : { hooks: command.hooks }),
+      ...(command.access === undefined ? {} : { access: command.access }),
     })
     return accept(draft.events)
   }

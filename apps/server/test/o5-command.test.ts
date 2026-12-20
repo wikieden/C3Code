@@ -221,6 +221,12 @@ describe("O5: a worker that ends its turn without a result", () => {
   })
 })
 
+/** Ask mode's arguments with each CLI's own reviewer in the user's place. */
+const inAuto = (args: ReadonlyArray<string>) =>
+  args.map((a) =>
+    a === "manual" ? "auto" : a.replace('approvals_reviewer="user"', 'approvals_reviewer="auto_review"'),
+  )
+
 describe("O5: what each CLI is told in its asking mode", () => {
   const calls = "/tmp/c3code-calls-example"
   it("Claude allows only the c3code command without asking; Codex may write only its launch's folder more", () => {
@@ -237,8 +243,12 @@ describe("O5: what each CLI is told in its asking mode", () => {
     const codex = CODEX_TERMINAL.args({ access: "ask", cwd: "/w", calls, text: "task" })
     expect(codex.slice(-4)).toEqual(["--add-dir", calls, "--", "task"])
     // O8: no file with the user's environment, in either mode.
-    for (const access of ["ask", "full"] as const)
+    for (const access of ["ask", "auto", "full"] as const)
       expect(CODEX_TERMINAL.args({ access, cwd: "/w", calls, text: "task" })).toContain("features.shell_snapshot=false")
+    // Auto mode is ask mode with each CLI's own reviewer in the user's place, and nothing more allowed.
+    expect(CLAUDE_TERMINAL.args({ access: "auto", cwd: "/w", calls, text: "task" })).toEqual(inAuto(claude))
+    expect(CODEX_TERMINAL.args({ access: "auto", cwd: "/w", calls, text: "task" })).toEqual(inAuto(codex))
+    expect(inAuto(codex)).not.toEqual(codex)
     // Full access changes nothing for them: it asks nothing anyway.
     expect(CLAUDE_TERMINAL.args({ access: "full", cwd: "/w", calls, text: "task" })).not.toContain("--allowedTools")
     expect(CODEX_TERMINAL.args({ access: "full", cwd: "/w", calls, text: "task" })).not.toContain("--add-dir")

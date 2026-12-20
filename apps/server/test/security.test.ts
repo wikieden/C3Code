@@ -305,6 +305,13 @@ describe("C1: files and secrets", () => {
     },
   )
 
+  it("refuses to start with an unknown terminal access mode, instead of guessing one", async () => {
+    world = new World({ plan: plan([task("api")]) })
+    await expect(world.start({ terminal: { workers: {}, access: "atuo" as "auto" } })).rejects.toThrow(
+      /refusing to start: terminal.access in the config must be full, auto, ask: "atuo"/,
+    )
+  })
+
   it("keeps the data directory 0700 and its files 0600", async () => {
     world = new World({ plan: plan([task("api")]) })
     await world.start()

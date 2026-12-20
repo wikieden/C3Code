@@ -16,7 +16,7 @@ import * as Effect from "effect/Effect"
 import { randomBytes, randomUUID } from "node:crypto"
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
-import { PROCESS_DETAIL, type Provider } from "@c3code/contracts"
+import { PROCESS_DETAIL, type Provider, type TerminalAccess } from "@c3code/contracts"
 import { type Agent, own } from "@c3code/core"
 import type { RuntimeHost } from "../../app/executor/executor.ts"
 import type { AgentRuntime, Launch, TerminalConnection } from "../../app/ports.ts"
@@ -35,7 +35,7 @@ import { commandGuide, pointerText, terminalFirstTurn } from "../prompts.ts"
 import { makeWorktree } from "../worktree.ts"
 import { realOrSame } from "./hooks.ts"
 import { pasteReady, pasteSteps, typePaste } from "./paste.ts"
-import type { TerminalAccess, TerminalProgram } from "./program.ts"
+import type { TerminalProgram } from "./program.ts"
 
 export interface TerminalRuntimeOptions {
   /** The CLI to start for each provider whose agents may run in a terminal. */
@@ -137,10 +137,19 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
 
     const hooksOf = (provider: string) => options.definitions(provider as Provider)?.hooks
 
+    /** The mode a running program was started in: since then the config may name another one. */
+    const startedWith = (agent: Agent) => agent.access ?? access
+
     /** Lets the launch's hooks reach this server, with a new token, and returns what they are told. */
-    const hook = (teamId: string, agent: Agent, launchId: string, definition: TerminalProgram) => {
+    const hook = (
+      teamId: string,
+      agent: Agent,
+      launchId: string,
+      definition: TerminalProgram,
+      mode: TerminalAccess,
+    ) => {
       const token = randomBytes(32).toString("base64url")
-      const launch = { folder: realOrSame(folderOf(teamId, agent.id)) }
+      const launch = { folder: realOrSame(folderOf(teamId, agent.id)), access: mode }
       watch.watch({
         teamId,
         agentId: agent.id,
@@ -230,6 +239,7 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
         tokenHash,
         runtime: "terminal",
         hooks: found === undefined ? undefined : hookSetup(found.hooks.plan(env), options.home),
+        access,
       })
       const saved = own((yield* Effect.orDie(store.load(teamId))).agents, agent.id)
       if (saved?.launchId !== launchId) return
@@ -274,7 +284,7 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
         return yield* refuse(PROCESS_DETAIL.tooLong)
       yield* crash("before-spawn", agent)
 
-      env[HOOK_CONFIG_ENV] = hook(teamId, agent, launchId, definition)
+      env[HOOK_CONFIG_ENV] = hook(teamId, agent, launchId, definition, access)
       // O6: only a complete installation of this version lets a hook wait for the user.
       if (saved.hooks === "installed") env[HOOK_ANSWERS_ENV] = "1"
       else delete env[HOOK_ANSWERS_ENV]
@@ -363,7 +373,7 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
           const later = yield* now()
           const wanted = hooked
             ? later?.turn?.id === turnId && later.turn.phase === "sending" && later.activity?.state === "idle"
-            : access === "full"
+            : startedWith(agent) === "full"
           if (wanted) yield* Effect.promise(() => typePaste(to, launchId, [ENTER]))
           return true
           // A server that stops finishes typing first: text left without its Enter would wait in the
@@ -466,7 +476,7 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
             await to.attach(launch.launchId, info.end)
             kept.push(launch.launchId)
             // Its hooks read this file on every call, so they find this server from now on.
-            hook(teamId, agent, launch.launchId, definitionOf(agent)!)
+            hook(teamId, agent, launch.launchId, definitionOf(agent)!, startedWith(agent))
             if (agent.turn?.phase === "sending")
               untaken.push(finishTyping(teamId, agent, launch.launchId, agent.turn.id))
           } catch {

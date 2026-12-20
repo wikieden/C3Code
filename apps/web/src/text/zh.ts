@@ -180,9 +180,11 @@ export const T = {
     "own-subagents-not-managed": (name: string) => `${name} 自带的子 agent 或委派关不掉，C3Code 的数量限制管不到它们。`,
     "terminal-workers": (name: string, gate?: TerminalGate) =>
       `你选了让 ${name} 在终端里运行它自己的命令行程序，它用 c3code 命令和团队往来。${
-        gate?.access === "ask"
-          ? "它自己决定什么时候问你；它问的时候，这里会出审批卡片。"
-          : "它是完全访问：运行命令、改文件前不问你。"
+        {
+          ask: "它自己决定什么时候问你；它问的时候，这里会出审批卡片。",
+          auto: "它用自动审批：由它自带的审阅模型决定能不能做，多数不问你；它还是要问你时，这里会出审批卡片。审阅模型可能判断错。",
+          full: "它是完全访问：运行命令、改文件前不问你。",
+        }[gate?.access ?? "full"]
       }${guardedList(gate)}没有装好 hook 时，C3Code 不能审批，也拦不住。`,
     "no-resume": (name: string) => `${name} 重启后恢复：不可用。继续时开新会话，并带上团队的状态。`,
   } satisfies Record<NoticeId | "no-resume", (name: string, gate?: TerminalGate) => string>,
@@ -213,15 +215,21 @@ export const T = {
   terminalAgent: {
     /** O6. `hooks`: they were installed in full when it started. */
     gate: (gate: TerminalGate | null, hooks: boolean): string => {
-      const ask = gate?.access === "ask"
+      const access = gate?.access ?? "full"
       if (!hooks)
         return `启动它的时候 hook 没有装好，所以 C3Code 不能审批它的命令和改动，也拦不住需要批准的命令。${
-          ask ? "它只在「终端」里问你。" : "它是完全访问，不会先问你。"
+          {
+            ask: "它只在「终端」里问你。",
+            auto: "它用自动审批，要问你时只在「终端」里问。",
+            full: "它是完全访问，不会先问你。",
+          }[access]
         }`
       return `${
-        ask
-          ? "它自己决定什么时候问你。它问的时候，这里会出审批卡片，也可以在「终端」里回答。"
-          : "完全访问：它运行命令、改文件前不问你。"
+        {
+          ask: "它自己决定什么时候问你。它问的时候，这里会出审批卡片，也可以在「终端」里回答。",
+          auto: "自动审批：它自带的审阅模型决定能不能做，多数不问你，审阅模型可能判断错。它还是要问你时，这里会出审批卡片，也可以在「终端」里回答。",
+          full: "完全访问：它运行命令、改文件前不问你。",
+        }[access]
       }${guardedList(gate ?? undefined)}`
     },
     resume: "C3Code 重启时，它会继续运行。停止后再继续，会开新会话，并带上团队的状态。",

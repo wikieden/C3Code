@@ -4,7 +4,7 @@
  * Snapshots carry no raw tool output (c3code-approach 3.2, the wire budget).
  */
 import * as Schema from "effect/Schema"
-import { AgentActivity, HookSetup, ProgramStatus } from "./activity.ts"
+import { AgentActivity, HookSetup, ProgramStatus, TerminalAccess } from "./activity.ts"
 import { Capabilities } from "./capabilities.ts"
 import {
   AgentRuntimeKind,
@@ -79,6 +79,11 @@ export const AgentView = Schema.Struct({
   stopRequested: Schema.Boolean,
   /** O4: terminal launches only: whether the CLI's hooks were installed when it started. */
   hooks: Schema.NullOr(HookSetup),
+  /**
+   * The mode its CLI was last started in, which the config may since have changed. Absent in
+   * chat, and for terminal launches before auto mode.
+   */
+  access: Schema.optionalKey(TerminalAccess),
   /** O4: what its hooks last said. Null until the first call. */
   activity: Schema.NullOr(AgentActivity),
   /** O4: text may be waiting in its input box, so nothing is typed there. */

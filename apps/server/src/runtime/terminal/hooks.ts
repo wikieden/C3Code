@@ -8,7 +8,7 @@
  * O6: only for a question the user is asked in C3Code is the action itself read (`ask`), since
  * the user must see what they approve. What a tool returned is never read.
  */
-import type { ApprovalRequest, HookFact } from "@c3code/contracts"
+import type { ApprovalRequest, HookFact, TerminalAccess } from "@c3code/contracts"
 import { realpathSync } from "node:fs"
 import { sep } from "node:path"
 import type { HookAnswer, HookAsk } from "../../app/terminalWatch.ts"
@@ -34,6 +34,8 @@ export interface HookDefinition {
 export interface HookLaunch {
   /** The folder C3Code started the program in, with links resolved. */
   readonly folder: string
+  /** The mode C3Code started it in: in "auto", a CLI's own reviewer may answer its questions. */
+  readonly access: TerminalAccess
 }
 
 /** A path with its links resolved, or as it is when it does not exist. */

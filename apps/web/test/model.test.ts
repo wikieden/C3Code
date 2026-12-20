@@ -16,6 +16,7 @@ import {
   stripRows,
   terminalChoice,
   withChoices,
+  gateOf,
 } from "../src/model/team.ts"
 
 /** Any time after the scenes' own. */
@@ -30,6 +31,8 @@ const row = (scene: Parameters<typeof at>[0], id: string) => {
   const s = at(scene)
   return agentStatus(s.team, s.team.agents[id]!, NOW)
 }
+
+const gate = (access: "full" | "auto" | "ask") => ({ access, guarded: ["git push main"] })
 
 describe("agent states (ui-design 4.2)", () => {
   it("maps each scene to the states it should show", () => {
@@ -160,6 +163,28 @@ describe("pre-start notices (M7 plan 2.5)", () => {
     expect(planNotices(onClaude, providers, picked).filter((n) => n.id === "terminal-workers")).toEqual([
       { id: "terminal-workers", provider: "claude", gate: claude.terminalGate },
     ])
+  })
+
+  it("an agent's panel goes by the mode it was started in, not by the server's present one", () => {
+    const providers = [{ ...PROVIDERS[0]!, terminalGate: gate("auto") }, ...PROVIDERS.slice(1)]
+    expect(gateOf({ provider: "claude", access: "ask" }, providers)).toEqual(gate("ask"))
+    expect(gateOf({ provider: "claude" }, providers)).toEqual(gate("auto"))
+    expect(gateOf({ provider: "dsh", access: "ask" }, providers)).toBe(null)
+  })
+
+  it("says who approves in a terminal, for each access mode", () => {
+    const says = { full: "完全访问", auto: "自动审批", ask: "它自己决定什么时候问你" }
+    for (const access of ["full", "auto", "ask"] as const)
+      for (const text of [
+        T.notice["terminal-workers"]("Claude", gate(access)),
+        T.terminalAgent.gate(gate(access), true),
+      ]) {
+        expect(text).toContain(says[access])
+        // The list counts in every mode.
+        expect(text).toContain("这些命令要你批准才会运行：git push main")
+        for (const other of Object.values(says)) if (other !== says[access]) expect(text).not.toContain(other)
+      }
+    expect(T.terminalAgent.gate(gate("auto"), false)).toContain("要问你时只在「终端」里问")
   })
 
   it("O5-3: a terminal chosen for a task is dropped when its agent cannot run in one", () => {
