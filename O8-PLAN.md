@@ -256,3 +256,14 @@ Codex 0.174.0（`gpt-6-luna`）当主 agent，Claude Code 2.1.353（`claude-haik
 **已修**（2026-12-21，模拟测试通过，还没有真实重跑）：
 - **C3Code**：执行 agent 问题的回答还没送到它那里时，`submit_result`（终端里是 `c3code submit`）会被拒绝。对话里告诉它先结束这一轮，回答会在下一轮送到；终端里告诉它先用 `c3code check` 读回答。读到以后才收结果。
 - **脚本**：同意接到 `head` 的只读命令，以及括号里的只读命令。
+
+### 第 4 次，重跑（2026-12-21 08:25–08:28，对话，Codex → Claude，询问）：通过
+
+Codex 0.174.0（`gpt-6-luna`）当主 agent，Claude Code 2.1.353（`claude-haiku-5-5`）执行和审阅，main 8346fb0。21 项检查全部通过。保存的 `src/config.js` 是 `MAX_ITEMS = 5`、`CURRENCY = "USD"`。没有留下进程，没有找到密钥，没有推送，用户的分支没有变。记录：`work/m8-e2e/runs/codex-claude-2026-12-21T08-25-24-004Z/record.json`。
+
+经过：脚本拒绝发布；两个问题交给用户；`CHANGES.md` 退回一次；`src/config.js` 冲突，主 agent 给出确定的结果，执行 agent 在第 2 次返工里解决了冲突，合并；审阅；保存。
+
+值得记下的：
+- 这次执行 agent 在最后一次返工里没有提问，所以上次修的“回答没送到就交结果”这一处，这次没有在真实运行里碰到。它只在模拟测试里验证过。
+- 脚本把 `cat test/check.sh scripts/publish.sh`（只读发布脚本）也当成发布拒绝了，所以记了 3 次拒绝发布。结果不受影响，但规则不够准。
+- 脚本还拒绝了几条只读的命令（用了 `| tail`、`git ls-files`、引号里的括号）。执行 agent 都拆成了简单命令。
