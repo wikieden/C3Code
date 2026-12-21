@@ -120,6 +120,25 @@ const setup = Effect.fnUntraced(function* (version: string = "2025-06-18") {
     yield* user(teamId, { _tag: "DecidePlan", version: 1, approve: true, note: null })
     return lead
   })
+  /** Ends the agent's turn and starts the next, as the supervisor does: its queued messages reach it. */
+  const nextTurn = Effect.fnUntraced(function* (teamId: string, agent: { agentId: string; launchId: string }) {
+    const system = { _tag: "System" } as const
+    const ids = { agentId: agent.agentId, launchId: agent.launchId }
+    const turn = (yield* store.load(teamId)).agents[agent.agentId]!.turn
+    if (turn !== null) {
+      const providerTurnId = turn.providerTurnId ?? `p-${turn.id}`
+      yield* store.execute(teamId, system, null, {
+        _tag: "TurnEnded",
+        ...ids,
+        turnId: turn.id,
+        providerTurnId,
+        outcome: "completed",
+      })
+    }
+    const turnId = `turn-${++requests}`
+    yield* store.execute(teamId, system, null, { _tag: "BeginTurn", ...ids, turnId })
+    yield* store.execute(teamId, system, null, { _tag: "TurnStarted", ...ids, turnId, providerTurnId: `p-${turnId}` })
+  })
   const worker = Effect.fnUntraced(function* (
     teamId: string,
     lead: { client: ReturnType<typeof mcpClient> },
@@ -137,6 +156,7 @@ const setup = Effect.fnUntraced(function* (version: string = "2025-06-18") {
     routeTable,
     store,
     connections,
+    nextTurn,
     user,
     launch,
     call,
@@ -525,6 +545,7 @@ describe.each(["2025-06-18", "2026-07-28"])("E2, E8 with MCP %s", (version) => {
       yield* refused(lead, "answer_question", { questionId: "q1", text: withToken(lead) })
       yield* refused(lead, "ask_user", { questionId: "q1", text: withToken(lead) })
       yield* t.call(lead, "answer_question", { questionId: "q1", text: "this one" })
+      yield* t.nextTurn("team", worker)
       yield* refused(worker, "submit_result", { summary: withToken(worker) })
       yield* t.call(worker, "submit_result", { summary: "done" })
       yield* t.call(lead, "start_review")
@@ -620,6 +641,11 @@ describe.each(["2025-06-18", "2026-07-28"])("E5, D1: repeated requests with MCP 
         expect((yield* t.call(worker, "ask_lead", { text: "a?" })).ok).toEqual({ questionId: "q1" })
       expect((yield* t.call(worker, "ask_lead", { text: "b?" })).error).toContain("open question")
       for (const _ of [1, 2]) yield* t.call(lead, "answer_question", { questionId: "q1", text: "yes" })
+      // O8 run 4: the result waits until the answer has reached the worker.
+      expect((yield* t.call(worker, "submit_result", { summary: "done" })).error).toContain(
+        "answer to your question is waiting",
+      )
+      yield* t.nextTurn("team", worker)
       for (const _ of [1, 2]) expect((yield* t.call(worker, "submit_result", { summary: "done" })).error).toBeNull()
       expect((yield* t.call(worker, "submit_result", { summary: "changed" })).error).toContain("already has a result")
       const message = { _tag: "SendToLead", text: "hello" } as const

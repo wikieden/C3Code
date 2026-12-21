@@ -275,6 +275,15 @@ const decideAgent = (team: Team, agent: Agent, command: AgentCommand, context: D
       if (team.questions.some((q) => q.agentId === agent.id && q.status !== "answered")) {
         return reject("your question has not been answered")
       }
+      // O8 run 4: a worker submitted "waiting for the answer" while the answer was queued for it;
+      // the result ended its task, and the answer never reached it.
+      if (team.messages.some((m) => m.to === agent.id && m.kind === "answer" && !answerReached(agent, m))) {
+        return reject(
+          agent.runtime === "terminal"
+            ? "the answer to your question is waiting: read it with `c3code check`, then submit your result"
+            : "the answer to your question is waiting: end your turn now without a result, and it comes in your next turn",
+        )
+      }
       draft.add({ _tag: "ResultSubmitted", taskId, summary: command.summary })
       return accept(draft.message("lead", "result", { taskId, summary: command.summary }).events)
     }
@@ -732,6 +741,20 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context
 }
 
 /** O4: a terminal launch that may still report. Its first reports can come before its process is saved. */
+/**
+ * Whether a message has reached the agent: in a chat once a turn was sent with it (the agent can
+ * act on it before C3Code hears that the turn started); in a terminal once the agent read it (a
+ * typed note only says that mail is waiting). Deleted ones never will.
+ */
+const answerReached = (agent: Agent, m: Team["messages"][number]) =>
+  m.delivery === "deleted" ||
+  (agent.runtime === "terminal"
+    ? m.read
+    : m.read ||
+      m.delivery === "delivered" ||
+      m.delivery === "unknown" ||
+      (m.delivery === "sending" && m.turnId !== null && m.turnId === agent.turn?.id))
+
 const watched = (a: Agent) => a.runtime === "terminal" && (a.process === "starting" || a.process === "running")
 
 /** An agent with a launch asked for, starting or running. */

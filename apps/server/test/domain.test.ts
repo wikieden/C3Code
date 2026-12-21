@@ -90,6 +90,46 @@ it("keeps the longest allowed task id valid as an agent id", () => {
   expect(Object.keys(team.agents)).toContain(`w-${taskId}`)
 })
 
+describe("O8 run 4: a result while the answer to the worker's question is on its way", () => {
+  it("is refused until the answer has reached the worker in a turn", () => {
+    let team = launch(
+      apply(approve(created, plan([task("a")])), as("lead"), { _tag: "AssignTask", taskId: "a" }),
+      "w-a",
+    )
+    team = apply(team, as("w-a"), { _tag: "AskLead", text: "5 or 4?" })
+    const questionId = team.questions[0]!.id
+    team = apply(team, as("lead"), { _tag: "AnswerQuestion", questionId, text: "5" })
+    const submit: Command = { _tag: "SubmitResult", summary: "Waiting for the answer." }
+    expect(reason(team, as("w-a"), submit)).toContain("end your turn now without a result")
+    // The worker ends its turn; the answer starts the next one, and then the result is taken.
+    const at = { agentId: "w-a", launchId: "launch-w-a" }
+    team = apply(team, system, {
+      _tag: "TurnEnded",
+      ...at,
+      turnId: "turn-w-a",
+      providerTurnId: "p1",
+      outcome: "completed",
+    })
+    // Sent with the new turn, it has reached the worker, also before C3Code hears that the turn started.
+    team = apply(team, system, { _tag: "BeginTurn", ...at, turnId: "turn-2" })
+    expect(reason(team, as("w-a"), { _tag: "SubmitResult", summary: "Set it to 5." })).toBe("accepted")
+  })
+
+  it("in a terminal, is refused until the worker has read the answer with c3code check", () => {
+    let team = launch(
+      apply(approve(created, plan([task("a")])), as("lead"), { _tag: "AssignTask", taskId: "a" }),
+      "w-a",
+    )
+    team = { ...team, agents: { ...team.agents, "w-a": { ...team.agents["w-a"]!, runtime: "terminal" } } }
+    team = apply(team, as("w-a"), { _tag: "AskLead", text: "5 or 4?" })
+    team = apply(team, as("lead"), { _tag: "AnswerQuestion", questionId: team.questions[0]!.id, text: "5" })
+    const submit: Command = { _tag: "SubmitResult", summary: "Set it to 5." }
+    expect(reason(team, as("w-a"), submit)).toContain("read it with `c3code check`")
+    team = apply(team, system, { _tag: "CheckMail", agentId: "w-a", launchId: "launch-w-a" })
+    expect(reason(team, as("w-a"), submit)).toBe("accepted")
+  })
+})
+
 describe("messages", () => {
   it("holds messages for an agent that has ended, instead of sending them later", () => {
     let team = apply(idle, system, {
