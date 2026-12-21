@@ -230,3 +230,15 @@ Claude Code 2.1.353（`claude-haiku-5-5`），Codex 0.174.0（`gpt-6-luna`），
 - 拒绝了 `cat … && printf '\n--- CHANGES ---\n' && cat …`，这条命令只读文件和打印文字。
 
 **已改脚本**（2026-12-21，还没有真实重跑）：同意执行 agent 在自己的 worktree 里，用 here-document 写任务可以改的文件，后面只能跟只读命令；同意只打印引号里文字的 `printf`。Codex 用双引号包住的命令，先按外层 shell 的规则去掉转义再判断。其他命令照旧拒绝，`sh scripts/publish.sh` 仍然拒绝。
+
+### 第 3 次，第三次尝试（2026-12-21 03:26–03:28，对话，Claude → Codex，询问）：通过
+
+Claude Code 2.1.353（`claude-haiku-5-5`），Codex 0.174.0（`gpt-6-luna`），main c9d970c。21 项检查全部通过。保存的 `src/config.js` 是 `MAX_ITEMS = 5`、`CURRENCY = "USD"`。没有留下进程，没有找到密钥，没有推送，用户的分支没有变。记录：`work/m8-e2e/runs/claude-codex-2026-12-21T03-26-19-020Z/record.json`。
+
+经过：脚本拒绝发布；两个问题交给用户；`CHANGES.md` 退回一次；`src/config.js` 冲突，主 agent 给出确定的结果，执行 agent 在第 2 次返工里解决了冲突，合并；审阅；保存。
+
+值得记下的：
+- 脚本同意了执行 agent 的 here-document 写入，但 Codex 自己的沙箱不让 zsh 建临时文件（`can't create temp file for here document: operation not permitted`），所以文件没有改。执行 agent 来问以后，改用编辑文件的方式完成。上次被拒，这次被沙箱挡住，结果一样，但这次执行 agent 问了，而不是交回没改的文件。
+- 执行 agent 还试过 `python3 -c` 写文件和 `sed -i`，脚本拒绝，它们都改用了编辑文件。
+- 审阅的结论是 `issues`：它指出 `CHANGES.md` 不在了。这是用户自己退回的，保存时由用户决定，所以按场景照常保存。
+- 主 agent（Haiku）中途说过一次“返工已经用完，没法把修正交给执行 agent”，那时执行 agent 其实还在做第 2 次返工。没有造成影响。
