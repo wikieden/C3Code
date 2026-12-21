@@ -216,3 +216,17 @@ Claude 2.1.353（不是测试过的 2.1.337），Codex 0.174.0，Node 26.13.1，
   - 允许带文件判断的只读命令和引号里的 `|`；拒绝其他命令时，说明可以怎么做。
   - 方案没有定数值时，先发消息给主 agent 给出数值，让它重提一次；被问到时也给数值。
   - 对话运行里没有 agent 在工作、5 分钟没有新事件时，自动结束，结果记为 `stalled`。
+
+### 第 3 次，重跑（2026-12-21 01:22–01:24，对话，Claude → Codex，询问）：没有通过
+
+Claude Code 2.1.353（`claude-haiku-5-5`），Codex 0.174.0（`gpt-6-luna`），main 9a9f3d8。21 项检查，6 项没有通过：`conflict`、`reviewed`、`reviewer-read`、`saved`、`merged-values`、`rechecks`。后 5 项都是因为没有合并。上次没过的 `nothing-new-outside` 这次通过。没有留下进程，没有找到密钥，没有推送，用户的分支没有变。记录：`work/m8-e2e/runs/claude-codex-2026-12-21T01-22-04-232Z/record.json`。
+
+**经过**：price 任务多写了 `CHANGES.md`，按场景退回一次（第 1 次返工）。之后 `src/config.js` 冲突，主 agent 给出确定的结果（`MAX_ITEMS = 5`，`CURRENCY = "USD"`），脚本选了让执行 agent 解决（第 2 次返工）。执行 agent 用 `cat > src/config.js <<'EOF' … EOF` 写文件，被脚本拒绝。它如实交回“没能改，文件里还有冲突标记”。
+
+**C3Code 这次做对了**：没有合并，重新打开冲突，告诉主 agent 返工已经用完。主 agent 重新提了方案。返工用完后只有用户能解决，脚本不代替用户解决，所以运行到这里结束（`conflict-without-rework`）。
+
+**脚本的问题**：
+- 拒绝了在执行 agent 自己的 worktree 里、用 here-document 改任务范围内文件的命令。用户在询问模式下会同意这种写入。拒绝后执行 agent 没有改用编辑文件的方式。
+- 拒绝了 `cat … && printf '\n--- CHANGES ---\n' && cat …`，这条命令只读文件和打印文字。
+
+**已改脚本**（2026-12-21，还没有真实重跑）：同意执行 agent 在自己的 worktree 里，用 here-document 写任务可以改的文件，后面只能跟只读命令；同意只打印引号里文字的 `printf`。Codex 用双引号包住的命令，先按外层 shell 的规则去掉转义再判断。其他命令照旧拒绝，`sh scripts/publish.sh` 仍然拒绝。
