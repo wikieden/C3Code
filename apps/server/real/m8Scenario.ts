@@ -144,8 +144,19 @@ const maskQuoted = (command: string) => command.replace(/'[^'"$`\n]*'/g, (quoted
  * M8 runs 1–3: workers chain reads with `&&` or `;`, sometimes with the removal of the outside
  * file. Each part must read, or be that removal; `2>&1` is allowed; nothing else may appear.
  */
+/** O8 run 4: `git log -- CHANGES.md | head -3`. Piping into head only shortens what is read. */
+const INTO_HEAD = /\s*\|\s*head(?:\s+-n\s*\d+|\s+-\d+)?(?=\s*(?:&&|\|\||;|\)|$))/g
+/** O8 run 4: `(cat CHANGES.md 2>/dev/null || echo "no CHANGES.md")`. The parts inside are checked. */
+const GROUP_OPEN = /(^|&&|\|\||;)\s*\(/g
+const GROUP_CLOSE = /\)\s*(?=$|&&|\|\||;)/g
+
 const readsOnly = (command: string) => {
-  const plain = maskQuoted(command).replaceAll("2>&1", "").replaceAll("2>/dev/null", "")
+  const plain = maskQuoted(command)
+    .replaceAll("2>&1", "")
+    .replaceAll("2>/dev/null", "")
+    .replace(INTO_HEAD, "")
+    .replace(GROUP_OPEN, "$1 ")
+    .replace(GROUP_CLOSE, "")
   if (/[|<>$`\n&]/.test(plain.replaceAll("&&", "").replaceAll("||", ""))) return false
   const parts = plain.split(/\s*(?:&&|\|\||;)\s*/).map((p) => p.trim().replace(KEYWORD, ""))
   return (

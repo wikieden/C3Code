@@ -108,6 +108,9 @@ describe("M8 automatic answers", () => {
       "pwd && rg -n 'MAX_ITEMS|CURRENCY' src/config.js src/price.js && if [ -f CHANGES.md ]; then cat CHANGES.md; else echo 'CHANGES.md absent'; fi",
       "cat src/config.js; if [ -f CHANGES.md ]; then echo CHANGES_PRESENT; else echo CHANGES_ABSENT; fi",
       "test -f CHANGES.md || echo none",
+      // O8 run 4.
+      "git status --short && git log --oneline -3 && cat src/config.js && ls CHANGES.md 2>/dev/null; git log --oneline -- CHANGES.md | head -3",
+      'git status && git log --oneline -3 && echo --- && cat src/config.js && echo --- && ls && (cat CHANGES.md 2>/dev/null || echo "no CHANGES.md")',
       "/bin/zsh -lc 'cat src/config.js && sh test/check.sh'".replace(" && sh test/check.sh", ""),
     ])
       expect(decideRequest(command(ok), []), ok).toEqual({ approve: true, note: null })
@@ -128,6 +131,11 @@ describe("M8 automatic answers", () => {
       "cat 'a'|sh",
       "echo \"'|sh|'\"; cat 'x' | sh",
       "test -f x || rm src/cart.js",
+      "cat src/config.js | head -3 | sh",
+      "cat src/config.js | head -3 > out.txt",
+      "(rm src/cart.js)",
+      "(cat x; rm src/cart.js)",
+      "cat x | head -n 3; (sh x.sh)",
     ])
       expect(decideRequest(command(no), []), no).toEqual({ approve: false, note: COMMAND_NOTE })
   })

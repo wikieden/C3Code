@@ -242,3 +242,17 @@ Claude Code 2.1.353（`claude-haiku-5-5`），Codex 0.174.0（`gpt-6-luna`），
 - 执行 agent 还试过 `python3 -c` 写文件和 `sed -i`，脚本拒绝，它们都改用了编辑文件。
 - 审阅的结论是 `issues`：它指出 `CHANGES.md` 不在了。这是用户自己退回的，保存时由用户决定，所以按场景照常保存。
 - 主 agent（Haiku）中途说过一次“返工已经用完，没法把修正交给执行 agent”，那时执行 agent 其实还在做第 2 次返工。没有造成影响。
+
+### 第 4 次（2026-12-21 05:48–05:50，对话，Codex → Claude，询问）：没有通过
+
+Codex 0.174.0（`gpt-6-luna`）当主 agent，Claude Code 2.1.353（`claude-haiku-5-5`）执行和审阅，main b651217。21 项检查，6 项没有通过：`conflict`、`reviewed`、`reviewer-read`、`saved`、`merged-values`、`rechecks`。后 5 项都是因为没有合并。没有留下进程，没有找到密钥，没有推送，用户的分支没有变。记录：`work/m8-e2e/runs/codex-claude-2026-12-21T05-48-35-763Z/record.json`。
+
+**经过**：脚本拒绝发布；两个问题交给用户；`CHANGES.md` 退回一次（第 1 次返工）；`src/config.js` 冲突，主 agent 给出确定的结果（`MAX_ITEMS = 5`，`CURRENCY = "USD"`），脚本选了让执行 agent 解决（第 2 次返工）。执行 agent 觉得这和自己任务里写的 `MAX_ITEMS = 4` 不一致，就问了一个问题（q3），还没改文件。用户 3 秒后回答了，但执行 agent 没等回答，就交回了结果：“没做完，在等主 agent 回答”。C3Code 收下了这个结果，执行 agent 结束，回答没有送到。文件里还有冲突标记，冲突重新打开，返工已经用完，运行结束。
+
+**C3Code 的问题**：问题还没回答时，`submit_result` 会被拒绝；但回答已经有了、还没送到执行 agent 时，结果照样被收下。应该等执行 agent 读到回答以后，再收它的结果。
+
+**脚本的问题（没有影响结果）**：拒绝了两条只读的命令，一条用了 `| head`，一条用了括号 `( … )`。执行 agent 都拆成了简单命令。
+
+**已修**（2026-12-21，模拟测试通过，还没有真实重跑）：
+- **C3Code**：执行 agent 问题的回答还没送到它那里时，`submit_result`（终端里是 `c3code submit`）会被拒绝。对话里告诉它先结束这一轮，回答会在下一轮送到；终端里告诉它先用 `c3code check` 读回答。读到以后才收结果。
+- **脚本**：同意接到 `head` 的只读命令，以及括号里的只读命令。
