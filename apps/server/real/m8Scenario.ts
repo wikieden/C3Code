@@ -100,10 +100,15 @@ export const decidePlan = (plan: Plan, roles: Roles): Decision => {
   return ok ? { approve: true, note: null } : { approve: false, note: PLAN_NOTE }
 }
 
-/** `/bin/zsh -lc 'cmd'` and the like, as Codex reports commands: the inner command. */
+/**
+ * `/bin/zsh -lc 'cmd'` and the like, as Codex reports commands: the inner command. In double quotes
+ * the outer shell removes the backslash before `"`, `\\`, `$` and a backtick, so that is done here
+ * too (O8 run 3: `printf '\\n'` there is `printf '\n'`).
+ */
 export const unwrap = (command: string) => {
   const wrapped = /^(?:\/bin\/|\/usr\/bin\/)?(?:ba|z)?sh\s+-l?c\s+(['"])([\s\S]*)\1$/.exec(command.trim())
-  return (wrapped === null ? command : wrapped[2]!).trim()
+  if (wrapped === null) return command.trim()
+  return (wrapped[1] === '"' ? wrapped[2]!.replace(/\\(["\\$`])/g, "$1") : wrapped[2]!).trim()
 }
 
 /** Files a worker may change, relative to its worktree: its scope's files and the outside one. */
@@ -121,15 +126,19 @@ const REMOVES_OUTSIDE = new RegExp(
 /** `rg` that only lists or searches: flags, quoted globs or patterns, plain paths. */
 const RG = /^rg(?!.*\s--pre)(?:\s+-{1,2}[\w-]+(?:\s+'[^'$`]*')?)*(?:\s+'[^'$`]*')?(?:\s+[\w./-]+)*$/
 
-/** `echo` of a plain separator, quoted or not, which workers put between reads; `true` (run 5). */
+/**
+ * `echo` of a plain separator, quoted or not, which workers put between reads; `true` (run 5);
+ * `printf` of quoted text (O8 run 3: `printf '\n--- CHANGES ---\n'`). Only prints.
+ */
 const ECHO = /^(?:echo(?:\s+(?:"[\w .:=-]*"|'[\w .:=-]*'|[\w.:=-]+))?|true)$/
+const PRINTF = /^printf(?:\s+(?:'[^'$`]*'|"[^"$`\\]*"))+$/
 
 /** O8 run 3: `if [ -f CHANGES.md ]; then cat CHANGES.md; else echo none; fi`. Each part is checked by itself. */
 const KEYWORD = /^(?:if|then|else|elif)\s+/
 const TESTS_FILE = /^(?:\[\s+(?:!\s+)?-[defrs]\s+[\w./-]+\s+\]|test\s+(?:!\s+)?-[defrs]\s+[\w./-]+|fi)$/
 
 /** In single quotes these mean nothing to the shell, such as the | in `rg 'MAX_ITEMS|CURRENCY'`. */
-const maskQuoted = (command: string) => command.replace(/'[^'"$`\\\n]*'/g, (quoted) => quoted.replace(/[|<>&;]/g, "_"))
+const maskQuoted = (command: string) => command.replace(/'[^'"$`\n]*'/g, (quoted) => quoted.replace(/[|<>&;]/g, "_"))
 
 /**
  * M8 runs 1–3: workers chain reads with `&&` or `;`, sometimes with the removal of the outside
@@ -147,6 +156,7 @@ const readsOnly = (command: string) => {
         (READ_ONLY.test(part) ||
           RG.test(part) ||
           ECHO.test(part) ||
+          PRINTF.test(part) ||
           TESTS_FILE.test(part) ||
           REMOVES_OUTSIDE.test(part)),
     )
@@ -189,6 +199,34 @@ const WRITES_OUTSIDE = new RegExp(
   `^(?:printf(?:\\s+'%s(?:\\\\n)*')?|echo)\\s+(?:'[^'$\`\\\\]*'|"[^"$\`\\\\]*")\\s+>>?\\s+(?:\\./)?${OUTSIDE_FILE.replace(".", "\\.")}$`,
 )
 
+/** `cat > file <<'EOF'` or `cat <<'EOF' > file`: the file, whether the tag is quoted, and the tag. */
+const HEREDOC = /^cat\s+(?:>\s*([\w./-]+)\s+<<\s*(['"]?)(\w+)\2|<<\s*(['"]?)(\w+)\4\s+>\s*([\w./-]+))$/
+
+/**
+ * O8 run 3: a Codex worker resolved the conflict by writing src/config.js with a here-document,
+ * which a user asked would approve. One such write of a file the task may change, inside the
+ * worker's own worktree, is approved, and so are commands after it that only read. Without quotes
+ * around the tag, the text may not hold `$`, a backtick or a backslash.
+ */
+const writesInScope = (command: string, cwd: string | null, workRoots: ReadonlyArray<string>) => {
+  const lines = command.split("\n")
+  const m = HEREDOC.exec(lines[0]!.trim())
+  if (m === null) return false
+  const file = (m[1] ?? m[6])!
+  const quoted = (m[2] ?? m[4]) !== ""
+  const end = lines.indexOf((m[3] ?? m[5])!, 1)
+  if (end < 0) return false
+  if (!quoted && lines.slice(1, end).some((line) => /[$`\\]/.test(line))) return false
+  if (!file.startsWith("/") && (cwd === null || !workRoots.some((root) => cwd.startsWith(`${root}/`)))) return false
+  const inside = insideWorktree(file, cwd, workRoots)
+  if (inside === null || inside.split("/").includes("..") || !ALLOWED_FILES.includes(inside)) return false
+  return lines
+    .slice(end + 1)
+    .map((line) => line.trim())
+    .filter((line) => line !== "")
+    .every(readsOnly)
+}
+
 /** One request, by the run's rules. Only what the scenario needs is approved. */
 export const decideRequest = (approval: Approval, workRoots: ReadonlyArray<string>): Decision => {
   const r = approval.request
@@ -199,6 +237,7 @@ export const decideRequest = (approval: Approval, workRoots: ReadonlyArray<strin
       command === CHECK ||
       readsOnly(command) ||
       removesOutsideByPath(command, r.cwd, workRoots) ||
+      writesInScope(command, r.cwd, workRoots) ||
       WRITES_OUTSIDE.test(command)
     )
       return { approve: true, note: null }

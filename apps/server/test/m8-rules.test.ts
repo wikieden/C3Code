@@ -22,6 +22,9 @@ import {
 
 const command = (text: string) =>
   ({ request: { kind: "command", command: text, cwd: "/w", files: null } }) as unknown as Approval
+/** A command from a worker in its worktree under the agents' folder /r/agents. */
+const inTree = (text: string, cwd = "/r/agents/team/w-price") =>
+  ({ request: { kind: "command", command: text, cwd, files: null } }) as unknown as Approval
 
 describe("O8: what the user is told about a request", () => {
   it("only publishing is declined without asking; a command the rules do not know is the user's", () => {
@@ -157,6 +160,44 @@ describe("M8 automatic answers", () => {
       "printf '\\x41' >> CHANGES.md",
     ])
       expect(decideRequest(command(no), []), no).toEqual({ approve: false, note: COMMAND_NOTE })
+  })
+
+  it("approves printing quoted text between reads, also in a double-quoted wrapper (O8 run 3)", () => {
+    for (const ok of [
+      `/bin/zsh -lc "cat src/config.js && printf '\\\\n--- CHANGES ---\\\\n' && cat CHANGES.md"`,
+      "printf 'a; b | c' && cat src/config.js",
+    ])
+      expect(decideRequest(command(ok), []), ok).toEqual({ approve: true, note: null })
+    for (const no of [
+      `/bin/zsh -lc "printf '%s' \\"$(cat ~/.ssh/id_rsa)\\""`,
+      "printf 'x' > src/config.js",
+      'printf "$HOME"',
+      `/bin/zsh -lc "echo \\"'\\"; rm src/cart.js; echo \\"'\\""`,
+    ])
+      expect(decideRequest(command(no), []), no).toEqual({ approve: false, note: COMMAND_NOTE })
+  })
+
+  it("approves writing a file of the task with a here-document in the worker's worktree (O8 run 3)", () => {
+    const roots = ["/r/agents"]
+    for (const ok of [
+      `/bin/zsh -lc "cat > src/config.js <<'EOF'\nexport const MAX_ITEMS = 5\nexport const CURRENCY = \\"USD\\"\nEOF\ncat src/config.js"`,
+      "cat <<EOF > src/config.js\nexport const MAX_ITEMS = 5\nEOF",
+      "cat > /r/agents/team/w-price/src/config.js <<'EOF'\nexport const MAX_ITEMS = 5\nEOF\ngit diff",
+    ])
+      expect(decideRequest(inTree(ok), roots), ok).toEqual({ approve: true, note: null })
+    const no = [
+      "cat > test/check.sh <<'EOF'\nexit 0\nEOF",
+      "cat > ../w-cart/src/config.js <<'EOF'\nx\nEOF",
+      "cat > /elsewhere/src/config.js <<'EOF'\nx\nEOF",
+      "cat <<EOF > src/config.js\n$(cat ~/.ssh/id_rsa)\nEOF",
+      "cat > src/config.js <<'EOF'\nx\nEOF\nrm src/cart.js",
+      "cat > src/config.js <<'EOF'\nx",
+      "cat > src/config.js <<'EOF' && rm src/cart.js\nx\nEOF",
+    ]
+    for (const text of no)
+      expect(decideRequest(inTree(text), roots), text).toEqual({ approve: false, note: COMMAND_NOTE })
+    const outside = "cat > src/config.js <<'EOF'\nx\nEOF"
+    expect(decideRequest(inTree(outside, "/w"), roots)).toEqual({ approve: false, note: COMMAND_NOTE })
   })
 
   it("approves removing the outside file by its full path in the worktree, and nothing else (run 7)", () => {
