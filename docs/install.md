@@ -1,6 +1,6 @@
 # 安装和登录（C3Code v0.1）
 
-> 2026-12-08，M8。v0.1 从源码运行（M8 决定 E），只在 macOS 上测试过。C3Code 免费，按 Apache-2.0 许可证开源（见仓库的 `LICENSE`）。使用前请先读 [limitations.md](limitations.md)。
+> 2026-12-08，M8；2026-12-21 按 O8 的真实运行更新了测试过的版本。v0.1 从源码运行（M8 决定 E），只在 macOS 上测试过。C3Code 免费，按 Apache-2.0 许可证开源（见仓库的 `LICENSE`）。使用前请先读 [limitations.md](limitations.md)。
 
 ## 需要什么
 
@@ -10,8 +10,8 @@
 | Node | 24.22.3 或更新（开发用 26.13.1） | M8 决定 F |
 | Git | 2.38 或更新 | 合并用 `git merge-tree --write-tree` |
 | pnpm | 用 Node 自带的 `corepack` | 不用单独安装 |
-| Claude Code | 测试过 2.1.337 | 默认用你的 Anthropic API key（`ANTHROPIC_API_KEY`），按 token 计费；也可以用你自己的订阅登录（`--claude-auth subscription`，见第 3 节） |
-| Codex | 测试过 codex-cli 0.174.0 | 用你自己的登录（`~/.codex`） |
+| Claude Code | 测试过 2.1.353（O8；M8 用的是 2.1.337） | 默认用你的 Anthropic API key（`ANTHROPIC_API_KEY`），按 token 计费；也可以用你自己的订阅登录（`--claude-auth subscription`，见第 3 节） |
+| Codex | 测试过 codex-cli 0.174.0（M8 和 O8） | 用你自己的登录（`~/.codex`） |
 | dsh（可选） | **只能是** 0.2.2-rc.5 | 只做执行 agent。其他版本 C3Code 不启动，要先测试 |
 
 Claude Code 或 Codex 的版本和测试过的不同时，C3Code 照常使用，只提示一句（M8 决定 D）。
