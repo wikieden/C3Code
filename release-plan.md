@@ -14,7 +14,7 @@
 > **v0.1 的详细范围、界面和交互**见 [ui-design.md](ui-design.md)（已采用，2026-11-30），可点击的原型见 [ui-prototype.html](ui-prototype.html)。
 > **尚未决定**：产品的新名字和标语，以及 4.2.2 里还没有决定的事项。
 > **已决定（2026-12-06，M8 决定 F）**：v0.1 最低支持 Node 24.22.3。
-> **已决定（2026-12-08，M8）**：产品免费，Apache-2.0。登录方式：Orca 路线下 agent 用你自己的 CLI 登录；给 Anthropic 的信已经发出，**收到回复是 v0.1 的发布条件**（见 [M8-QUESTIONS.md](M8-QUESTIONS.md)）。
+> **已决定（2026-12-08，M8）**：产品免费，Apache-2.0。登录方式：Orca 路线下 agent 用你自己的 CLI 登录；给 Anthropic 的信已经发出，**收到回复是 v0.1 的发布条件**（2026-12-21 已收到，见 [M8-QUESTIONS.md](M8-QUESTIONS.md)）。
 > 已确认的方向见 [c3code-approach.md](c3code-approach.md)。产品新名字还没有定，本文暂时使用 C3Code。
 
 ---

@@ -79,6 +79,7 @@ export class AgentHooks extends Context.Service<
 export class Providers extends Context.Service<
   Providers,
   {
+    /** Those listed for the user. */
     readonly all: ReadonlyArray<Provider>
     readonly configured: ReadonlyArray<string>
     readonly capabilities: (provider: Provider) => Capabilities

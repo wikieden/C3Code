@@ -22,8 +22,6 @@ Claude Code 或 Codex 的版本和测试过的不同时，C3Code 照常使用，
 git clone https://github.com/wikieden/C3Code.git c3code
 ```
 
-仓库已公开（2026-12-09）。
-
 ```bash
 cd c3code && corepack pnpm install --frozen-lockfile && corepack pnpm build
 ```
@@ -52,7 +50,7 @@ corepack pnpm c3code init --repo <你的项目> --claude-model <Claude 模型 id
 
 可选：`--claude-auth subscription` 让 Claude Code 用你已有的订阅登录（默认 `api-key`），`--dir <文件夹>` 换一个位置，`--port <端口>`（默认 5420），`--claude-cli <路径>`、`--codex-cli <路径>` 指定 CLI 的位置，`--force` 覆盖已有的配置。
 
-为什么默认用 API key：Anthropic 的文档要求用 Agent SDK 做的产品使用 API key（[Agent SDK 说明](https://code.claude.com/docs/en/agent-sdk/overview)）。C3Code 正在向 Anthropic 书面确认订阅登录能否这样用；有答复前，订阅登录只作为选项，不是 C3Code 的功能。
+为什么默认用 API key：Anthropic 的文档要求用 Agent SDK 做的产品使用 API key（[Agent SDK 说明](https://code.claude.com/docs/en/agent-sdk/overview)）。订阅登录是你自己选的选项，用的是你在 Claude Code 里已有的登录，按你和 Anthropic 之间的条款使用；C3Code 不收集、不保存也不转发这个登录。
 
 ## 4. 启动和打开
 

@@ -135,6 +135,12 @@ describe("the desktop app", () => {
     const page = await app.firstWindow()
     await page.waitForURL(`${t.base}/`, { timeout: 150_000 })
     await page.locator('main[aria-busy="false"]').waitFor({ timeout: 30_000 })
+    // Only the real agents are listed; the simulated ones are for tests.
+    expect(await page.locator(".avail").first().locator("li > span:first-child").allTextContents()).toEqual([
+      "Claude",
+      "Codex",
+      "DeepSeek Harness",
+    ])
     expect(await page.title()).toContain("C3Code")
     // Signed in with a cookie the page cannot read; the credential is not left in the address.
     expect(await page.evaluate(() => document.cookie)).toBe("")

@@ -7,6 +7,7 @@ import * as Stream from "effect/Stream"
 import { DatabaseSync } from "node:sqlite"
 import { afterEach, describe, expect, it } from "vitest"
 import { LATEST_VERSION } from "../src/app/store/migrations.ts"
+import { listedProviders } from "../src/runtime/providers/index.ts"
 import { isAlive, plan, task, World } from "./harness.ts"
 import { rpcClient } from "./rpcClient.ts"
 
@@ -103,6 +104,11 @@ describe("M7 3.4: what each provider declares besides its capabilities", () => {
       unavailableReason: "safeguard-missing",
     })
   }, 30_000)
+
+  it("lists every real agent, and a simulated one only when it is configured", () => {
+    expect(listedProviders(["claude"])).toEqual(["claude", "codex", "dsh"])
+    expect(listedProviders(["claude", "sim-b"])).toEqual(["sim-b", "claude", "codex", "dsh"])
+  })
 })
 
 describe("M7 3.3: stopping one agent on a running server", () => {
