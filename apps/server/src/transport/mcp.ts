@@ -151,7 +151,7 @@ const AgentAuth = HttpRouter.middleware<{ provides: CurrentAgent }>()(
 
 export const mcpRoutes = McpServer.layerHttp({
   name: "c3code",
-  version: "0.1.0",
+  version: "0.1.1",
   path: "/mcp",
   protocols: [McpProtocol.v2025_06_18, McpProtocol.v2026_07_28],
   // Codex ends its 2025-06-18 session with DELETE as it stops. Without this the answer is

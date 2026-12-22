@@ -22,6 +22,11 @@
 - 它自带的子 agent 不单独计时。
 - 这个数字现在不能改。
 
+## 对话里的 Claude 的上限
+
+- **每轮最多 10 次模型调用，每个会话最多约 0.5 美元**（Claude Code 按 API 价格估算，用订阅登录时也算）。到了就算这一轮失败，要你按「让它继续」。稍大的任务很容易碰到，v0.1.2 会去掉。在终端里运行的 Claude 没有这两个上限。
+- **它不读项目的 `CLAUDE.md`**，也不用你的 skill、MCP server 和网络。终端里的 Claude 会用你自己的设置。
+
 ## agent 能读到什么
 
 - **agent 能读到你登录 shell 的环境变量，包括其他服务的密钥。** C3Code 不按名字过滤（和 Orca、T3 Code 一样），只去掉决定登录方式和服务的变量（如 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`CODEX_HOME`、`DEEPSEEK_API_KEY`），由 C3Code 每次启动时自己设置。不想让某个 agent 读到的变量，可以在配置的 `providerEnv` 里对这个 agent 设为 `null`（v0.1 没有界面上的设置）。

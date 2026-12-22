@@ -1,12 +1,12 @@
 /**
- * What v0.1 was tested with (release-plan 4.5, M8 decisions D and F; Claude Code as in O8's real
- * runs). A Claude Code or Codex version other than these only warns (decision D); dsh has its own
+ * What v0.1 was tested with (release-plan 4.5, M8 decisions D and F; Claude Code as in the real
+ * chat run of 2026-12-22). A Claude Code or Codex version other than these only warns (decision D); dsh has its own
  * rule (src/dsh.ts).
  */
 import { join } from "node:path"
 
 export const TESTED_CLIS = {
-  claude: "2.1.353 (Claude Code)",
+  claude: "2.1.354 (Claude Code)",
   codex: "codex-cli 0.174.0",
 } as const
 
