@@ -17,7 +17,7 @@ const ROOT = resolve(APP_DIR, "../..")
 const ELECTRON_APP = join(APP_DIR, "node_modules/electron/dist/Electron.app")
 const OUT = join(APP_DIR, "out", "C3Code.app")
 export const BUNDLE_ID = "local.c3code.desktop"
-export const VERSION = "0.1.0"
+export const VERSION = "0.1.1"
 
 const run = (command: string, args: ReadonlyArray<string>) => execFileSync(command, args, { stdio: "inherit" })
 const plist = (key: string, value: string) =>

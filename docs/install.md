@@ -10,7 +10,7 @@
 | Node | 24.22.3 或更新（开发用 26.13.1） | M8 决定 F |
 | Git | 2.38 或更新 | 合并用 `git merge-tree --write-tree` |
 | pnpm | 用 Node 自带的 `corepack` | 不用单独安装 |
-| Claude Code | 测试过 2.1.353（O8；M8 用的是 2.1.337） | 默认用你的 Anthropic API key（`ANTHROPIC_API_KEY`），按 token 计费；也可以用你自己的订阅登录（`--claude-auth subscription`，见第 3 节） |
+| Claude Code | 测试过 2.1.354（2026-12-22，只在对话里；O8 在终端里用的是 2.1.353） | 默认用你的 Anthropic API key（`ANTHROPIC_API_KEY`），按 token 计费；也可以用你自己的订阅登录（`--claude-auth subscription`，见第 3 节） |
 | Codex | 测试过 codex-cli 0.174.0（M8 和 O8） | 用你自己的登录（`~/.codex`） |
 | dsh（可选） | **只能是** 0.2.2-rc.5 | 只做执行 agent。其他版本 C3Code 不启动，要先测试 |
 

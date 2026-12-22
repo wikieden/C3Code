@@ -76,7 +76,7 @@ More detail: [ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md) (in Chinese).
 | A1–A5, R1–R3 | Layered architecture; hardening (conditional writes, outbox retries, recovery after restart) | Done |
 | O1–O8 | Terminal route: agents run in their own terminal UI with your own sign-in, plus hooks, a `c3code` command for agents, and the desktop app | Done (all four real runs in O8 passed on 2026-12-21, in chat and in terminals; chat is the default, and each agent can be chosen to run in a terminal) |
 
-What v0.1 includes: [release notes](docs/releases/v0.1.0.md). The next versions, v0.1.1 to v0.1.5, are planned in [DAILY-USE-PLAN.md](DAILY-USE-PLAN.md) (in Chinese).
+What v0.1 includes: [release notes](docs/releases/v0.1.0.md), and the fixes in [v0.1.1](docs/releases/v0.1.1.md). The next versions, v0.1.1 to v0.1.5, are planned in [DAILY-USE-PLAN.md](DAILY-USE-PLAN.md) (in Chinese).
 
 ## Try it from source
 
