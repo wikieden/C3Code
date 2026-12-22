@@ -106,6 +106,15 @@ function Item({
         </section>
       )
     }
+    case "said": {
+      const agent = team.agents[item.agentId]
+      return (
+        <blockquote className="quote said" data-source="agent">
+          <span className="by">{agent === undefined ? item.agentId : agentName(team, agent)}</span>
+          <p>{item.text}</p>
+        </blockquote>
+      )
+    }
     case "review": {
       const reviewer = team.agents.reviewer
       return (

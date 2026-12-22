@@ -37,6 +37,7 @@ import {
   fault,
   kindOfTool,
   onlyReads,
+  said,
   WORKER_READ_TOOLS,
   WORKER_TOOLS,
   WORKER_ASK_TOOLS,
@@ -211,7 +212,10 @@ export const claude = ({ access }: AdapterOptions = { access: "none" }): Adapter
       const s = stamp(message)
       if (s === "past") return []
       if (s === "other" || current === null) return unexpectedTurn
-      return started()
+      const text = blocksOf(message).flatMap((block) =>
+        block.type === "text" && typeof block.text === "string" ? [block.text] : [],
+      )
+      return [...started(), ...said(text.join("\n\n"))]
     }
     if (type === "command_lifecycle") {
       const id = message.command_uuid
@@ -469,7 +473,7 @@ export const codex = ({ access }: AdapterOptions = { access: "none" }): Adapter 
       !(it.server === CODEX_OWN_SERVER && CODEX_LISTINGS.has(String(it.tool)))
     )
       return forbidden
-    return []
+    return method === "item/completed" && it.type === "agentMessage" ? said(it.text) : []
   }
 
   /** A request from Codex. In M3 a worker's command and file-change requests go to the user. */

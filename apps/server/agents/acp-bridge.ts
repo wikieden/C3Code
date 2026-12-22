@@ -183,6 +183,7 @@ const onPermission = async (request: RequestPermissionRequest): Promise<RequestP
     report.count("permission:after-end")
     return { outcome: { outcome: "cancelled" } }
   }
+  flushSaid()
   const { toolCall } = request
   remember(toolCall.toolCallId, toolCall.title, toolCall.rawInput)
   if (askShapes.length < 20) {
@@ -222,6 +223,15 @@ const onPermission = async (request: RequestPermissionRequest): Promise<RequestP
   return { outcome: { outcome: "selected", optionId } }
 }
 
+/** ACP sends the agent's words in pieces, with no end: they end when it does something else. */
+let saying = ""
+/** More than C3Code keeps of one piece (contracts' SAID_MAX), so it sees that there was more. */
+const SAID_LIMIT = 40_000
+const flushSaid = () => {
+  if (saying.trim() !== "") send({ kind: "said", text: saying })
+  saying = ""
+}
+
 const onUpdate = (notification: SessionNotification) => {
   const { update } = notification
   const kind = update.sessionUpdate
@@ -231,6 +241,11 @@ const onUpdate = (notification: SessionNotification) => {
   if (promptInFlight === null && !IDLE_UPDATES.has(kind) && !ending) {
     return send({ kind: "self-continue", detail: kind })
   }
+  if (kind === "agent_message_chunk") {
+    if (update.content.type === "text" && saying.length < SAID_LIMIT) saying += update.content.text
+    return
+  }
+  if (kind !== "usage_update") flushSaid()
   if (promptInFlight === null && idleUpdates.length < 20) {
     idleUpdates.push(update)
     report.set("idleUpdates", idleUpdates)
@@ -430,12 +445,14 @@ const prompt = async (turnId: string, text: string) => {
     // oxlint-disable-next-line eslint/no-underscore-dangle
     turns.push({ turnId, stopReason: response.stopReason, meta: response._meta ?? null, usage: lastUsage() })
     report.set("turns", turns)
+    flushSaid()
     send({ kind: "ended", turnId, stopReason: response.stopReason })
   } catch (error) {
     promptInFlight = null
     turns.push({ turnId, stopReason: "error", meta: null, usage: lastUsage() })
     report.set("turns", turns)
     report.error("prompt", error)
+    flushSaid()
     send({ kind: "ended", turnId, stopReason: "refusal" })
   }
   report.write()

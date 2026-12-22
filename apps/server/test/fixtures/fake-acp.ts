@@ -244,6 +244,9 @@ const app = agent({ name: "fake-acp" })
       for (const taskId of taskIds) {
         const steps = T2_STEPS[taskId ?? ""]
         if (steps === undefined) continue
+        // Words come in pieces, and end when the agent does something else.
+        for (const piece of ["I will count ", "the lines."])
+          await update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: piece } })
         // As ACP asks: after session/cancel, the turn ends as cancelled.
         const ran = await ask(steps.command)
         if (cancelSeen) return { stopReason: "cancelled" }

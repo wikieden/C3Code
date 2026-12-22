@@ -248,6 +248,25 @@ export const SCENES = {
       w.runUntilIdle()
     },
   },
+  said: {
+    label: "agent 说的话",
+    build: (w) => {
+      create(w)
+      holdWorkers(w)
+      approve(w)
+      w.runUntilIdle()
+      const say = (agentId: string, text: string) => {
+        const { launchId } = w.snapshot(TEAM).team.agents[agentId]!
+        if (launchId === null) throw new Error(`${agentId} is not running`)
+        w.system(TEAM, { _tag: "RecordSaid", agentId, launchId, text })
+      }
+      say("w-backend", "我先看一下登录接口现在怎么限流。")
+      say(
+        "w-backend",
+        "找到了：限流在 src/auth/login.ts。\n\n我会这样改：\n1. 每个 IP 每分钟最多 5 次\n2. 超过时返回 429",
+      )
+    },
+  },
   needs: { label: "等你处理（2 项）", build: (w) => needs(w) },
   "waiting-lead": {
     label: "等主 agent",

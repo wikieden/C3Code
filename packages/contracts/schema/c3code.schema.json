@@ -2108,6 +2108,39 @@
               "_tag": {
                 "type": "string",
                 "enum": [
+                  "AgentSaid"
+                ]
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "launchId": {
+                "type": "string"
+              },
+              "turnId": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20000
+              }
+            },
+            "required": [
+              "_tag",
+              "agentId",
+              "launchId",
+              "turnId",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
                   "ActionUnapproved"
                 ]
               },
@@ -4991,6 +5024,39 @@
                   "_tag",
                   "approvalId",
                   "state"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "AgentSaid"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "launchId": {
+                    "type": "string"
+                  },
+                  "turnId": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20000
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "agentId",
+                  "launchId",
+                  "turnId",
+                  "text"
                 ],
                 "additionalProperties": false
               },

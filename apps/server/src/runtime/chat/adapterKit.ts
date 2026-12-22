@@ -85,6 +85,9 @@ export const DECLINED = "The user declined this request."
 export const line = (value: unknown) => `${JSON.stringify(value)}\n`
 export const fault = (reason: FaultReason): ReadonlyArray<AgentSignal> => [{ type: "fault", reason }]
 export const unknown = fault("unknown-message")
+/** v0.1.2: what the agent said, or nothing when it is blank. */
+export const said = (text: unknown): ReadonlyArray<AgentSignal> =>
+  typeof text === "string" && text.trim() !== "" ? [{ type: "said", text: text.trim() }] : []
 
 export type Json = Readonly<Record<string, unknown>>
 export const isObject = (value: unknown): value is Json =>

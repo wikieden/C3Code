@@ -35,6 +35,14 @@
 
 终端里的 Claude 会用你自己的设置。
 
+## 对话里显示的 agent 的话
+
+- 对话里的 agent 每说完一段，C3Code 就保存并显示这一段，不是逐字出现。终端里的 agent 说的话只在终端里。
+- 只有它说的话，没有思考过程和命令输出。单段超过 2 万字会截断并注明。
+- 现在按纯文本显示，不排版 Markdown。
+- 保存前会去掉这次启动的密钥和常见格式的 API key。其他内容照原样保存在 C3Code 的数据库里。
+- 停止团队时，它还没说完的那一段不保存。
+
 ## agent 能读到什么
 
 - **agent 能读到你登录 shell 的环境变量，包括其他服务的密钥。** C3Code 不按名字过滤（和 Orca、T3 Code 一样），只去掉决定登录方式和服务的变量（如 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`CODEX_HOME`、`DEEPSEEK_API_KEY`），由 C3Code 每次启动时自己设置。不想让某个 agent 读到的变量，可以在配置的 `providerEnv` 里对这个 agent 设为 `null`（v0.1 没有界面上的设置）。

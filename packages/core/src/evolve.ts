@@ -262,6 +262,9 @@ export const evolve = (team: Team, event: Event): Team => {
       })
     case "ApprovalSettled":
       return patchApproval(team, event.approvalId, { state: event.state })
+    // Read from the log by the interface; no rule needs it.
+    case "AgentSaid":
+      return team
     case "ActionUnapproved":
       return {
         ...team,

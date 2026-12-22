@@ -382,6 +382,8 @@ export type StreamItem =
       readonly agentId: string | null
       readonly summary: string
     }
+  /** What an agent said during its work (v0.1.2). */
+  | { readonly kind: "said"; readonly seq: number; readonly agentId: string; readonly text: string }
   | { readonly kind: "review"; readonly seq: number; readonly verdict: string; readonly summary: string }
   | { readonly kind: "fault"; readonly seq: number; readonly agentId: string; readonly reason: string }
   /** Something the Git layer found (M6), as a line in the record. */
@@ -497,6 +499,9 @@ export const streamItems = (team: Team, entries: ReadonlyArray<Entry>): Readonly
       }
       case "ReviewSubmitted":
         items.push({ kind: "review", seq, verdict: event.verdict, summary: event.summary })
+        break
+      case "AgentSaid":
+        items.push({ kind: "said", seq, agentId: event.agentId, text: event.text })
         break
       case "TeamFaulted":
         items.push({ kind: "fault", seq, agentId: event.agentId, reason: event.reason })

@@ -45,6 +45,15 @@ test("results and the review are quoted, with their source, and marked unverifie
   await expect(page.getByText("已交付不代表结果正确，C3Code 没有检查。").first()).toBeVisible()
 })
 
+test("what an agent said is in the conversation, with who said it, in order and with its lines", async ({ page }) => {
+  await open(page, "said")
+  const said = page.locator(".said")
+  await expect(said).toHaveCount(2)
+  await expect(said.first()).toContainText("我先看一下登录接口现在怎么限流。")
+  await expect(said.first().locator(".by")).not.toBeEmpty()
+  expect(await said.last().locator("p").innerText()).toContain("\n1. 每个 IP 每分钟最多 5 次\n2. ")
+})
+
 test("a plan with DeepSeek Harness shows its notices before it is approved", async ({ page }) => {
   await open(page, "plan-dsh")
   const notices = page.locator("[data-plan] [data-notice]")
