@@ -123,7 +123,7 @@ describe("M6 criterion 5: files outside the scope", () => {
       reviewer: "sim-a",
       behavior: {
         api: {
-          ...writes({ "docs/out.txt": "outside\n" }),
+          ...writes({ "docs/out.txt": "outside\n" }, { ask: "is docs/out.txt wanted?" }),
           rework: [
             { kind: "command", command: "rm docs/out.txt" },
             { kind: "file", path: "src/api/a.txt", content: "reworked\n" },
@@ -132,18 +132,45 @@ describe("M6 criterion 5: files outside the scope", () => {
       },
     })
     approving(world)
+    const question = await untilTeam(world, "the question", (t) => t.questions.find((q) => q.status === "user") ?? null)
+    await world.user({ _tag: "AnswerUserQuestion", questionId: question.id, text: "try it" })
     // The lead asks for the review as soon as the first result is in, before the user decides.
     await untilTeam(world, "the review request", (t) =>
       t.messages.some((m) => m.to === "reviewer" && m.kind === "review-request") ? t : null,
     )
     await untilTeam(world, "the record", (t) => t.git?.tasks.api?.record ?? null)
     expect((await world.user({ _tag: "ReworkTask", taskId: "api", note: "stay inside src/api" })).status).toBe(200)
+    // The simulated worker asks in every session, so also in its rework.
+    const second = await untilTeam(world, "the second question", (t) =>
+      t.questions.length === 2 ? (t.questions.find((q) => q.status === "user") ?? null) : null,
+    )
+    await world.user({ _tag: "AnswerUserQuestion", questionId: second.id, text: "no" })
     const reviewed = await untilTeam(world, "the review", (t) => (t.git?.review?.status === "current" ? t : null))
-    expect(reviewed.results).toEqual({ api: "api done after rework" })
+    expect(reviewed.results).toEqual({ api: "api done using user's answer: no" })
     const requests = reviewed.messages.filter((m) => m.to === "reviewer" && m.kind === "review-request")
+    // It is also told what the user decided, so it does not report that as an issue (2026-12-22).
     expect(requests.map((m) => [m.delivery, m.body])).toEqual([
-      ["delivered", { goal: reviewed.goal, results: { api: "api done after rework" } }],
+      [
+        "delivered",
+        {
+          goal: reviewed.goal,
+          results: { api: "api done using user's answer: no" },
+          decisions: [
+            { taskId: "api", question: question.escalation, answer: "try it" },
+            { taskId: "api", sentBack: "stay inside src/api" },
+            { taskId: "api", question: second.escalation, answer: "no" },
+          ],
+          decisionsNote: expect.stringMatching(/work that follows them is not an issue/),
+        },
+      ],
     ])
+    // The rework itself carries the earlier answer, and its own note only once.
+    const sent = reviewed.messages.findLast((m) => m.to === "w-api" && m.kind === "task")!
+    expect(sent.body).toMatchObject({
+      decisions: [{ taskId: "api", question: question.escalation, answer: "try it" }],
+      decisionsNote: expect.stringMatching(/Do not ask again/),
+      rework: { note: "stay inside src/api" },
+    })
   })
 })
 
@@ -323,7 +350,12 @@ describe("O8: a conflict rework handed back with conflict markers", () => {
     const told = first.messages.filter((m) => m.to === "lead" && m.kind === "conflict")
     expect(told.map((m) => m.body)).toMatchObject([{ taskId }, { taskId, unresolved: true, reworksLeft: 1 }])
 
-    await again(2)
+    const second = await again(2)
+    // The first rework had nothing before it; the second tells what the user decided then.
+    const sent = second.messages.filter((m) => m.to === `w-${taskId}` && m.kind === "task").map((m) => m.body)
+    expect(sent).toHaveLength(3)
+    for (const body of sent.slice(0, 2)) expect(body).not.toHaveProperty("decisions")
+    expect(sent[2]).toMatchObject({ decisions: [{ taskId, sentBack: "Keep both lines." }] })
     const third = await world!.user({ _tag: "ResolveConflict", by: "agent" })
     expect(third.body.rejected).toMatch(/2 reworks/)
     expect((await world!.user({ _tag: "ResolveConflict", by: "user" })).status).toBe(200)

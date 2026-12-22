@@ -83,7 +83,11 @@ describe("A1, A2: connect, ask, approve, close", () => {
       command: "mkdir -p src/api && touch src/api/out.txt",
     })
     await decide(request!.id, true)
-    const team = await world.untilTeam("the result", (t) => t.results.api !== undefined)
+    // The result comes over MCP and the command's end over ACP, so either can be first.
+    const team = await world.untilTeam(
+      "the result and the command's end",
+      (t) => t.results.api !== undefined && t.approvals.every((a) => a.state !== "approved"),
+    )
     expect(team.approvals.map((a) => a.state)).toEqual(["done"])
     expect(existsSync(join(worktreeOf(team), "src/api/out.txt"))).toBe(true)
     expect(team.unapproved).toEqual([])
@@ -212,8 +216,9 @@ describe("M5 criterion 5: dsh only with C3Code's safeguards", () => {
 
   it("stops the team when the plugin does not report that it loaded", async () => {
     await setup("ok", { silentPlugin: true })
-    const team = await world.untilTeam("the stop", (t) => t.status === "stopped")
+    // It takes about 11.7 s on an idle computer.
+    const team = await world.untilTeam("the stop", (t) => t.status === "stopped", 30_000)
     expect(team.faults).toEqual([{ agentId: "w-api", reason: "safeguard-missing" }])
     expect(team.approvals).toEqual([])
-  }, 30_000)
+  }, 45_000)
 })

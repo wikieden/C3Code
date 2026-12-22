@@ -8,6 +8,8 @@
 
 ## 1. 现在的位置
 
+**2026-12-22**：接下来做 v0.1.1–v0.1.5，见 **[DAILY-USE-PLAN.md](DAILY-USE-PLAN.md)**，它替换第 3 节的版本顺序。3.1 的阶段视图改在 v0.1.3 做。
+
 **2026-12-21**：
 - O1–O8 都已完成，O8 的 4 次真实运行全部通过（[O8-REPORT.md](O8-REPORT.md)）；Anthropic 已回复确认（[M8-QUESTIONS.md](M8-QUESTIONS.md)）。**[v0.1.0](https://github.com/wikieden/C3Code/releases/tag/v0.1.0) 已发布**。下一个是 v0.2，等你说开始才做。
 
