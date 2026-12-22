@@ -39,6 +39,21 @@ export const query = ({ prompt, options }: { prompt: AsyncIterable<SDKUserMessag
   let client: ReturnType<typeof makeMcpClient> | null = null
   let calls = 0
   let initSent = false
+  // For the test of what the bridge gives Claude Code: its options, next to the launch's TMPDIR.
+  if (mode === "fake-t2-long") {
+    const { systemPrompt, tools, settings, settingSources, skills } = options
+    writeFileSync(
+      join(dirname(options.env!.TMPDIR!), "options.json"),
+      JSON.stringify({
+        systemPrompt,
+        tools,
+        settings,
+        settingSources,
+        skills,
+        autoMemoryOff: options.env!.CLAUDE_CODE_DISABLE_AUTO_MEMORY,
+      }),
+    )
+  }
 
   /** Everything Claude Code would send for one turn. */
   const answer = async (

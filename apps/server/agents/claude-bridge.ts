@@ -6,8 +6,9 @@
  *
  * It starts Claude Code, connects C3Code's MCP server and reports ready. Each turn
  * from C3Code goes in as one user message whose uuid is C3Code's turn id, so Claude
- * Code's replies to it can be matched (`user_message_uuid`). C3Code's instructions
- * replace Claude Code's own system prompt. Neither a turn nor a session has a limit on
+ * Code's replies to it can be matched (`user_message_uuid`). An agent that works on files
+ * gets Claude Code's own system prompt, then C3Code's instructions and the project's
+ * (projectRules.ts). For one without file tools, C3Code's instructions replace it. Neither a turn nor a session has a limit on
  * model calls or cost: real tasks need many. An agent that does not stop is stopped by
  * C3Code's work limit (packages/core/src/workLimit.ts).
  *
@@ -34,7 +35,7 @@ import { proxyEnv, proxySummary } from "../src/infra/proxy.ts"
 import { agentBaseEnv } from "../src/infra/shellEnv.ts"
 import { fileURLToPath } from "node:url"
 import { toolsForRole } from "@c3code/core"
-import { WORKER_TOOLS, WORKER_WRITE_TOOLS } from "../src/runtime/chat/adapterKit.ts"
+import { WORKER_ASK_TOOLS, WORKER_TOOLS, WORKER_WEB_TOOLS } from "../src/runtime/chat/adapterKit.ts"
 import type { Role } from "@c3code/contracts"
 import {
   type BridgeHello,
@@ -49,12 +50,14 @@ import {
   readStdin,
   send,
 } from "./common.ts"
+import { projectRules } from "./projectRules.ts"
 
 const SERVER = "c3code"
 const READY_LIMIT_MS = 40_000
 /**
  * Plugins built into Claude Code 2.1.333 that it turns on by itself, and C3Code turns
- * off (Claude R1 run 2): agents-md adds AGENTS.md to the model's instructions,
+ * off (Claude R1 run 2): agents-md adds AGENTS.md to the model's instructions
+ * (projectRules.ts does that),
  * plugin-authoring adds a skill, verbs changes the spinner. Its built-in privacy plugin,
  * which only refuses to send the account's email address, stays on.
  */
@@ -63,14 +66,14 @@ const pluginSettings = {
   enabledPlugins: Object.fromEntries(BUILTIN_PLUGINS_OFF.map((name) => [`${name}@builtin`, false])),
 }
 /**
- * A worker's settings: Claude Code must ask before every command or file change. Without the
+ * A worker's settings: Claude Code must ask before every command, file change and use of the web. Without the
  * ask rule it runs commands it judges read-only (ls, cat) without asking (T2 Codex lead run 1,
  * 2026-12-05: a Bash result came with no request, and the team faulted; probe the same day:
  * `ls` ran unasked by default and was asked about with the rule).
  */
 export const workerSettings = {
   ...pluginSettings,
-  permissions: { ask: [...WORKER_WRITE_TOOLS] },
+  permissions: { ask: [...WORKER_ASK_TOOLS] },
 }
 const args = readArgs(
   process.argv.slice(2),
@@ -226,6 +229,8 @@ const start = async (hello: BridgeHello) => {
     DISABLE_ERROR_REPORTING: "1",
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
+    // Claude Code's own prompt has it keep notes in ~/.claude/projects, which are the user's.
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
     // Claude Code's own skills (Claude R1 run 2 listed 15). `skills: []` already hides them.
     CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: "1",
     // strictMcpConfig already skips claude.ai connectors and plugin servers; this is a second guard.
@@ -238,10 +243,23 @@ const start = async (hello: BridgeHello) => {
   sessionId = randomUUID()
   report.set("sdkVersion", sdkVersion())
   // M3: a worker gets its own tools, and Claude Code asks about each use that needs it.
-  const builtinTools = hello.access === "worker-tools" ? [...WORKER_TOOLS] : []
+  // A reviewer has no web: C3Code refuses all its requests.
+  const builtinTools =
+    hello.access !== "worker-tools"
+      ? []
+      : WORKER_TOOLS.filter((name) => hello.role !== "reviewer" || !WORKER_WEB_TOOLS.includes(name))
   // M6 plan 2.6: a reviewer reads only. Plan mode, and C3Code refuses its requests anyway.
   const permissionMode = hello.role === "reviewer" ? "plan" : "default"
   const ownTools = new Set(toolsForRole(hello.role as Role).map((name) => `mcp__${SERVER}__${name}`))
+  const rules = hello.access === "worker-tools" ? projectRules(process.cwd()) : null
+  const systemPrompt: Options["systemPrompt"] =
+    rules === null
+      ? (hello.instructions ?? undefined)
+      : {
+          type: "preset",
+          preset: "claude_code",
+          append: [hello.instructions, rules.text].filter((text) => text !== null).join("\n\n"),
+        }
   const flagSettings = hello.access === "worker-tools" ? workerSettings : pluginSettings
   report.set("settings", {
     auth,
@@ -255,8 +273,9 @@ const start = async (hello: BridgeHello) => {
     model: args.model,
     skills: [],
     settings: flagSettings,
-    // Whether C3Code's instructions replaced Claude Code's system prompt. Not the text.
-    systemPrompt: hello.instructions === null ? "default" : "c3code",
+    // Whose system prompt it has, and which of the project's files were added. Not the text.
+    systemPrompt: rules !== null ? "claude-code+c3code" : hello.instructions === null ? "default" : "c3code",
+    projectRules: rules === null ? null : { files: rules.files, outside: rules.outside },
     envNames: Object.keys(env).toSorted(),
   })
 
@@ -302,7 +321,7 @@ const start = async (hello: BridgeHello) => {
       skills: [],
       // The flag settings layer, which loads even with settingSources: [].
       settings: flagSettings,
-      ...(hello.instructions === null ? {} : { systemPrompt: hello.instructions }),
+      ...(systemPrompt === undefined ? {} : { systemPrompt }),
       spawnClaudeCodeProcess: spawnCli,
       canUseTool: async (toolName, input, options) => {
         report.count(`can-use-tool:${toolName}`)

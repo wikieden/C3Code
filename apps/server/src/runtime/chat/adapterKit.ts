@@ -19,7 +19,11 @@ export interface AdapterOptions {
 /** Claude Code tools a worker has in M3 (plan 2.1). Every other built-in stays off. */
 export const WORKER_READ_TOOLS: ReadonlyArray<string> = ["Glob", "Grep", "Read"]
 export const WORKER_WRITE_TOOLS: ReadonlyArray<string> = ["Bash", "Edit", "Write"]
-export const WORKER_TOOLS: ReadonlyArray<string> = [...WORKER_READ_TOOLS, ...WORKER_WRITE_TOOLS]
+/** v0.1.2: looking things up. What it searches for and the pages it opens leave the computer. */
+export const WORKER_WEB_TOOLS: ReadonlyArray<string> = ["WebFetch", "WebSearch"]
+/** The user is asked about every use of these. */
+export const WORKER_ASK_TOOLS: ReadonlyArray<string> = [...WORKER_WRITE_TOOLS, ...WORKER_WEB_TOOLS]
+export const WORKER_TOOLS: ReadonlyArray<string> = [...WORKER_READ_TOOLS, ...WORKER_ASK_TOOLS]
 
 /** What kind of request a Claude-style tool name is. */
 export const kindOfTool = (tool: string): ApprovalRequest["kind"] =>

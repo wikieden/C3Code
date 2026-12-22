@@ -20,7 +20,7 @@ const sim = (denyNoteInReply: boolean): Capabilities => ({ ...full(denyNoteInRep
 export const CAPABILITIES: Readonly<Record<Provider, Capabilities>> = {
   "sim-a": sim(true),
   "sim-b": sim(false),
-  claude: full(true),
+  claude: { ...full(true), approvalKinds: ["command", "file-change", "tool"] },
   codex: full(false),
   dsh: {
     resumesSession: false,
