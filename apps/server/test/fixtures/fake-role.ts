@@ -161,7 +161,10 @@ export const stepsFor = (role: Role, text: string, mode: string): ReadonlyArray<
     return mode === "fake-t1-ls" ? [{ kind: "command", command: "ls" }, ...T1_FAKE_STEPS] : T1_FAKE_STEPS
   }
   if (!mode.startsWith("fake-t2")) return []
-  return messages.flatMap(({ kind, body }) => T2_FAKE_STEPS[taskOf(kind, body) ?? ""] ?? [])
+  const steps = messages.flatMap(({ kind, body }) => T2_FAKE_STEPS[taskOf(kind, body) ?? ""] ?? [])
+  // A real task's length: one model call for each read.
+  const reads = mode === "fake-t2-long" && steps.length > 0 ? 50 : 0
+  return [...Array.from({ length: reads }, () => ({ kind: "read" as const, path: "notes.txt" })), ...steps]
 }
 
 /** The tool calls for one turn. Mode "fake-r2-no-question" makes a worker skip its question. */

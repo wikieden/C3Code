@@ -7,7 +7,9 @@
  * It starts Claude Code, connects C3Code's MCP server and reports ready. Each turn
  * from C3Code goes in as one user message whose uuid is C3Code's turn id, so Claude
  * Code's replies to it can be matched (`user_message_uuid`). C3Code's instructions
- * replace Claude Code's own system prompt. A turn is limited to 10 model calls.
+ * replace Claude Code's own system prompt. Neither a turn nor a session has a limit on
+ * model calls or cost: real tasks need many. An agent that does not stop is stopped by
+ * C3Code's work limit (packages/core/src/workLimit.ts).
  *
  * Isolation: no built-in tools (`tools: []`), no settings files, only C3Code's MCP
  * server, no saved session, and a new empty HOME and CLAUDE_CONFIG_DIR. The
@@ -50,8 +52,6 @@ import {
 
 const SERVER = "c3code"
 const READY_LIMIT_MS = 40_000
-/** Model calls in one turn. C3Code's tools need few; more means the agent is stuck. */
-const MAX_TURNS = 10
 /**
  * Plugins built into Claude Code 2.1.333 that it turns on by itself, and C3Code turns
  * off (Claude R1 run 2): agents-md adds AGENTS.md to the model's instructions,
@@ -253,7 +253,6 @@ const start = async (hello: BridgeHello) => {
     strictMcpConfig: true,
     persistSession: false,
     model: args.model,
-    maxTurns: MAX_TURNS,
     skills: [],
     settings: flagSettings,
     // Whether C3Code's instructions replaced Claude Code's system prompt. Not the text.
@@ -299,8 +298,6 @@ const start = async (hello: BridgeHello) => {
       persistSession: false,
       sessionId,
       model: args.model,
-      maxBudgetUsd: 0.5,
-      maxTurns: MAX_TURNS,
       // No skill is listed to the model (the SDK's own switch; settingSources alone does not do it).
       skills: [],
       // The flag settings layer, which loads even with settingSources: [].

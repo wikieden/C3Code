@@ -9,7 +9,7 @@ import type { Agent, Event, Team } from "@c3code/contracts"
 import { evolve } from "./evolve.ts"
 import { emptyTeam } from "./team.ts"
 
-/** 30 minutes. Like the number of agents, this is not a spending cap. */
+/** The default, 30 minutes. Like the number of agents, this is not a spending cap. */
 export const MAX_WORK_MS = 30 * 60_000
 
 /**

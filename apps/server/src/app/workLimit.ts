@@ -17,6 +17,14 @@ import { TeamStore } from "./store/TeamStore.ts"
 
 const LOOK_EVERY_MS = 5_000
 
+/** The config's `workLimitMinutes` in milliseconds, the default when it is absent, or null when it cannot be used. */
+export const limitOf = (minutes: unknown): number | null => {
+  if (minutes === undefined) return MAX_WORK_MS
+  return typeof minutes === "number" && Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440
+    ? minutes * 60_000
+    : null
+}
+
 /** A look this much later than it should be means the Mac slept. */
 const SLEPT_MS = 30_000
 

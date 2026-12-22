@@ -15,7 +15,7 @@ import {
   workedBy,
 } from "@c3code/core"
 import { afterEach, describe, expect, it } from "vitest"
-import { awakeTime } from "../src/app/workLimit.ts"
+import { awakeTime, limitOf } from "../src/app/workLimit.ts"
 import { capabilitiesOf } from "../src/runtime/providers/index.ts"
 import { isAlive, pause, plan, task, World } from "./harness.ts"
 import { type HookWorld, setup } from "./hookWorld.ts"
@@ -182,6 +182,20 @@ const atWork = async (h: HookWorld) => {
   await h.hook("UserPromptSubmit", { prompt_id: "p1" })
   return h.w.untilTeam("the worker working", (t) => h.worker(t).activity?.state === "working")
 }
+
+describe("workLimitMinutes in the config", () => {
+  it.each([
+    [undefined, 30 * 60_000],
+    [1, 60_000],
+    [90, 90 * 60_000],
+    [1440, 24 * 60 * 60_000],
+    [0, null],
+    [1.5, null],
+    [1441, null],
+    ["60", null],
+    [null, null],
+  ])("%j is %j ms", (minutes, ms) => expect(limitOf(minutes)).toBe(ms))
+})
 
 describe("reaching the limit, on a running server", () => {
   let w: World | undefined

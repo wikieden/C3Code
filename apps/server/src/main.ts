@@ -53,7 +53,12 @@ interface Config {
   /** Tests only: the checkpoint budget (ms), and git's time limit for one call (ms). */
   readonly checkpointBudgetMs?: number
   readonly gitTimeoutMs?: number
-  /** Tests only: how long an agent may work without a break, instead of 30 minutes. */
+  /**
+   * How long an agent may work without a break, in minutes: a whole number from 1 to 1440.
+   * Default 30 (core's MAX_WORK_MS). It cannot be turned off: C3Code has no limit on cost.
+   */
+  readonly workLimitMinutes?: number
+  /** Tests only: the same in milliseconds, for limits under a minute. */
   readonly workLimitMs?: number
   /** ptyd's socket (O1); `<dataDir>/ptyd/ptyd.sock` when absent. Unix socket paths must be short. */
   readonly ptydSocket?: string
@@ -119,6 +124,14 @@ if (config.repo !== undefined) {
     console.error(`refusing to start: ${tooOld}`)
     process.exit(2)
   }
+}
+
+const limitMs = config.workLimitMs ?? WorkLimit.limitOf(config.workLimitMinutes)
+if (limitMs === null) {
+  console.error(
+    `refusing to start: workLimitMinutes in the config must be a whole number from 1 to 1440: ${JSON.stringify(config.workLimitMinutes)}`,
+  )
+  process.exit(2)
 }
 
 const access = config.terminal?.access ?? "full"
@@ -202,7 +215,7 @@ const runtimes = agentRuntimes(
 const gitMode = config.repo !== undefined && config.access === "worker-tools"
 
 const server = HttpRouter.serve(routes, { disableLogger: true }).pipe(
-  Layer.provide(WorkLimit.layer({ limitMs: config.workLimitMs })),
+  Layer.provide(WorkLimit.layer({ limitMs })),
   Layer.provide(supervisor),
   Layer.provide(Terminals.layer),
   Layer.provide(Running.layer),
