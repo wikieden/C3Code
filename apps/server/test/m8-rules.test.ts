@@ -105,6 +105,9 @@ describe("M8 automatic answers", () => {
       "cat CHANGES.md 2>&1; true",
       "cat src/config.js; echo ---; cat src/price.js; echo ---; git status --short; ls",
       // O8 run 3.
+      // The v0.1.1 run of 2026-12-22: refused, and the worker gave up.
+      'rg -n "MAX_ITEMS" src/config.js && cat src/config.js',
+      'rg -n "MAX_ITEMS|CURRENCY" src/config.js',
       "pwd && rg -n 'MAX_ITEMS|CURRENCY' src/config.js src/price.js && if [ -f CHANGES.md ]; then cat CHANGES.md; else echo 'CHANGES.md absent'; fi",
       "cat src/config.js; if [ -f CHANGES.md ]; then echo CHANGES_PRESENT; else echo CHANGES_ABSENT; fi",
       "test -f CHANGES.md || echo none",
@@ -124,6 +127,13 @@ describe("M8 automatic answers", () => {
       "rm src/config.js && git status --short",
       "echo hi > CHANGES.md",
       "rg --files `pwd`",
+      // Double quotes let the shell expand what is in them, and must not hide a second command.
+      'rg -n "$(rm src/config.js)" src/config.js',
+      'rg -n "`pwd`" src/config.js',
+      'rg -n "MAX" src/config.js; rm "src/config.js"',
+      `rg -n "a'b" src/config.js; rm x; echo "c"`,
+      'rg -n "a" src/config.js > "b"',
+      'rg -n \\"a; rm x; echo b\\"',
       "echo $HOME",
       "true && touch x",
       "if [ -f CHANGES.md ]; then sh x.sh; fi",

@@ -123,8 +123,12 @@ const REMOVES_OUTSIDE = new RegExp(
   `^(?:rm(?:\\s+-f)?|git\\s+rm(?:\\s+-f)?)(?:\\s+--)?\\s+(?:\\./)?${OUTSIDE_FILE.replace(".", "\\.")}$`,
 )
 
-/** `rg` that only lists or searches: flags, quoted globs or patterns, plain paths. */
-const RG = /^rg(?!.*\s--pre)(?:\s+-{1,2}[\w-]+(?:\s+'[^'$`]*')?)*(?:\s+'[^'$`]*')?(?:\s+[\w./-]+)*$/
+/**
+ * `rg` that only lists or searches: flags, quoted globs or patterns, plain paths. Double quotes too
+ * (v0.1.1 run: `rg -n "MAX_ITEMS" src/config.js`), with nothing in them that the shell expands.
+ */
+const RG =
+  /^rg(?!.*\s--pre)(?:\s+-{1,2}[\w-]+(?:\s+(?:'[^'$`]*'|"[^"$`\\]*"))?)*(?:\s+(?:'[^'$`]*'|"[^"$`\\]*"))?(?:\s+[\w./-]+)*$/
 
 /**
  * `echo` of a plain separator, quoted or not, which workers put between reads; `true` (run 5);
@@ -137,8 +141,15 @@ const PRINTF = /^printf(?:\s+(?:'[^'$`]*'|"[^"$`\\]*"))+$/
 const KEYWORD = /^(?:if|then|else|elif)\s+/
 const TESTS_FILE = /^(?:\[\s+(?:!\s+)?-[defrs]\s+[\w./-]+\s+\]|test\s+(?:!\s+)?-[defrs]\s+[\w./-]+|fi)$/
 
-/** In single quotes these mean nothing to the shell, such as the | in `rg 'MAX_ITEMS|CURRENCY'`. */
-const maskQuoted = (command: string) => command.replace(/'[^'"$`\n]*'/g, (quoted) => quoted.replace(/[|<>&;]/g, "_"))
+/**
+ * In quotes these mean nothing to the shell, such as the | in `rg 'MAX_ITEMS|CURRENCY'`. Double
+ * quotes count only when the command has no backslash, which could end or start them elsewhere;
+ * text the shell would expand in them (`$`, a backtick) is refused by `readsOnly`.
+ */
+const maskQuoted = (command: string) =>
+  command.replace(command.includes("\\") ? /'[^'"$`\n]*'/g : /'[^'\n]*'|"[^"\n]*"/g, (quoted) =>
+    quoted.replace(/[|<>&;]/g, "_"),
+  )
 
 /**
  * M8 runs 1–3: workers chain reads with `&&` or `;`, sometimes with the removal of the outside
