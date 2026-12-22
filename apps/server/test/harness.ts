@@ -264,11 +264,15 @@ export class World {
   }
 
   /** Waits until the saved team matches. */
-  untilTeam(what: string, check: (team: Team) => boolean) {
-    return this.until(what, async () => {
-      const team = await this.team()
-      return check(team) ? team : null
-    })
+  untilTeam(what: string, check: (team: Team) => boolean, timeoutMs?: number) {
+    return this.until(
+      what,
+      async () => {
+        const team = await this.team()
+        return check(team) ? team : null
+      },
+      timeoutMs,
+    )
   }
 
   log(): ReadonlyArray<LogEntry> {

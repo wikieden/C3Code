@@ -84,6 +84,49 @@ const REWORK_INSTRUCTIONS = {
   user: "You delivered this task before, and your folder still holds that work. The user sent it back: note says what to change. Make that change in the files now, even if goal or doneWhen says something else: note wins. Then submit your result.",
   lead: "You delivered this task before, and your folder still holds that work. The lead sent it back: note says what to change. Make that change in the files now. If note goes against goal or doneWhen, which the user approved, ask the lead first. Then submit your result.",
 }
+/**
+ * What the user decided after approving the goal: each task they sent back, and each question
+ * they answered, oldest first. In a passing real run (2026-12-22) the user had a file removed
+ * that the goal asked for; the reviewer was not told and reported the file as missing, and the
+ * worker's next rework asked about it again.
+ */
+type UserDecision = { readonly taskId: string | null } & (
+  | { readonly sentBack: string | undefined }
+  | { readonly question: string; readonly answer: string }
+)
+const userDecisions = (team: Team, taskId?: string): ReadonlyArray<UserDecision> =>
+  // The lead is told each of them, in order.
+  team.messages
+    .filter((m) => m.to === "lead" && (m.kind === "rework" || m.kind === "answer"))
+    .flatMap((m): ReadonlyArray<UserDecision> => {
+      const body = m.body as { readonly taskId?: string; readonly note?: string; readonly questionId?: string }
+      if (m.kind === "rework") return [{ taskId: body.taskId ?? null, sentBack: body.note }]
+      const question = team.questions.find((q) => q.id === body.questionId)
+      if (question?.answer?.by !== "user") return []
+      const asked = own(team.agents, question.agentId)?.taskId ?? null
+      return [{ taskId: asked, question: question.escalation ?? question.text, answer: question.answer.text }]
+    })
+    .filter((d) => taskId === undefined || d.taskId === taskId)
+
+const DECISIONS_NOTE =
+  "The user decided these after approving the goal, oldest first. They still hold, even where the goal or a task's doneWhen says something else; a later one wins over an earlier one."
+/** Told with an earlier decision to a worker whose task is sent back again. */
+const REWORK_DECISIONS_NOTE = {
+  user: `${DECISIONS_NOTE} rework.note is the user's newest decision, so it wins over all of them. Do not ask again about what they settle.`,
+  lead: `${DECISIONS_NOTE} If rework.note goes against one of them, ask the lead first. Do not ask again about what they settle.`,
+}
+const REVIEW_DECISIONS_NOTE = `${DECISIONS_NOTE} Review the work against the goal as they changed it: work that follows them is not an issue.`
+
+/** `decisions` and what they mean, or nothing when the user has decided nothing yet. */
+const withDecisions = (decisions: ReadonlyArray<UserDecision>, decisionsNote: string) =>
+  decisions.length === 0 ? {} : { decisions, decisionsNote }
+
+const reviewRequest = (team: Team) => ({
+  goal: team.goal,
+  results: team.results,
+  ...withDecisions(userDecisions(team), REVIEW_DECISIONS_NOTE),
+})
+
 /** O8: told to the lead when a conflict rework comes back with conflict markers. */
 export const UNRESOLVED_NOTE =
   "The worker delivered this task with conflict markers still in these files, so it was not merged. Propose a resolution again, with the exact result each conflicting line must have. The user decides."
@@ -273,7 +316,7 @@ const decideAgent = (team: Team, agent: Agent, command: AgentCommand, context: D
         capabilities: context.capabilities(approved.reviewer),
         ...(team.approved?.inTerminal?.reviewer === true ? { runtime: "terminal" as const } : {}),
       })
-      draft.message("reviewer", "review-request", { goal: team.goal, results: team.results })
+      draft.message("reviewer", "review-request", reviewRequest(team))
       return accept(draft.events, { agentId: "reviewer" })
     }
     case "AskLead": {
@@ -380,6 +423,7 @@ const rework = (team: Team, draft: Draft, taskId: string, note: string, by: "lea
   // A "task" message, so the worker starts on it as on its first task.
   draft.message(worker.id, "task", {
     ...contract,
+    ...withDecisions(userDecisions(team, taskId), REWORK_DECISIONS_NOTE[by]),
     rework: {
       number: git.reworks + 1,
       note,
@@ -503,7 +547,7 @@ const continueBody = (team: Team, agent: Agent, relaunch: boolean): unknown => {
     }
   }
   if (agent.role === "reviewer") {
-    return { ...intro, goal: team.goal, results: team.results, ...(fresh ? { plan: team.approved?.plan ?? null } : {}) }
+    return { ...intro, ...reviewRequest(team), ...(fresh ? { plan: team.approved?.plan ?? null } : {}) }
   }
   const contract: TaskContract | undefined = team.approved?.plan.tasks.find((t) => t.taskId === agent.taskId)
   // Approved before the stop, but not seen to finish: the agent must ask again (M3 plan 3.5).
@@ -512,6 +556,7 @@ const continueBody = (team: Team, agent: Agent, relaunch: boolean): unknown => {
     ...intro,
     contract,
     questions: team.questions.filter((q) => q.agentId === agent.id),
+    ...(fresh && agent.taskId !== null ? withDecisions(userDecisions(team, agent.taskId), DECISIONS_NOTE) : {}),
     ...(uncertain.length > 0
       ? {
           uncertainActions: uncertain.map((a) => a.request),
@@ -1148,7 +1193,7 @@ const decideGitSystem = (team: Team, command: Exclude<Command, AgentCommand>): D
       const reviewer = own(team.agents, "reviewer")
       // M8 run 5: the lead asked for the review when every task had a result, and reworks
       // followed. A request the reviewer has not been sent yet gets the results as they are now.
-      const request = { goal: team.goal, results: team.results }
+      const request = reviewRequest(team)
       for (const m of team.messages) {
         const waiting = m.delivery === "queued" || m.delivery === "unsent"
         if (m.to === "reviewer" && m.kind === "review-request" && waiting && !same(m.body, request)) {
@@ -1160,7 +1205,7 @@ const decideGitSystem = (team: Team, command: Exclude<Command, AgentCommand>): D
         draft.add({ _tag: "ReviewRequested" })
         if (team.status === "active") {
           draft.add({ _tag: "AgentRelaunchRequested", agentId: reviewer.id })
-          draft.message(reviewer.id, "review-request", { goal: team.goal, results: team.results })
+          draft.message(reviewer.id, "review-request", request)
         }
       }
       return accept(draft.events)
