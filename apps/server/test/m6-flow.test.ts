@@ -104,6 +104,11 @@ describe("M6 criterion 5: files outside the scope", () => {
     expect(again.git!.reworks).toBe(1)
     const reworked = world.log().filter((e) => e.role === "worker" && e.event === "turn")
     expect(JSON.stringify(reworked.at(-1)?.data)).toContain("stay inside src/api")
+    // The goal may still ask for what the user sent back, so the worker is told which one wins.
+    const sent = again.messages.findLast((m) => m.to === "w-api" && m.kind === "task")!
+    expect(sent.body).toMatchObject({
+      rework: { instructions: expect.stringMatching(/The user sent it back.*note wins/) },
+    })
     // M8: the lead is told that the user sent the task back, and why.
     expect(again.messages.filter((m) => m.to === "lead" && m.kind === "rework").map((m) => m.body)).toEqual([
       { taskId: "api", by: "user", note: "stay inside src/api", number: 1, conflict: false },
@@ -413,6 +418,11 @@ describe("M6 criterion 8: review and rework", () => {
         : null,
     )
     expect(stale.git!.reworks).toBe(1)
+    // The lead's note does not win over the goal, which the user approved.
+    const sent = stale.messages.findLast((m) => m.to === "w-api" && m.kind === "task")!
+    expect(sent.body).toMatchObject({
+      rework: { instructions: expect.stringMatching(/The lead sent it back.*ask the lead first/) },
+    })
     const early = await world.user({ _tag: "SaveResult", branch: "early", newFiles: stale.git!.merge.newFiles })
     expect(early.body.rejected).toMatch(/no current review/)
 

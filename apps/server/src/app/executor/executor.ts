@@ -52,6 +52,14 @@ export const REDOABLE: ReadonlySet<Intent["_tag"]> = new Set([
  * begun checks the state again, as every step does.
  */
 export const LAUNCH_BOUND: ReadonlySet<Intent["_tag"]> = new Set(["SendTurn", "AnswerApproval", "FinishLaunch"])
+/**
+ * O3: of those, the ones carried out again when the launch outlived the restart (a terminal
+ * ptyd holds). Each checks the state first, so one that had already happened does nothing.
+ * Retired, they were never asked for again: the agent sat idle beside its waiting messages, or
+ * was never ended, so its work was never recorded (found by O8's restart test).
+ */
+export const goesOnWith = (intent: Intent, kept: ReadonlySet<string>): boolean =>
+  (intent._tag === "SendTurn" || intent._tag === "FinishLaunch") && kept.has(intent.launchId)
 export const LAUNCH_BOUND_ONCE_BEGUN: ReadonlySet<Intent["_tag"]> = new Set(["StartLaunch", "StopLaunch"])
 
 /**

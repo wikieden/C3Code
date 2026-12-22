@@ -19,8 +19,12 @@ export const open = async (page: Page, scene: string, delay = 0, timeout = 5_000
 
 export const errorsOf = (page: Page) => {
   const errors: Array<string> = []
-  page.on("pageerror", (e) => errors.push(e.message))
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()))
+  // Where it came from too: a message alone can be as short as "Error".
+  page.on("pageerror", (e) => errors.push(`page: ${e.stack ?? e.message}`))
+  page.on("console", (m) => {
+    const { url, lineNumber, columnNumber } = m.location()
+    if (m.type() === "error") errors.push(`console: ${m.text()} (${url}:${lineNumber}:${columnNumber})`)
+  })
   return errors
 }
 

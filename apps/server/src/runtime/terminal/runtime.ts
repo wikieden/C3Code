@@ -36,6 +36,7 @@ import { makeWorktree } from "../worktree.ts"
 import { realOrSame } from "./hooks.ts"
 import { pasteReady, pasteSteps, typePaste } from "./paste.ts"
 import type { TerminalProgram } from "./program.ts"
+import { watchedOutput } from "./output.ts"
 
 export interface TerminalRuntimeOptions {
   /** The CLI to start for each provider whose agents may run in a terminal. */
@@ -181,6 +182,7 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
       host.ended({ type: "ended", teamId: target.teamId, agentId: target.agentId, launch: target.launch })
     }
 
+    const output = watchedOutput(watch.output)
     // One connection, made when first needed. Every launch here is attached to it, so its exit
     // arrives here. If ptyd goes away, every launch is reported ended: the process check that
     // follows says whether its programs still run, and nothing is started again by itself.
@@ -191,7 +193,7 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
       pending ??= (startIfNone ? terminals.connect() : terminals.find())
         .then((c) => {
           if (c === null) return null
-          c.onOutput((terminalId, _, data) => watch.output(terminalId, data))
+          c.onOutput((terminalId, _, data) => output.live(terminalId, data))
           c.onExit((terminalId) => {
             exits.add(terminalId)
             report(terminalId)
@@ -300,7 +302,7 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
       const opened = yield* Effect.promise(async () => {
         try {
           const to = (await connect(true))!
-          const info = await to.open({
+          await to.open({
             terminalId: launchId,
             file: program.command,
             args,
@@ -310,7 +312,8 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
             rows: ROWS,
           })
           // Attached, so its exit and its status reports come here.
-          return (await to.attach(launchId, info.end)).terminal
+          // From the very start: it may have printed something before `open` answered.
+          return await output.attach(to, launchId, 0)
         } catch {
           return null
         }
@@ -473,7 +476,7 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
           const launch: Launch = { launchId: agent.launchId!, pid: agent.pid, startTime: agent.startTime }
           running.set(launch.launchId, { teamId, agentId: agent.id, launch, program: definitionOf(agent)! })
           try {
-            await to.attach(launch.launchId, info.end)
+            await output.attach(to, launch.launchId, info.end)
             kept.push(launch.launchId)
             // Its hooks read this file on every call, so they find this server from now on.
             hook(teamId, agent, launch.launchId, definitionOf(agent)!, startedWith(agent))

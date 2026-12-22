@@ -75,6 +75,15 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  */
 const CONFLICT_INSTRUCTIONS =
   "The files in conflictFiles now hold this task's work merged with the other tasks' work, with conflict markers (<<<<<<<, =======, >>>>>>>). Edit each of them now: make the conflicting lines as note says, and remove every marker line. The user chose what note says, so where goal or doneWhen says something else, note wins. Change nothing else. Then submit your result. C3Code does not take it while markers are left."
+/**
+ * Told to the worker with any other rework. In the next real run the note said to remove a file
+ * that the goal still asked for, and the worker submitted again without changing anything. The
+ * user's note wins over the goal; the lead's does not, because the user approved the goal.
+ */
+const REWORK_INSTRUCTIONS = {
+  user: "You delivered this task before, and your folder still holds that work. The user sent it back: note says what to change. Make that change in the files now, even if goal or doneWhen says something else: note wins. Then submit your result.",
+  lead: "You delivered this task before, and your folder still holds that work. The lead sent it back: note says what to change. Make that change in the files now. If note goes against goal or doneWhen, which the user approved, ask the lead first. Then submit your result.",
+}
 /** O8: told to the lead when a conflict rework comes back with conflict markers. */
 export const UNRESOLVED_NOTE =
   "The worker delivered this task with conflict markers still in these files, so it was not merged. Propose a resolution again, with the exact result each conflicting line must have. The user decides."
@@ -376,7 +385,7 @@ const rework = (team: Team, draft: Draft, taskId: string, note: string, by: "lea
       note,
       review,
       conflictFiles: files,
-      ...(files.length === 0 ? {} : { instructions: CONFLICT_INSTRUCTIONS }),
+      instructions: files.length === 0 ? REWORK_INSTRUCTIONS[by] : CONFLICT_INSTRUCTIONS,
     },
   })
   // M8 run 2: the lead was not told and called the user's rework one "nobody asked for".
