@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect"
 import { existsSync, mkdirSync } from "node:fs"
 import { join, relative, resolve } from "node:path"
 import { Rejected, type Team, type Unapproved } from "@c3code/contracts"
-import { hasEnded, own } from "@c3code/core"
+import { directInspection, hasEnded, own } from "@c3code/core"
 import { mergeable, outsideScope, taskGit, teamRef, wantedMerge, workerOf } from "@c3code/core/git"
 import { CHECKPOINT_BUDGET_MS, launchOf, type Executor } from "../executor/executor.ts"
 import type { AgentRuntime, GitPort, ProcessPort } from "../ports.ts"
@@ -68,8 +68,9 @@ export const makeGitSteps = (
   /** Plan 2.2: reads the repository for the plan waiting for approval. */
   const inspect = Effect.fnUntraced(function* (teamId: string, version: number) {
     const team = yield* load(teamId)
-    if (repo === undefined || team.pending?.version !== version) return false
-    const found = yield* promise(() => git.inspectRepo(repo, team.pending!.plan.tasks))
+    const plan = team.pending?.version === version ? team.pending.plan : null
+    if (repo === undefined || (plan === null && directInspection(team) !== version)) return false
+    const found = yield* promise(() => git.inspectRepo(repo, plan?.tasks ?? []))
     yield* system(teamId, { _tag: "RecordInspection", version, ...found })
     return true
   })

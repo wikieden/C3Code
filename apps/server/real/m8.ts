@@ -963,7 +963,9 @@ export const runM8 = async (options: M8Options): Promise<M8Result> => {
         (r) => r.agent_id === agentId && r.direction === "command-call" && JSON.parse(String(r.text)).tool === tool,
       )
     const missing = tagged(events, "AgentRequested").filter(
-      (e) => !used(e.agentId, { lead: "propose_plan", worker: "submit_result", reviewer: "submit_review" }[e.role]),
+      (e) =>
+        e.role !== "solo" &&
+        !used(e.agentId, { lead: "propose_plan", worker: "submit_result", reviewer: "submit_review" }[e.role]),
     )
     check(
       "c3code-command",

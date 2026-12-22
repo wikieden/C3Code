@@ -97,6 +97,7 @@ export const ROLE_COMMANDS: Readonly<Record<Role, ReadonlyArray<AgentCommand["_t
   lead: ["ProposePlan", "AssignTask", "AnswerQuestion", "AskUser", "StartReview", "RequestRework", "ProposeResolution"],
   worker: ["AskLead", "SubmitResult", "ReportProgress"],
   reviewer: ["SubmitReview"],
+  solo: [],
 }
 
 /** MCP tool names and the command each one sends. */

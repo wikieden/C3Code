@@ -1,6 +1,6 @@
 /** E1–E8 with a real server and real agent processes. The agents are still simulated. */
 import { execFile } from "node:child_process"
-import { readdirSync, readFileSync, statSync } from "node:fs"
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import type { Team } from "@c3code/core"
@@ -80,6 +80,8 @@ describe.each(providers)("E2: a turn C3Code did not start (%s)", (provider) => {
     world = new World({ plan: plan([task("api")]), behavior: { lead: { ownTurn: true } } })
     await world.start()
     await world.user({ _tag: "CreateTeam", goal: "build", lead: provider })
+    await world.untilTeam("the first turn's end", (t) => t.pending !== null && t.agents.lead?.turn === null)
+    writeFileSync(`${world.logPath}.own-turn`, "")
     const team = await untilStopped()
     expect(faults(team)).toEqual(["lead:unexpected-turn"])
     // The plan is still the one from the turn C3Code started.

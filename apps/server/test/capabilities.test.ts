@@ -120,12 +120,12 @@ describe("criterion 5: the rules follow declarations", () => {
     expect(propose(LEADER)._tag).toBe("Accepted")
   })
 
-  it("dsh, as declared, is a worker only (v0.1 decision 4)", () => {
+  it("dsh, as declared, is a worker (v0.1 decision 4), or alone on a direct task (v0.1.2)", () => {
     const real = { capabilities: capabilitiesOf() }
     const created = decide(emptyTeam, user, { _tag: "CreateTeam", goal: "g", lead: "dsh" }, real)
     expect(created).toMatchObject({ _tag: "Rejected", reason: "dsh cannot be the lead" })
     expect(real.capabilities("dsh")).toMatchObject({
-      roles: ["worker"],
+      roles: ["worker", "solo"],
       gateStrength: "cooperative",
       resumesSession: false,
     })

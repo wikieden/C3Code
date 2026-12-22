@@ -168,6 +168,15 @@ export const UserCommand = Schema.Union([
   /** `leadRuntime` (O5-3): absent means "chat". "terminal" only for a provider that can run in one here. */
   Schema.TaggedStruct("CreateTeam", { goal: Text, lead: Provider, leadRuntime: Schema.optionalKey(AgentRuntimeKind) }),
   /**
+   * v0.1.2: a direct task: the user works with one agent, with no lead, plan or review. The agent
+   * starts at once, in a worktree of the checkout's HEAD. `runtime`: absent means "chat".
+   */
+  Schema.TaggedStruct("StartDirect", {
+    task: Text,
+    provider: Provider,
+    runtime: Schema.optionalKey(AgentRuntimeKind),
+  }),
+  /**
    * `acknowledged`: every kind of warning shown for this version (M6). Needed only when there are some.
    * `providers` (M7): another agent for some tasks, by task id. Only when approving; each
    * must be able to work. The plan the team works to is the one with these agents.
@@ -183,7 +192,10 @@ export const UserCommand = Schema.Union([
   }),
   Schema.TaggedStruct("AnswerUserQuestion", { questionId: Id, text: Text }),
   Schema.TaggedStruct("SendToLead", { text: Text }),
-  /** M7: a message straight to a worker or the reviewer. The lead gets the same text, marked as sent to that agent. */
+  /**
+   * M7: a message straight to a worker or the reviewer. The lead gets the same text, marked as sent
+   * to that agent. In a direct task: the next message to its agent.
+   */
   Schema.TaggedStruct("SendToAgent", { agentId: Id, text: Text }),
   Schema.TaggedStruct("ResendMessage", { messageId: Id }),
   /** M7: change a message of the user's that has not started to be sent (queued or unsent). */
@@ -577,7 +589,14 @@ const launch = { agentId: Id, launchId: Schema.String }
 
 /** Stored events. An unknown event or field stops replay (decoding rule 5). */
 export const Event = Schema.Union([
-  Schema.TaggedStruct("TeamCreated", { goal: Text, lead: Provider, leadRuntime: Schema.optionalKey(AgentRuntimeKind) }),
+  Schema.TaggedStruct("TeamCreated", {
+    goal: Text,
+    /** In a direct task: its one agent. */
+    lead: Provider,
+    leadRuntime: Schema.optionalKey(AgentRuntimeKind),
+    /** v0.1.2: absent means a team with a lead. */
+    mode: Schema.optionalKey(Schema.Literal("direct")),
+  }),
   Schema.TaggedStruct("AgentRequested", {
     agentId: Id,
     role: Role,

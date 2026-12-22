@@ -11,11 +11,20 @@ export interface FakeCall {
   readonly args: Readonly<Record<string, unknown>>
 }
 
-export type Role = "lead" | "worker" | "reviewer"
+export type Role = "lead" | "worker" | "reviewer" | "solo"
 
 /** The role, from the C3Code tools the agent was given. */
 export const roleOf = (tools: ReadonlyArray<string>): Role =>
-  tools.includes("propose_plan") ? "lead" : tools.includes("ask_lead") ? "worker" : "reviewer"
+  tools.length === 0
+    ? "solo"
+    : tools.includes("propose_plan")
+      ? "lead"
+      : tools.includes("ask_lead")
+        ? "worker"
+        : "reviewer"
+
+/** What the agent of a direct task says each turn: what it was told, so a test can read it. */
+export const heard = (text: string) => `Heard: ${text}`
 
 /** The numbered messages in a turn's text: `1. [kind] {json}`. */
 export const messagesIn = (text: string): ReadonlyArray<{ readonly kind: string; readonly body: any }> =>

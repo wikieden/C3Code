@@ -11,6 +11,9 @@ import type { makeGit } from "../infra/git/runner.ts"
 
 type Git = ReturnType<typeof makeGit>
 
+/** The roles that change files, each in a worktree of its own. */
+export const worksInWorktree = (agent: Agent) => agent.role === "worker" || agent.role === "solo"
+
 /**
  * A detached worktree of the repository (M6 decision 7). A relaunch reuses it, with the
  * work so far. With the Git layer, every worktree starts from the team's start commit,

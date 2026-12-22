@@ -30,7 +30,7 @@ import { randomUUID } from "node:crypto"
 import { mkdirSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { makeMcpClient } from "../../sim/mcp.ts"
-import { callsFor, delayFor, roleOf, stepsFor } from "./fake-role.ts"
+import { callsFor, delayFor, heard, roleOf, stepsFor } from "./fake-role.ts"
 
 const BUILTIN = ["cc-plugin-agents-md", "cc-plugin-privacy", "cc-plugin-plugin-authoring", "cc-plugin-verbs"]
 
@@ -263,7 +263,10 @@ export const query = ({ prompt, options }: { prompt: AsyncIterable<SDKUserMessag
     }
     replies.push({
       type: "assistant",
-      message: { role: "assistant", content: [{ type: "text", text: "Done for this turn." }] },
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: role === "solo" ? heard(text) : "Done for this turn." }],
+      },
       parent_tool_use_id: null,
       uuid: randomUUID(),
       session_id,

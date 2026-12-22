@@ -59,6 +59,45 @@
                   "_tag": {
                     "type": "string",
                     "enum": [
+                      "StartDirect"
+                    ]
+                  },
+                  "task": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "sim-a",
+                      "sim-b",
+                      "claude",
+                      "codex",
+                      "dsh"
+                    ]
+                  },
+                  "runtime": {
+                    "type": "string",
+                    "enum": [
+                      "chat",
+                      "terminal"
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "task",
+                  "provider"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
                       "DecidePlan"
                     ]
                   },
@@ -660,6 +699,12 @@
                   "chat",
                   "terminal"
                 ]
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "direct"
+                ]
               }
             },
             "required": [
@@ -686,7 +731,8 @@
                 "enum": [
                   "lead",
                   "worker",
-                  "reviewer"
+                  "reviewer",
+                  "solo"
                 ]
               },
               "provider": {
@@ -751,7 +797,8 @@
                       "enum": [
                         "lead",
                         "worker",
-                        "reviewer"
+                        "reviewer",
+                        "solo"
                       ]
                     }
                   }
@@ -3585,6 +3632,12 @@
                       "chat",
                       "terminal"
                     ]
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "direct"
+                    ]
                   }
                 },
                 "required": [
@@ -3611,7 +3664,8 @@
                     "enum": [
                       "lead",
                       "worker",
-                      "reviewer"
+                      "reviewer",
+                      "solo"
                     ]
                   },
                   "provider": {
@@ -3676,7 +3730,8 @@
                           "enum": [
                             "lead",
                             "worker",
-                            "reviewer"
+                            "reviewer",
+                            "solo"
                           ]
                         }
                       }
@@ -6502,6 +6557,12 @@
               "exists": {
                 "type": "boolean"
               },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "direct"
+                ]
+              },
               "goal": {
                 "type": "string"
               },
@@ -6766,7 +6827,8 @@
                       "enum": [
                         "lead",
                         "worker",
-                        "reviewer"
+                        "reviewer",
+                        "solo"
                       ]
                     },
                     "provider": {
@@ -6960,7 +7022,8 @@
                             "enum": [
                               "lead",
                               "worker",
-                              "reviewer"
+                              "reviewer",
+                              "solo"
                             ]
                           }
                         }
@@ -8712,7 +8775,8 @@
               "enum": [
                 "lead",
                 "worker",
-                "reviewer"
+                "reviewer",
+                "solo"
               ]
             }
           }
@@ -8782,7 +8846,8 @@
                   "enum": [
                     "lead",
                     "worker",
-                    "reviewer"
+                    "reviewer",
+                    "solo"
                   ]
                 }
               }

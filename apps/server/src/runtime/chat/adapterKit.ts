@@ -2,7 +2,7 @@
  * Shared by every adapter: the start message, the signals C3Code understands,
  * and small helpers for reading one JSON message per line.
  */
-import { type ApprovalRequest, type FaultReason, REQUEST_TEXT_MAX } from "@c3code/contracts"
+import { type ApprovalRequest, type FaultReason, REQUEST_TEXT_MAX, type Role } from "@c3code/contracts"
 import type { AgentSignal } from "../../app/ports.ts"
 
 /**
@@ -68,7 +68,8 @@ export type { AgentSignal }
 export interface Adapter {
   readonly hello: (hello: Hello) => string
   /** Records the turn before its text is sent, so a fast reply is never unexpected. */
-  readonly turn: (turnId: string, input: unknown) => string
+  /** `role`: how the messages are written for it (prompts.ts); absent: as for a team's agents. */
+  readonly turn: (turnId: string, input: unknown, role?: Role) => string
   readonly decode: (line: string) => ReadonlyArray<AgentSignal>
   /**
    * The reply to an `ask`. The adapter remembers what was approved, so an action that

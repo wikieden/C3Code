@@ -32,7 +32,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join } from "node:path"
 import { createInterface } from "node:readline"
 import { makeMcpClient } from "../../sim/mcp.ts"
-import { callsFor, delayFor, roleOf, stepsFor } from "./fake-role.ts"
+import { callsFor, delayFor, heard, roleOf, stepsFor } from "./fake-role.ts"
 
 const codexHome = process.env.CODEX_HOME ?? ""
 // As Codex: an empty home folder has no config.toml.
@@ -197,7 +197,7 @@ const runTurn = async (id: string, params: any) => {
   if (mode === "fake-r2-poll" && role === "worker" && plannedCalls.some((c) => c.tool === "submit_result"))
     setTimeout(() => void mcp?.call("ask_lead", { requestId: `fake-${++calls}`, text: "Any news?" }), 800)
   notify("item/agentMessage/delta", { threadId, turnId, itemId: "a1", delta: "Proposed." })
-  item("item/completed", { type: "agentMessage", id: "a1", text: "Proposed the plan." })
+  item("item/completed", { type: "agentMessage", id: "a1", text: role === "solo" ? heard(text) : "Proposed the plan." })
   const usage = {
     inputTokens: 1200,
     cachedInputTokens: 0,

@@ -4,7 +4,7 @@
  */
 import { execSync, spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 import { createInterface } from "node:readline"
 import { makeMcpClient } from "./mcp.ts"
@@ -367,7 +367,8 @@ const act = (when: string) => {
 
 /** A turn C3Code did not start, like one a finished background task could trigger. */
 const runOwnTurn = async () => {
-  await pause(200)
+  // The test writes this file once the server has recorded the end of the first turn.
+  while (!existsSync(`${script.log}.own-turn`)) await pause(20)
   await act("before")
   const providerId = randomUUID()
   if (format === "sim-a") write({ event: "result", subtype: "success", answers: [], origin: "task-notification" })
@@ -416,6 +417,8 @@ const runTurn = async (id: string, input: ReadonlyArray<Incoming>) => {
     for (const message of input) {
       if (hello.role === "lead") await lead(message)
       else if (hello.role === "worker") await worker(message)
+      // A direct task: its steps with the task, and nothing to submit.
+      else if (hello.role === "solo") await (message.kind === "goal" ? doWork() : undefined)
       else {
         if (behavior().work !== undefined) await doWork()
         const comments = behavior().reviewComments

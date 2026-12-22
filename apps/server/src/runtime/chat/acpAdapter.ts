@@ -67,9 +67,9 @@ export const acp = ({ access }: AdapterOptions = { access: "none" }): Adapter =>
         access: h.access ?? "none",
         instructions: instructionsFor(h.role as Role, h.access),
       }),
-    turn: (turnId, input) => {
+    turn: (turnId, input, role) => {
       current = turnId
-      return line({ kind: "turn", turnId, text: turnText(input) })
+      return line({ kind: "turn", turnId, text: turnText(input, role) })
     },
     // ACP has no field for a note: it goes as a message in the next turn (DENY_NOTE_IN_REPLY).
     answer: (key, approve) => {
