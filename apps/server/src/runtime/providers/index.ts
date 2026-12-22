@@ -26,7 +26,7 @@ const simCapabilities = (denyNoteInReply: boolean): Capabilities => ({
   approvalKinds: ["command", "file-change"],
   denyNoteInReply,
   gateStrength: "full",
-  roles: ["lead", "worker", "reviewer"],
+  roles: ["lead", "worker", "reviewer", "solo"],
 })
 
 /**

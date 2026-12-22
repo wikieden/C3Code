@@ -42,7 +42,12 @@ const withoutKey = <A>(record: Readonly<Record<string, A>>, key: string): Record
 export const evolve = (team: Team, event: Event): Team => {
   switch (event._tag) {
     case "TeamCreated":
-      return { ...team, exists: true, goal: event.goal }
+      return {
+        ...team,
+        exists: true,
+        goal: event.goal,
+        ...(event.mode === undefined ? {} : { mode: event.mode }),
+      }
     case "AgentRequested":
       return {
         ...team,

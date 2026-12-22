@@ -169,7 +169,9 @@ const statusText = (team: Team, agentId: string): string => {
   if (agent === undefined) return "C3Code does not know this agent."
   const lines: Array<string> = []
   const task = agent.taskId === null ? undefined : team.approved?.plan.tasks.find((t) => t.taskId === agent.taskId)
-  if (task !== undefined) {
+  if (agent.role === "solo") {
+    lines.push(`The user's task: ${team.goal}`)
+  } else if (task !== undefined) {
     lines.push(`Your task (${task.taskId}): ${task.goal}`)
     lines.push(`Scope: ${task.scope.join(", ")}`)
     lines.push(`Done when: ${task.doneWhen}`)

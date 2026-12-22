@@ -35,6 +35,7 @@ export const ROLE_NAME: Readonly<Record<Role, string>> = {
   lead: "主 agent",
   worker: "执行 agent",
   reviewer: "审阅 agent",
+  solo: "单个 agent",
 }
 
 /** The ten states of ui-design 4.2, plus "stopping" and, for a terminal agent, "idle" (O4). */
@@ -689,6 +690,7 @@ const PROCESS_DETAIL_ZH: Record<ProcessDetailId, string> = {
   notChecked: "无法检查这次启动的进程",
   noProgram: "这台电脑上没有为它配置程序",
   noWorktree: "没能建立它的 worktree",
+  repoRefused: "C3Code 不能用这个仓库",
   noTerminal: "没能在终端里启动它的程序",
   tooLong: "任务太长，放不进程序的命令行",
 }

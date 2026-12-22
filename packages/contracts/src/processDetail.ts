@@ -13,6 +13,8 @@ export const PROCESS_DETAIL = {
   notChecked: "could not check this launch's processes",
   noProgram: "no program is configured for this provider",
   noWorktree: "could not create the worktree",
+  /** v0.1.2, a direct task: `git.inspection.refused` says why. */
+  repoRefused: "the repository cannot be used",
   /** O3: ptyd could not start the program in a terminal. */
   noTerminal: "could not start the program in a terminal",
   /** O3: the first turn did not fit on the program's command line. */

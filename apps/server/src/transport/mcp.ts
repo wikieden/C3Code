@@ -113,10 +113,9 @@ const RoleTools = McpServer.visibility(
     return ({ method, requestContext, target }: McpServer.MiddlewareOptions) =>
       Effect.map(CurrentAgent, (agent) => {
         const command = own(TOOL_COMMANDS, target)
+        // Asked for each tool, also for a role that has none (solo): listing them is what shows it connected.
+        if (method === "tools/list") connections.seen.set(agent.launchId, requestContext.protocolVersion)
         const visible = command !== undefined && ROLE_COMMANDS[agent.role].includes(command)
-        if (visible && method === "tools/list") {
-          connections.seen.set(agent.launchId, requestContext.protocolVersion)
-        }
         return visible
       })
   }),

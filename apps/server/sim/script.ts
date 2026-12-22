@@ -23,7 +23,8 @@ export interface Behavior {
   readonly ready?: "never" | "failed" | "claimed" | "extra-tool" | "missing-tool" | "wrong-session"
   /** How the first turn ends, without doing any work. "refused" means it never starts (sim-b only). */
   readonly firstTurn?: "failed" | "interrupted" | "refused"
-  /** Lead: after the first turn, start a turn by itself and try to change the plan before, during and after it. */
+  /** Lead: after the first turn, start a turn by itself and try to change the plan before, during and after it.
+   * It waits for the file `<log>.own-turn`. */
   readonly ownTurn?: boolean
   /** Send this line during the first turn. TOKEN is replaced with the real token. */
   readonly rawLine?: string

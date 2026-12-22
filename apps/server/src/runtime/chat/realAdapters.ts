@@ -56,7 +56,8 @@ import { CODEX_LISTINGS, CODEX_OWN_SERVER } from "../providers/codex.ts"
 const unexpectedTurn = fault("unexpected-turn")
 const forbidden = fault("forbidden-action")
 
-const turn = (turnId: string, input: unknown) => line({ kind: "turn", turnId, text: turnText(input) })
+const turn = (turnId: string, input: unknown, role?: Role) =>
+  line({ kind: "turn", turnId, text: turnText(input, role) })
 const helloWith =
   (web: boolean): Adapter["hello"] =>
   (h) =>
@@ -288,9 +289,9 @@ export const claude = ({ access }: AdapterOptions = { access: "none" }): Adapter
 
   return {
     hello: helloWith(true),
-    turn: (turnId, input) => {
+    turn: (turnId, input, role) => {
       current = turnId
-      return turn(turnId, input)
+      return turn(turnId, input, role)
     },
     answer: (key, approve, note) => {
       if (approve) allowed.add(key)
@@ -587,10 +588,10 @@ export const codex = ({ access }: AdapterOptions = { access: "none" }): Adapter 
 
   return {
     hello: helloWith(false),
-    turn: (turnId, input) => {
+    turn: (turnId, input, role) => {
       current = { turnId, providerTurnId: null }
       early = []
-      return turn(turnId, input)
+      return turn(turnId, input, role)
     },
     answer: (key, approve) => {
       if (approve) allowed.add(key)

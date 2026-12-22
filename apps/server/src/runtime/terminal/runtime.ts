@@ -32,7 +32,7 @@ import { HOOK_ANSWERS_ENV, HOOK_CONFIG_ENV } from "../../infra/hooks/script.ts"
 import { MARKER, startTimeOf, stopLaunch } from "../../infra/processes.ts"
 import { type Env, terminalBaseEnv } from "../../infra/shellEnv.ts"
 import { commandGuide, pointerText, terminalFirstTurn } from "../prompts.ts"
-import { makeWorktree } from "../worktree.ts"
+import { makeWorktree, worksInWorktree } from "../worktree.ts"
 import { realOrSame } from "./hooks.ts"
 import { pasteReady, pasteSteps, typePaste } from "./paste.ts"
 import type { TerminalProgram } from "./program.ts"
@@ -256,7 +256,7 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
       // reviewer with the Git layer, otherwise an empty folder of its own.
       const review = agent.role === "reviewer" ? (team.git?.review ?? null) : null
       const cwd = review?.path ?? folderOf(teamId, agent.id)
-      if (agent.role === "worker" && options.repo !== undefined) {
+      if (worksInWorktree(agent) && options.repo !== undefined) {
         const made = yield* Effect.promise(() => makeWorktree(git, options.repo!, teamId, team, agent, cwd))
         if (made === null) return yield* end(teamId, agent.id, launchId, PROCESS_DETAIL.noWorktree)
         yield* system(teamId, { _tag: "RecordWorktree", agentId: agent.id, ...made })
@@ -265,7 +265,7 @@ export const makeTerminalRuntime = (host: RuntimeHost, options: TerminalRuntimeO
       // The first turn rides on the command line, so it is begun, and saved, before the
       // program starts. After a crash from here on, it may or may not have been handed over.
       const turnId = randomUUID()
-      const input = yield* system(teamId, { _tag: "BeginTurn", agentId: agent.id, launchId, turnId })
+      const input = yield* host.beginTurn(teamId, agent, launchId, turnId)
       const text = input === undefined ? null : terminalFirstTurn(agent.role, input, options.planProviders)
       const refuse = (detail: string) =>
         Effect.gen(function* () {

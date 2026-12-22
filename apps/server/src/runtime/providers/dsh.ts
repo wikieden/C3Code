@@ -1,5 +1,5 @@
 /**
- * dsh in v0.1: a worker only, and only with C3Code's safeguards (v0.1 decision 4, M4 report).
+ * dsh: a worker, or alone on a direct task (v0.1.2), and only with C3Code's safeguards (v0.1 decision 4, M4 report).
  * Without C3Code's ask plugin, dsh in `workspace-write` runs commands and writes without
  * asking (M4-R1-REPORT), so C3Code never starts dsh without it.
  *
@@ -26,7 +26,7 @@ export const DSH_CAPABILITIES: Capabilities = {
   approvalKinds: ["command", "file-change", "tool"],
   denyNoteInReply: false,
   gateStrength: "cooperative",
-  roles: ["worker"],
+  roles: ["worker", "solo"],
 }
 
 /** The version tested in M4. Another version is not started until it is tested (M4 plan 8.3, item 5). */

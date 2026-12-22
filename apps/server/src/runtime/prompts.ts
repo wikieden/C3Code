@@ -15,6 +15,8 @@ const ROLE: Readonly<Record<Role, string>> = {
   lead: "the lead. You plan the work for the goal, answer the workers' questions, and start the review",
   worker: "a worker. You do one task from the approved plan and submit its result",
   reviewer: "the reviewer. You review the submitted results and submit your review",
+  // Not a team: soloInstructions, below.
+  solo: "",
 }
 
 /**
@@ -53,7 +55,28 @@ const toolsText = (role: Role, access: Access, web: boolean): string => {
   return `Your only tools are C3Code's: ${own}. You have no files, commands or web access, and need none.`
 }
 
+/** v0.1.2: the agent of a direct task. It has no C3Code tools: it works, says what it did, and ends its turn. */
+const SOLO_FOLDER =
+  "Work only inside your current folder, which is your own git worktree of the user's project. Files that git ignores, such as installed packages, are not in it. The user keeps your changes from C3Code, so do not commit, push or switch branches unless the user asks."
+const SOLO_TURNS =
+  "Do what the user's message asks, then end your turn by telling the user briefly what you did and how you checked it. If you need an answer, ask for it and end your turn. The user's next message starts a new turn, so never wait or poll."
+const soloInstructions = (access: Access, web: boolean): string =>
+  [
+    "You work directly with the user on one task. C3Code carries the messages between you and the user.",
+    ...(access === "worker-tools"
+      ? [
+          "You can read and edit files and run commands.",
+          SOLO_FOLDER,
+          "The user approves each command and file change once. If the user declines, do not try the same thing again: use the user's note, try another way, or ask the user.",
+          web ? WEB : NO_WEB,
+        ]
+      : ["You have no files, commands or web access."]),
+    SOLO_TURNS,
+  ].join("\n")
+
 export const instructionsFor = (role: Role, access: Access = "none", web = false): string =>
+  role === "solo" ? soloInstructions(access, web) : teamInstructions(role, access, web)
+const teamInstructions = (role: Role, access: Access, web: boolean): string =>
   [
     `You are ${ROLE[role]} in a C3Code team. C3Code connects you with the user and the other agents.`,
     toolsText(role, access, web),
@@ -62,14 +85,30 @@ export const instructionsFor = (role: Role, access: Access = "none", web = false
   ].join("\n")
 
 /** One turn's messages, as text. Bodies are JSON, so their text cannot pose as another message. */
-export const turnText = (input: unknown): string => {
+export const turnText = (input: unknown, role?: Role): string => {
   const messages = Array.isArray(input) ? input : []
+  if (role === "solo") return soloText(messages)
   const lines = messages.map((m, i) => {
     const { kind, body } = (typeof m === "object" && m !== null ? m : {}) as { kind?: unknown; body?: unknown }
     return `${i + 1}. [${String(kind)}] ${JSON.stringify(body ?? null)}`
   })
   return [`Messages from C3Code (${messages.length}):`, ...lines].join("\n")
 }
+
+/**
+ * A direct task's turn: the user's words as they wrote them. Each has a line before it, so a
+ * message that starts with "/" is never taken for one of the CLI's own commands.
+ */
+const soloText = (messages: ReadonlyArray<unknown>): string =>
+  messages
+    .map((m) => {
+      const { kind, body } = m as { readonly kind: string; readonly body: Readonly<Record<string, unknown>> }
+      const words = kind === "goal" ? body.goal : kind === "user" ? body.text : null
+      return typeof words === "string"
+        ? `The user says:\n\n${words}`
+        : `From C3Code, not the user: [${kind}] ${JSON.stringify(body)}`
+    })
+    .join("\n\n")
 
 /**
  * O3: a worker in a terminal gets its standing instructions with its first turn, on its
@@ -80,6 +119,7 @@ const TERMINAL_ROLE: Readonly<Record<Role, string>> = {
   lead: "the lead in a C3Code team: you plan the work for the goal, start a worker for each task, answer their questions, and start the review",
   worker: "a worker in a C3Code team: you do one task from the team's approved plan",
   reviewer: "the reviewer in a C3Code team: you review the work the team did",
+  solo: "working directly with the user on one task. C3Code started you and carries messages the user sends from it",
 }
 
 /** O5: each role's own commands (O5-3: the lead's and the reviewer's too). */
@@ -101,6 +141,7 @@ const COMMANDS: Readonly<Record<Role, ReadonlyArray<string>>> = {
   reviewer: [
     "  c3code submit-review -      Submit your review, as JSON on standard input (below). It is advice, not verification. Then end your turn.",
   ],
+  solo: [],
 }
 
 /**
@@ -120,7 +161,11 @@ const FORMATS = (providers: ReadonlyArray<string>): Readonly<Record<Role, Readon
     '  {"verdict": "issues", "summary": "...", "comments": [{"path": "src/api/a.ts", "line": 12, "text": "..."}]}',
     'verdict: "no-issues" or "issues". comments is optional; line may be null. The worker whose task covers a file gets its comments if the task is sent back.',
   ],
+  solo: [],
 })
+
+const LONG_TEXT =
+  "For long text, give - as the last argument and write the text to standard input, for example: c3code submit - <<'EOF'"
 
 /** O5: what `c3code guide` prints. */
 export const commandGuide = (role: Role, providers: ReadonlyArray<string> = []): string =>
@@ -130,7 +175,7 @@ export const commandGuide = (role: Role, providers: ReadonlyArray<string> = []):
     "  c3code check                Read your new messages, then where your work stands.",
     "  c3code guide                Show this text.",
     ...formats(role, providers),
-    "For long text, give - as the last argument and write the text to standard input, for example: c3code submit - <<'EOF'",
+    ...(COMMANDS[role].length === 0 ? [] : [LONG_TEXT]),
     "C3Code answers at once and prints whether it took the request. Never wait or poll for news: when messages come, C3Code types one line here saying so, and you read them with c3code check.",
   ].join("\n")
 
@@ -141,6 +186,7 @@ const FOLDER: Readonly<Record<Role, string>> = {
     "C3Code started you in your current folder, your own git worktree. Work only inside it and inside your task's scope.",
   reviewer:
     "C3Code started you in a folder that holds every task's work merged together. Read the files before you review: a result's summary is what its worker said, not what is in the files. Do not change any file: C3Code throws away a review whose files changed.",
+  solo: SOLO_FOLDER,
 }
 
 export const terminalInstructions = (role: Role, providers: ReadonlyArray<string> = []): string =>
@@ -148,6 +194,7 @@ export const terminalInstructions = (role: Role, providers: ReadonlyArray<string
     `You are ${TERMINAL_ROLE[role]}.`,
     FOLDER[role],
     commandGuide(role, providers),
+    ...(role === "solo" ? [SOLO_TURNS] : []),
     ...(role === "worker"
       ? [
           "When your task is done, submit its result with c3code submit, then end your turn. If you end a turn with neither a result nor a question, C3Code reminds you once, and then tells the lead and the user.",
@@ -168,4 +215,4 @@ export const pointerText = (input: unknown): string => {
 
 /** O3: the first turn of a terminal launch, as one command-line argument. */
 export const terminalFirstTurn = (role: Role, input: unknown, providers: ReadonlyArray<string> = []): string =>
-  `${terminalInstructions(role, providers)}\n\n${turnText(input)}`
+  `${terminalInstructions(role, providers)}\n\n${turnText(input, role)}`

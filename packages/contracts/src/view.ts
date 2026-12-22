@@ -248,6 +248,8 @@ export type Git = typeof GitView.Type
 
 export const TeamView = Schema.Struct({
   exists: Schema.Boolean,
+  /** v0.1.2: "direct": the user works with one agent. Absent: a team with a lead. */
+  mode: Schema.optionalKey(Schema.Literal("direct")),
   goal: Schema.String,
   status: Schema.Literals(["active", "stopping", "stopped", "interrupted"]),
   planVersion: Schema.Int,

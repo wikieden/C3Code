@@ -12,7 +12,7 @@ const full = (denyNoteInReply: boolean): Capabilities => ({
   approvalKinds: ["command", "file-change"],
   denyNoteInReply,
   gateStrength: "full",
-  roles: ["lead", "worker", "reviewer"],
+  roles: ["lead", "worker", "reviewer", "solo"],
 })
 
 const sim = (denyNoteInReply: boolean): Capabilities => ({ ...full(denyNoteInReply), resumesSession: true })
@@ -28,7 +28,7 @@ export const CAPABILITIES: Readonly<Record<Provider, Capabilities>> = {
     approvalKinds: ["command", "file-change", "tool"],
     denyNoteInReply: false,
     gateStrength: "cooperative",
-    roles: ["worker"],
+    roles: ["worker", "solo"],
   },
 }
 

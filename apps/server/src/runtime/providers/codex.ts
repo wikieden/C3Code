@@ -31,7 +31,7 @@ export const CODEX_CAPABILITIES: Capabilities = {
   approvalKinds: ["command", "file-change"],
   denyNoteInReply: false,
   gateStrength: "full",
-  roles: ["lead", "worker", "reviewer"],
+  roles: ["lead", "worker", "reviewer", "solo"],
 }
 
 /** The name Codex gives its own built-in MCP server in tool-call items. */

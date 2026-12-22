@@ -29,6 +29,7 @@
  *   dsh-ask        T1's steps as dsh asks with C3Code's plugin (agents/dsh-ask-plugin.mjs): each
  *                  tool call first as kind "other" with its title and input, then a permission
  *                  request carrying only the call's id.
+ *   direct         the agent of a direct task: says what it was told.
  *   t2             M4 R2 (T2's tasks): for each task in the turn (new, or continued after a
  *                  stop), asks to run its command, then to write its result file; submits.
  *   m8             M8's scenario (fake-role.ts "fake-m8"), each step asked as dsh-ask does.
@@ -45,7 +46,7 @@ import { agent, ndJsonStream, RequestError, type McpServer } from "@agentclientp
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { makeMcpClient } from "../../sim/mcp.ts"
-import { m8Turn, messagesIn } from "./fake-role.ts"
+import { heard, m8Turn, messagesIn } from "./fake-role.ts"
 
 const [mode = "ok", logPath] = process.argv.slice(2)
 const log = (event: string, data: unknown = null) => {
@@ -207,6 +208,10 @@ const app = agent({ name: "fake-acp" })
       if (allowed) run()
       await update({ sessionUpdate: "tool_call_update", toolCallId: id, status: allowed ? "completed" : "failed" })
       return allowed
+    }
+    if (mode === "direct") {
+      await update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: heard(text) } })
+      return { stopReason: "end_turn" }
     }
     const denied = messages.find((m) => m.kind === "approval-denied")
     if (denied !== undefined) {

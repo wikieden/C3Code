@@ -3,6 +3,7 @@
  */
 import { mayType } from "./activity.ts"
 import { type Agent, type Intent, isRecordOnly, type Team } from "@c3code/contracts"
+import { directInspection } from "./direct.ts"
 import { allMerged, taskGit, wantedMerge } from "./git.ts"
 import { hasEnded, own } from "./team.ts"
 
@@ -16,6 +17,8 @@ const mayStart = (team: Team, agent: Agent): boolean => {
   if (agent.role === "reviewer") {
     return git.review !== null && git.review.status === "ready" && git.review.commit === git.merge.commit
   }
+  // The agent of a direct task waits until the repository was checked.
+  if (agent.role === "solo") return git.base !== null
   return true
 }
 
@@ -27,6 +30,8 @@ const wantedGit = (team: Team, out: Array<readonly [string, Intent]>) => {
   if (team.status === "active" && pending !== null && git.inspection?.version !== pending.version) {
     out.push([`inspect:${pending.version}`, { _tag: "InspectRepo", version: pending.version }])
   }
+  const direct = directInspection(team)
+  if (direct !== null) out.push([`inspect:${direct}`, { _tag: "InspectRepo", version: direct }])
   if (git.base === null) return
   // Decision 2: a worker's launch ends once it has delivered; a reviewer's once it has reviewed.
   if (team.status === "active") {

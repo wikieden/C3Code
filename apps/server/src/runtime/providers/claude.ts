@@ -23,7 +23,7 @@ export const CLAUDE_CAPABILITIES: Capabilities = {
   approvalKinds: ["command", "file-change", "tool"],
   denyNoteInReply: true,
   gateStrength: "full",
-  roles: ["lead", "worker", "reviewer"],
+  roles: ["lead", "worker", "reviewer", "solo"],
 }
 
 /** Claude's tools that ask the user something; their permission question is that question. */

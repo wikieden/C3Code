@@ -50,9 +50,9 @@ export const makeLaunches = (chat: ChatState) => {
     const team = yield* Effect.orDie(store.load(teamId))
     // M6 plan 2.6: with the Git layer, the reviewer reads the merged result too. `decide`
     // refuses every approval it asks for, so it can only read.
-    const roles = options.accessRoles ?? (team.git === null ? ["worker"] : ["worker", "reviewer"])
+    const roles = options.accessRoles ?? (team.git === null ? ["worker", "solo"] : ["worker", "solo", "reviewer"])
     const access: Access = options.access === "worker-tools" && roles.includes(agent.role) ? "worker-tools" : "none"
-    // Its own folder: a worktree for an M3 worker, the merged result for an M6 reviewer,
+    // Its own folder: a worktree for a worker (M3) or the agent of a direct task, the merged result for an M6 reviewer,
     // otherwise an empty folder.
     const review = agent.role === "reviewer" ? (team.git?.review ?? null) : null
     const cwd = review?.path ?? join(options.workRoot, teamId, agent.id)
@@ -145,11 +145,11 @@ export const makeLaunches = (chat: ChatState) => {
     const target = running.get(launchId)
     if (target === undefined) return false
     const turnId = randomUUID()
-    const input = yield* system(teamId, { _tag: "BeginTurn", agentId: agent.id, launchId, turnId })
+    const input = yield* host.beginTurn(teamId, agent, launchId, turnId)
     if (input === undefined) return false
     yield* crash("before-send", agent)
     // If writing fails, the agent has exited, and its exit is handled separately.
-    yield* writeTo(launchId, target.adapter.turn(turnId, input))
+    yield* writeTo(launchId, target.adapter.turn(turnId, input, agent.role))
     yield* crash("after-send", agent)
     return true
   })

@@ -18,7 +18,8 @@ export const Text = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLengt
 export const Provider = Schema.Literals(["sim-a", "sim-b", "claude", "codex", "dsh"])
 export type Provider = typeof Provider.Type
 
-export const Role = Schema.Literals(["lead", "worker", "reviewer"])
+/** `solo` (v0.1.2): the one agent of a direct task, which works with the user and has no C3Code tools. */
+export const Role = Schema.Literals(["lead", "worker", "reviewer", "solo"])
 export type Role = typeof Role.Type
 
 export const ApprovalKind = Schema.Literals(["command", "file-change", "tool"])

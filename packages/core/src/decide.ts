@@ -23,6 +23,7 @@ import {
 } from "@c3code/contracts"
 import { mayType, noResultState, observeHook } from "./activity.ts"
 import { afterAnswer, settledAsks } from "./asks.ts"
+import { directInspection, SOLO_AGAIN_NOTE, SOLO_AGENT, SOLO_SESSION_NOTE, SOLO_TASK } from "./direct.ts"
 import { evolve } from "./evolve.ts"
 import {
   allMerged,
@@ -505,6 +506,7 @@ const decideGit = (team: Team, command: Exclude<Command, AgentCommand>): Decisio
 
 const unfinished = (team: Team, agent: Agent): boolean =>
   agent.role === "lead" ||
+  agent.role === "solo" ||
   (agent.role === "worker" && agent.taskId !== null && own(team.results, agent.taskId) === undefined) ||
   (agent.role === "reviewer" && team.review === null)
 
@@ -549,20 +551,23 @@ const continueBody = (team: Team, agent: Agent, relaunch: boolean): unknown => {
   if (agent.role === "reviewer") {
     return { ...intro, ...reviewRequest(team), ...(fresh ? { plan: team.approved?.plan ?? null } : {}) }
   }
-  const contract: TaskContract | undefined = team.approved?.plan.tasks.find((t) => t.taskId === agent.taskId)
   // Approved before the stop, but not seen to finish: the agent must ask again (M3 plan 3.5).
   const uncertain = team.approvals.filter((a) => a.agentId === agent.id && a.state === "uncertain")
+  const uncertainActions =
+    uncertain.length > 0 ? { uncertainActions: uncertain.map((a) => a.request), uncertainNote: UNCERTAIN_NOTE } : {}
+  if (agent.role === "solo") {
+    // `fresh`: the conversation is added when this is sent (`beginTurn` in the server's executor.ts),
+    // so it is not saved a second time here.
+    const told = fresh ? { session: "new", note: SOLO_SESSION_NOTE, task: team.goal } : { note: SOLO_AGAIN_NOTE }
+    return { ...told, ...uncertainActions }
+  }
+  const contract: TaskContract | undefined = team.approved?.plan.tasks.find((t) => t.taskId === agent.taskId)
   return {
     ...intro,
     contract,
     questions: team.questions.filter((q) => q.agentId === agent.id),
     ...(fresh && agent.taskId !== null ? withDecisions(userDecisions(team, agent.taskId), DECISIONS_NOTE) : {}),
-    ...(uncertain.length > 0
-      ? {
-          uncertainActions: uncertain.map((a) => a.request),
-          uncertainNote: UNCERTAIN_NOTE,
-        }
-      : {}),
+    ...uncertainActions,
   }
 }
 
@@ -593,6 +598,32 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context
       ...(terminal ? { runtime: "terminal" as const } : {}),
     })
     return accept(draft.message("lead", "goal", { goal: command.goal }).events)
+  }
+  if (command._tag === "StartDirect") {
+    if (team.exists) return reject("this team already exists")
+    const { provider, task } = command
+    const capabilities = context.capabilities(provider)
+    if (!capabilities.roles.includes("solo")) return reject(`${provider} cannot work on a task alone`)
+    const terminal = command.runtime === "terminal"
+    if (terminal && context.terminals?.(provider) !== true) return reject(cannotRunInTerminal(provider))
+    draft.add({
+      _tag: "TeamCreated",
+      goal: task,
+      lead: provider,
+      ...(terminal ? { leadRuntime: "terminal" } : {}),
+      mode: "direct",
+    })
+    if (context.git === true) draft.add({ _tag: "GitEnabled" })
+    draft.add({
+      _tag: "AgentRequested",
+      agentId: SOLO_AGENT,
+      role: "solo",
+      provider,
+      taskId: SOLO_TASK,
+      capabilities,
+      ...(terminal ? { runtime: "terminal" as const } : {}),
+    })
+    return accept(draft.message(SOLO_AGENT, "goal", { goal: task }).events)
   }
   if (!team.exists) return reject("no such team")
   const gitDecision = decideGit(team, command)
@@ -675,6 +706,7 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context
       return accept(draft.message("lead", "answer", body).events)
     }
     case "SendToLead":
+      if (team.mode === "direct") return reject("this task has no lead; send the message to its agent")
       if (team.status !== "active") return reject("the team is not active")
       return accept(draft.message("lead", "user", { text: command.text }).events)
     case "SendToAgent": {
@@ -683,6 +715,7 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context
       if (agent === undefined) return reject("no such agent")
       if (agent.role === "lead") return reject("send a message to the lead with SendToLead")
       draft.message(agent.id, "user", { text: command.text })
+      if (team.mode === "direct") return accept(draft.events)
       // The lead gets the same text, so it knows what the user told its team.
       return accept(draft.message("lead", "user", { text: command.text, sentTo: agent.id }).events)
     }
@@ -1143,10 +1176,22 @@ const decideGitSystem = (team: Team, command: Exclude<Command, AgentCommand>): D
   const draft = new Draft(team)
   switch (command._tag) {
     case "RecordInspection": {
-      if (git === null || team.pending?.version !== command.version) return reject("this plan is no longer waiting")
-      if (git.inspection?.version === command.version) return accept([])
       const { version, head, refused, warnings, configHash } = command
-      return accept(draft.add({ _tag: "RepoInspected", version, head, refused, warnings, configHash }).events)
+      const inspected = { _tag: "RepoInspected", version, head, refused, warnings, configHash } as const
+      if (team.mode === "direct") {
+        if (directInspection(team) !== version) return reject("this check is no longer waited for")
+        draft.add(inspected)
+        if (refused !== null || head === null) {
+          // Nothing was started. The user corrects the repository and continues.
+          const agent = own(draft.team.agents, SOLO_AGENT)!
+          return accept(draft.end(agent, "interrupted", PROCESS_DETAIL.repoRefused).events)
+        }
+        // Warnings are shown on the task and do not hold it back (DIRECT-TASK-DESIGN.md 6, question 1).
+        return accept(draft.add({ _tag: "BaseRecorded", commit: head, configHash: configHash ?? "" }).events)
+      }
+      if (git === null || team.pending?.version !== version) return reject("this plan is no longer waiting")
+      if (git.inspection?.version === version) return accept([])
+      return accept(draft.add(inspected).events)
     }
     case "RecordStartupFiles": {
       const agent = own(team.agents, command.agentId)

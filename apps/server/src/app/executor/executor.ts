@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect"
 import * as Queue from "effect/Queue"
 import type * as Scope from "effect/Scope"
 import { type Capabilities, type Command, type Intent, PROCESS_DETAIL, type Provider } from "@c3code/contracts"
-import type { Agent } from "@c3code/core"
+import { type Agent, recentConversation } from "@c3code/core"
 import type { Check, Launch } from "../ports.ts"
 import { TeamStore } from "../store/TeamStore.ts"
 
@@ -103,6 +103,10 @@ const crashPoint = (crashAt: string | undefined) => (point: string, agent: Agent
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0)
   })
 
+/** The message that starts a new session after a stop (`continueBody` in the rules). */
+const isNew = ({ kind, body }: { readonly kind: unknown; readonly body: any }) =>
+  kind === "continue" && body.session === "new"
+
 /** Builds the state the executor's parts share. Runs inside the supervisor's layer. */
 export const makeExecutor = (options: ExecutorOptions) =>
   Effect.gen(function* () {
@@ -132,7 +136,25 @@ export const makeExecutor = (options: ExecutorOptions) =>
         detail: DETAIL[check],
       })
 
-    return { options, store, work, scope, answered, crash, system, recordEnd }
+    /**
+     * Begins a turn, and returns its messages. A new session of a direct task's agent is told
+     * the conversation so far here, from the log, so its saved message stays small.
+     */
+    const beginTurn = Effect.fnUntraced(function* (teamId: string, agent: Agent, launchId: string, turnId: string) {
+      const input = yield* system(teamId, { _tag: "BeginTurn", agentId: agent.id, launchId, turnId })
+      if (agent.role !== "solo" || !Array.isArray(input)) return input
+      if (!input.some(isNew)) return input
+      const team = yield* Effect.orDie(store.load(teamId))
+      const events = yield* Effect.orDie(store.events(teamId))
+      const said = recentConversation(
+        team,
+        agent.id,
+        events.map((e) => e.event),
+      )
+      return input.map((m) => (isNew(m) ? { ...m, body: { ...m.body, ...said } } : m))
+    })
+
+    return { options, store, work, scope, answered, crash, system, beginTurn, recordEnd }
   })
 
 export type Executor = Effect.Success<ReturnType<typeof makeExecutor>>
@@ -146,6 +168,7 @@ export interface RuntimeHost {
   readonly answered: Set<string>
   readonly crash: Executor["crash"]
   readonly system: Executor["system"]
+  readonly beginTurn: Executor["beginTurn"]
   readonly recordEnd: Executor["recordEnd"]
   readonly line: (item: Extract<Work, { readonly type: "line" }>) => void
   readonly ended: (item: Extract<Work, { readonly type: "ended" }>) => void
@@ -157,6 +180,7 @@ export const hostOf = (ex: Executor): RuntimeHost => ({
   answered: ex.answered,
   crash: ex.crash,
   system: ex.system,
+  beginTurn: ex.beginTurn,
   recordEnd: ex.recordEnd,
   line: (item) => Queue.offerUnsafe(ex.work, item),
   ended: (item) => Queue.offerUnsafe(ex.work, item),
