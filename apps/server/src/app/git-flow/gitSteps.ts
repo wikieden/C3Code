@@ -458,12 +458,14 @@ export const makeGitSteps = (
     const agent = own(team.agents, agentId)
     const worktree = own(team.worktrees, agentId)
     if (team.git === null || agent?.taskId == null || worktree === undefined) return
+    // Continued after a stop, or sent back: its worktree holds its own new files, which are its work.
+    // They were taken for startup files up to v0.1.1 when it had not delivered yet, and left out of its result.
+    const events = yield* Effect.orDie(store.events(teamId))
+    if (events.some(({ event }) => event._tag === "TurnSending" && event.agentId === agentId)) return
     const listed = yield* promise(() => git.out(worktree.path, ["ls-files", "-o", "--exclude-standard", "-z"]))
     if (listed === null) return
     const files = listed.split("\0").filter((f) => f !== "")
-    // A relaunch (rework) finds the worker's own new files: only those the record does not hold yet count.
-    const recorded = taskGit(team.git, agent.taskId).attempt > 0
-    if (files.length === 0 || recorded) return
+    if (files.length === 0) return
     yield* system(teamId, { _tag: "RecordStartupFiles", agentId, files })
   })
 

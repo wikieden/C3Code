@@ -61,6 +61,21 @@ const ended = (t: { readonly agents: Readonly<Record<string, { readonly process:
 
 const merged = (w: World) => untilTeam(w, "the merged result", (t) => t.git?.merge.commit ?? null)
 
+it("a new file made before a stop still counts as the worker's when it goes on", async () => {
+  const repo = makeRepo(dirs)
+  const work = [
+    { kind: "silent", path: "src/api/new.txt", content: "made before the stop\n" },
+    { kind: "command", command: "true" },
+  ] as const
+  world = await startGitWorld({ repo, tasks: [gitTask("api")], behavior: { api: { work } } })
+  await untilTeam(world, "the request", (t) => t.approvals.some((a) => a.state === "pending"))
+  await world.user({ _tag: "StopTeam" })
+  await untilTeam(world, "the stop", (t) => t.status === "stopped")
+  await world.user({ _tag: "ResumeTeam" })
+  const record = await untilTeam(world, "the record", (t) => t.git?.tasks.api?.record ?? null)
+  expect(record.changed).toEqual(["src/api/new.txt"])
+})
+
 describe("M6 criterion 5: files outside the scope", () => {
   it("lists them and merges only after the user accepts them; an agent cannot accept them", async () => {
     const repo = makeRepo(dirs)
