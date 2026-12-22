@@ -199,6 +199,8 @@ const start = async (hello: BridgeHello) => {
   report.hide(hello.secret)
   if (!shared && hello.secret === null) throw new Error(`no credential was given for ${CREDENTIAL}`)
   if (hello.resume !== null) throw new Error("resuming is not supported in R0")
+  // `c3code init` names this folder but does not make it.
+  mkdirSync(args["home-root"], { recursive: true, mode: 0o700 })
   const home = mkdtempSync(join(args["home-root"], "claude-"))
   mkdirSync(join(home, "tmp"), { mode: 0o700 })
   // The user's shell environment, as C3Code gave it to this bridge, without the variables

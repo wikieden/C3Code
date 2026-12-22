@@ -276,7 +276,6 @@ if (!standIn)
     `THIS USES THE MODELS (${claudeKeyed ? "Claude: your Anthropic API key, billed per token; Codex: your subscription" : "your subscriptions"}; dsh uses the DeepSeek API). The team stops on its own limits:\n` +
       `at most 3 agents besides the lead, 2 reworks, 30 minutes per agent. The run gives up after ${inTerminal ? 60 : 45} minutes.\n\n`,
   )
-mkdirSync(join(runDir, "homes"), { recursive: true, mode: 0o700 })
 const report = join(runDir, "bridge-{launch}.json")
 const bridge = (provider: "claude" | "codex"): Program => ({
   command: process.execPath,
