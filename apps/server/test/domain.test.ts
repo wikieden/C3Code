@@ -79,6 +79,55 @@ describe("A3: plans", () => {
   })
 })
 
+const propose = (scope: ReadonlyArray<string>): Command => ({
+  _tag: "ProposePlan",
+  plan: plan([{ ...task("a"), scope }]),
+})
+
+describe("a task's scope must be paths (first real use of v0.1.0)", () => {
+  it("sends a plan back with what to write instead", () => {
+    // The entries a real lead wrote.
+    for (const entry of [
+      "README.md（仅新增或修改安装说明段落）",
+      "只读查看其他仓库文件以确定安装方式，不修改其他文件",
+      "README.md (install section only)",
+      "only change the README",
+      "src/a.ts, src/b.ts",
+      "src/auth/**",
+      "/Users/me/project/src",
+      "~/project",
+      "../other",
+      " ",
+    ]) {
+      const why = reason(created, as("lead"), propose(["src", entry]))
+      expect(why, entry).toContain("task a: the scope entry")
+      expect(why, entry).toContain("propose it again")
+    }
+  })
+
+  it("takes paths, also unusual ones, and an empty scope", () => {
+    const paths = [
+      "README.md",
+      "./src/api/",
+      ".",
+      "app/(shop)/[id]/page.tsx",
+      "Design Docs/My Notes.md",
+      "文档/安装.md",
+    ]
+    expect(apply(created, as("lead"), propose(paths)).pending).not.toBeNull()
+    expect(apply(created, as("lead"), propose([])).pending).not.toBeNull()
+  })
+
+  it("lets a plan keep a task that was approved with such a scope before the check", () => {
+    const old = { ...task("a"), scope: ["README.md (install section only)"] }
+    const team = {
+      ...approve(created, plan([task("a")])),
+      approved: { ...approve(created, plan([task("a")])).approved!, plan: plan([old]) },
+    }
+    expect(apply(team, as("lead"), { _tag: "ProposePlan", plan: plan([old, task("b")]) }).pending).not.toBeNull()
+  })
+})
+
 it("treats a task named like a built-in property as an ordinary task", () => {
   const team = approve(created, plan([task("constructor")], "sim-a"))
   expect(reason(team, as("lead"), { _tag: "StartReview" })).toContain("no result yet")

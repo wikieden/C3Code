@@ -13,7 +13,7 @@ import { createServer, request as httpRequest } from "node:http"
 import { createServer as createProbe } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { type Plan, Rejected, type UserCommand } from "@c3code/contracts"
+import { type Plan, Rejected, type UserCommand, SCOPE_DESCRIPTION } from "@c3code/contracts"
 import { toolsForRole } from "@c3code/core"
 import {
   Changes,
@@ -213,6 +213,8 @@ describe.each(["2025-06-18", "2026-07-28"])("E5, C: identity and permissions wit
         for (const tool of tools) {
           expect(tool.inputSchema.required).toContain("requestId")
           expect(tool.inputSchema.properties.requestId.description).toBe(REQUEST_ID_DESCRIPTION)
+          if (tool.name === "propose_plan")
+            expect(JSON.stringify(tool.inputSchema)).toContain(JSON.stringify(SCOPE_DESCRIPTION))
         }
       }
     }),

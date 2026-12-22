@@ -8,7 +8,7 @@
  * would behave the same way without them.
  */
 import type { Access } from "./chat/adapterKit.ts"
-import type { Role } from "@c3code/contracts"
+import { type Role, SCOPE_DESCRIPTION } from "@c3code/contracts"
 import { toolsForRole } from "@c3code/core"
 
 const ROLE: Readonly<Record<Role, string>> = {
@@ -108,7 +108,7 @@ const FORMATS = (providers: ReadonlyArray<string>): Readonly<Record<Role, Readon
   lead: [
     "A plan is one JSON object:",
     '  {"tasks": [{"taskId": "api", "goal": "...", "scope": ["src/api"], "doneWhen": "...", "provider": "<agent>"}], "reviewer": "<agent>"}',
-    `taskId: lower-case letters, digits and -. scope: the folders or files the task may change. provider: the agent that does the task, one of: ${providers.join(", ")}. reviewer: one of them, or null for no review.`,
+    `taskId: lower-case letters, digits and -. scope: ${SCOPE_DESCRIPTION} provider: the agent that does the task, one of: ${providers.join(", ")}. reviewer: one of them, or null for no review.`,
   ],
   worker: [],
   reviewer: [

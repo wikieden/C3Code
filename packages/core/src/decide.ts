@@ -15,6 +15,7 @@ import {
   isRecordOnly,
   type Plan,
   ROLE_COMMANDS,
+  SCOPE_DESCRIPTION,
   SUPPORTED_MCP,
   type TaskContract,
   type Team,
@@ -30,6 +31,7 @@ import {
   outsideScope,
   planTasks,
   reviewCurrent,
+  scopeEntryProblem,
   taskGit,
   workerOf,
 } from "./git.ts"
@@ -157,6 +159,15 @@ const planProblem = (team: Team, plan: Plan, context: DecideContext): string | n
   if (new Set(ids).size !== ids.length) return "task ids must be unique"
   for (const t of plan.tasks) {
     if (!context.capabilities(t.provider).roles.includes("worker")) return `${t.provider} cannot be a worker`
+    // A task approved before this check (v0.1.0) stays as it is: a started one cannot be changed.
+    const approved = team.approved?.plan.tasks.find((a) => a.taskId === t.taskId)
+    if (same(approved, t)) continue
+    for (const entry of t.scope) {
+      const problem = scopeEntryProblem(entry)
+      if (problem === null) continue
+      const shown = entry.length > 80 ? `${entry.slice(0, 80)}...` : entry
+      return `task ${t.taskId}: the scope entry ${JSON.stringify(shown)} cannot be used: ${problem}. ${SCOPE_DESCRIPTION} Correct the plan and propose it again now.`
+    }
   }
   if (plan.reviewer !== null && !context.capabilities(plan.reviewer).roles.includes("reviewer")) {
     return `${plan.reviewer} cannot be the reviewer`
