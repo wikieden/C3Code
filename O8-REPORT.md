@@ -78,4 +78,4 @@ O8 的运行全部用 Claude Code 2.1.353 和 Codex 0.174.0，所以 `TESTED_CLI
 
 1. 最后的代码在 Node 26 和 24 上跑完整的检查（`pnpm check`、`pnpm e2e`）：2026-12-21 通过。
 2. Anthropic 对那封信的回复：2026-12-21 你说已收到确认（[M8-QUESTIONS.md](M8-QUESTIONS.md)）。
-3. 发布本身，由你决定。
+3. 发布本身：[v0.1.0](https://github.com/wikieden/C3Code/releases/tag/v0.1.0) 已于 2026-12-21 发布。

@@ -9,7 +9,7 @@
 ## 1. 现在的位置
 
 **2026-12-21**：
-- O1–O8 都已完成，O8 的 4 次真实运行全部通过（[O8-REPORT.md](O8-REPORT.md)）；Anthropic 已回复确认（[M8-QUESTIONS.md](M8-QUESTIONS.md)）。**v0.1 的发布条件都满足了**，打标签和发布等你同意。
+- O1–O8 都已完成，O8 的 4 次真实运行全部通过（[O8-REPORT.md](O8-REPORT.md)）；Anthropic 已回复确认（[M8-QUESTIONS.md](M8-QUESTIONS.md)）。**[v0.1.0](https://github.com/wikieden/C3Code/releases/tag/v0.1.0) 已发布**。下一个是 v0.2，等你说开始才做。
 
 **2026-12-19**（当时的记录）：
 - A1–A5、R1–R3、O1–O7 都已完成，合并进 main（到 #41）。agent 可以在自己的终端里运行，也可以在对话里运行；桌面 app 退出后 agent 可以继续。
