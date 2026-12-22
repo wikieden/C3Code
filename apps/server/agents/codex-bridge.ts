@@ -344,6 +344,8 @@ const start = async (hello: BridgeHello) => {
   if (hello.resume !== null) throw new Error("resuming is not supported in R0")
   if (auth === "api-key" && hello.secret === null) throw new Error("no API key was given")
   if (auth === "subscription" && args["codex-home"] === undefined) throw new Error("no login folder was given")
+  // `c3code init` names this folder but does not make it.
+  mkdirSync(args["home-root"], { recursive: true, mode: 0o700 })
   const home = mkdtempSync(join(args["home-root"], "codex-"))
   const codexHome = auth === "subscription" ? args["codex-home"]! : join(home, "codex-home")
   if (auth === "api-key") mkdirSync(codexHome, { mode: 0o700 })

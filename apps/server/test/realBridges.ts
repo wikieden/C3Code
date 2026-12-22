@@ -33,7 +33,7 @@ export const realBridges = (dir: string) => {
   mkdirSync(join(userHome, ".claude"), { recursive: true })
   writeFileSync(join(userHome, ".claude", "settings.json"), "{}")
   writeFileSync(join(userHome, ".claude.json"), "{}")
-  mkdirSync(join(dir, "homes"), { recursive: true, mode: 0o700 })
+  // Not made here: a new `c3code init` names this folder without making it, so the bridges must.
   const report = join(dir, "bridge-{launch}.json")
 
   const bridge = (provider: "claude" | "codex", cli: string, model: string, auth = "subscription") => ({
