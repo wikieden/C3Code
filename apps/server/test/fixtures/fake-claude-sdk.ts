@@ -257,12 +257,16 @@ export const query = ({ prompt, options }: { prompt: AsyncIterable<SDKUserMessag
     // After its last turn, a worker that checks for news on its own: C3Code must refuse it.
     if (mode === "fake-r2-poll" && role === "worker" && planned.some((c) => c.tool === "submit_result"))
       setTimeout(() => void client?.call("ask_lead", { requestId: `fake-${++calls}`, text: "Any news?" }), 300)
+    // The SDK's own limits, when the bridge sets them: one model call for each tool use, at $0.02.
+    const modelCalls = steps.length + planned.length + 1
+    const overTurns = mode === "fake-turn-max-turns" || modelCalls > (options.maxTurns ?? Infinity)
+    const overBudget = modelCalls * 0.02 > (options.maxBudgetUsd ?? Infinity)
     out.push(
       ...replies,
       {
         type: "result",
-        subtype: mode === "fake-turn-max-turns" ? "error_max_turns" : "success",
-        is_error: mode === "fake-turn-max-turns",
+        subtype: overTurns ? "error_max_turns" : overBudget ? "error_max_budget_usd" : "success",
+        is_error: overTurns || overBudget,
         num_turns: 2,
         duration_ms: 1200,
         total_cost_usd: 0.012,

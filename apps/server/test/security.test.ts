@@ -307,6 +307,13 @@ describe("C1: files and secrets", () => {
     },
   )
 
+  it("refuses to start with a work limit it cannot use, instead of guessing one", async () => {
+    world = new World({ plan: plan([task("api")]) })
+    await expect(world.start({ workLimitMinutes: 0 })).rejects.toThrow(
+      /refusing to start: workLimitMinutes in the config must be a whole number from 1 to 1440/,
+    )
+  })
+
   it("refuses to start with an unknown terminal access mode, instead of guessing one", async () => {
     world = new World({ plan: plan([task("api")]) })
     await expect(world.start({ terminal: { workers: {}, access: "atuo" as "auto" } })).rejects.toThrow(

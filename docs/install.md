@@ -52,6 +52,12 @@ corepack pnpm c3code init --repo <你的项目> --claude-model <Claude 模型 id
 
 为什么默认用 API key：Anthropic 的文档要求用 Agent SDK 做的产品使用 API key（[Agent SDK 说明](https://code.claude.com/docs/en/agent-sdk/overview)）。订阅登录是你自己选的选项，用的是你在 Claude Code 里已有的登录，按你和 Anthropic 之间的条款使用；C3Code 不收集、不保存也不转发这个登录。
 
+**连续工作时间**：一个 agent 默认连续工作满 30 分钟就停下来问你。任务大时，可以在配置里加长，单位是分钟，1 到 1440 的整数。改了要重启 server；写错了，server 不启动。
+
+```json
+"workLimitMinutes": 90
+```
+
 ## 4. 启动和打开
 
 `init` 最后会打印这两条命令（路径是你的）：

@@ -50,6 +50,8 @@ export interface ServerOptions {
   readonly gitTimeoutMs?: number
   /** How long an agent may work without a break, instead of 30 minutes. */
   readonly workLimitMs?: number
+  /** The same as the user sets it. */
+  readonly workLimitMinutes?: number
   readonly env?: Readonly<Record<string, string>>
   readonly readyTimeoutMs?: number
   /** Start agents through a separate launcher program. */
@@ -147,6 +149,7 @@ export class World {
       checkpointBudgetMs: options.checkpointBudgetMs,
       gitTimeoutMs: options.gitTimeoutMs,
       workLimitMs: options.workLimitMs,
+      workLimitMinutes: options.workLimitMinutes,
       workRoot: this.workRoot,
       readyTimeoutMs: options.readyTimeoutMs,
       access: options.access,
