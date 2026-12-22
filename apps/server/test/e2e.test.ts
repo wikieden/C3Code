@@ -190,6 +190,13 @@ describe("criterion 1: plan to review over WebSocket RPC, simulated agents", () 
     async (_, pairing) => {
       const { bridges, world: w } = await start()
       const team = await Effect.runPromise(flow(w, pairing))
+      // v0.1.2: what each agent said is in the log, whole, whichever provider it runs on.
+      const words = { claude: "Done for this turn.", codex: "Proposed the plan.", dsh: "I will count the lines." }
+      const { events } = await w.read()
+      for (const agent of Object.values(team.agents)) {
+        const said = events.flatMap((e) => (e._tag === "AgentSaid" && e.agentId === agent.id ? [e.text] : []))
+        expect([agent.id, said]).toEqual([agent.id, expect.arrayContaining([words[agent.provider as Real]])])
+      }
       // Stop once more, so every launch has been stopped once.
       await w.user({ _tag: "StopTeam" })
       await w.untilTeam("the second stop", (t) => t.status === "stopped")

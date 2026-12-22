@@ -26,6 +26,7 @@ import {
   line,
   parse,
   ready,
+  said,
   unknown,
 } from "./adapterKit.ts"
 import type { ApprovalRequest, TurnOutcome } from "@c3code/contracts"
@@ -109,6 +110,8 @@ export const acp = ({ access }: AdapterOptions = { access: "none" }): Adapter =>
           })
           return [{ type: "ask", key: id, request }]
         }
+        case "said":
+          return current === null ? fault("unexpected-turn") : said(value.text)
         case "done":
           if (typeof value.id !== "string") return unknown
           return allowed.has(value.id) ? [{ type: "done", key: value.id }] : forbidden

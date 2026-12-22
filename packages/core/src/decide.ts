@@ -975,6 +975,12 @@ const decideSystem = (team: Team, command: Exclude<Command, AgentCommand>): Deci
       if (approval?.state !== "approved") return reject("this action was not approved")
       return accept(draft.add({ _tag: "ApprovalSettled", approvalId: approval.id, state: "done" }).events)
     }
+    case "RecordSaid": {
+      if (!isCurrentAgent(team, agent.id, command.launchId)) return reject("this agent is not active")
+      if (agent.turn === null) return reject("this agent is not in a turn")
+      const { launchId, text } = command
+      return accept(draft.add({ _tag: "AgentSaid", agentId: agent.id, launchId, turnId: agent.turn.id, text }).events)
+    }
     case "RecordUnapproved": {
       if (!isCurrentAgent(team, agent.id, command.launchId)) return reject("this agent is not active")
       const { tool, detail } = command

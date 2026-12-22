@@ -25,7 +25,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Queue from "effect/Queue"
 import { Rejected } from "@c3code/contracts"
-import { makeAnswer, redact } from "../approvals/answer.ts"
+import { makeAnswer, redact, saidText } from "../approvals/answer.ts"
 import { own } from "@c3code/core"
 import { makeCheckScope } from "../git-flow/checkScope.ts"
 import { makeGitSteps } from "../git-flow/gitSteps.ts"
@@ -123,6 +123,11 @@ export const layer = (options: ExecutorOptions) =>
           }
           case "done":
             return yield* system(teamId, { _tag: "RecordActionDone", ...launch, key: signal.key })
+          case "said": {
+            const secrets = runtime.secretsOf(launchId)
+            if (secrets === null) return
+            return yield* system(teamId, { _tag: "RecordSaid", ...launch, text: saidText(signal.text, secrets) })
+          }
           case "unapproved": {
             const secrets = runtime.secretsOf(launchId) ?? []
             const detail = signal.detail === null ? null : hide(signal.detail, secrets).slice(0, 1000)

@@ -135,6 +135,9 @@ export type AgentCommand = typeof AgentCommand.Type
  */
 /** A request's texts are cut at this length. */
 export const REQUEST_TEXT_MAX = 4000
+/** Longest piece of an agent's words that is kept. C3Code cuts a longer one, and says so in it. */
+export const SAID_MAX = 20_000
+const SaidText = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(SAID_MAX))
 const Detail = Schema.NullOr(Schema.String.check(Schema.isMaxLength(REQUEST_TEXT_MAX)))
 export const ApprovalRequest = Schema.Struct({
   kind: ApprovalKind,
@@ -339,6 +342,8 @@ export type SystemCommand =
   | { readonly _tag: "WithdrawApproval"; readonly agentId: string; readonly launchId: string; readonly key: string }
   /** The provider reported that an approved action finished. */
   | { readonly _tag: "RecordActionDone"; readonly agentId: string; readonly launchId: string; readonly key: string }
+  /** v0.1.2: the agent finished saying something, in the turn it has now. */
+  | { readonly _tag: "RecordSaid"; readonly agentId: string; readonly launchId: string; readonly text: string }
   /** The agent read something without asking, which its CLI allows (M3 plan 0, question 5). */
   | {
       readonly _tag: "RecordUnapproved"
@@ -687,6 +692,11 @@ export const Event = Schema.Union([
     approvalId: Id,
     state: Schema.Literals(["done", "voided", "uncertain"]),
   }),
+  /**
+   * v0.1.2: what a chat agent said to the user, one piece at a time: not its thinking, nor what
+   * its tools printed. In the log only; the team's state does not hold it.
+   */
+  Schema.TaggedStruct("AgentSaid", { ...launch, turnId: Schema.String, text: SaidText }),
   Schema.TaggedStruct("ActionUnapproved", {
     ...launch,
     tool: Schema.String,

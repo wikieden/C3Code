@@ -192,6 +192,8 @@ export type AgentSignal =
   /** The agent wants approval for something. C3Code sends `reply`, which always denies it. */
   | { readonly type: "approval"; readonly reply: string }
   | { readonly type: "fault"; readonly reason: FaultReason }
+  /** The agent finished saying something to the user. Never blank. */
+  | { readonly type: "said"; readonly text: string }
   /** The agent asks to do something (M3). It waits until C3Code sends `answer` or `cancel`. */
   | { readonly type: "ask"; readonly key: string; readonly request: ApprovalRequest }
   /** An approved action finished. */

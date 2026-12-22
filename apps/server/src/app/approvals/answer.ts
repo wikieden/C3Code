@@ -1,8 +1,9 @@
 /**
- * Writes the user's saved decisions to the agents that asked.
+ * Writes the user's saved decisions to the agents that asked, and cleans what agents sent
+ * before it is saved.
  */
 import * as Effect from "effect/Effect"
-import type { ApprovalRequest } from "@c3code/contracts"
+import { type ApprovalRequest, SAID_MAX } from "@c3code/contracts"
 import { own } from "@c3code/core"
 import { hide } from "../store/raw.ts"
 import type { Executor } from "../executor/executor.ts"
@@ -40,4 +41,13 @@ export const redact = (request: ApprovalRequest, secrets: ReadonlyArray<string>)
     reason: clean(request.reason),
     files: request.files === null ? null : request.files.map((f) => hide(f, secrets)),
   }
+}
+
+const CUT = "\n[C3Code cut the rest.]"
+
+/** What an agent said, as it is saved: without secrets, and cut when it is too long. */
+export const saidText = (text: string, secrets: ReadonlyArray<string>): string => {
+  // Secrets first: a cut through one would leave a part of it.
+  const clean = hide(text, secrets)
+  return clean.length <= SAID_MAX ? clean : `${clean.slice(0, SAID_MAX - CUT.length)}${CUT}`
 }
