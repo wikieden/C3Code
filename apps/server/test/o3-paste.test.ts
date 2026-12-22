@@ -19,7 +19,8 @@ let client: PtydClient | null = null
 afterEach(async () => {
   await client?.shutdown(false).catch(() => {})
   client = null
-  rmSync(dir, { recursive: true, force: true })
+  // The program may still write its log for a moment after its terminal is gone.
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 })
 
 const start = async (terminalId: string) => {

@@ -35,6 +35,7 @@ import { hide } from "../store/raw.ts"
 import {
   type ExecutorOptions,
   hostOf,
+  goesOnWith,
   LAUNCH_BOUND,
   LAUNCH_BOUND_ONCE_BEGUN,
   launchOf,
@@ -163,13 +164,11 @@ export const layer = (options: ExecutorOptions) =>
 
       // First, sort out what the previous server left (R3). Nothing restarts by itself.
       for (const teamId of yield* Effect.orDie(store.teamIds)) {
-        for (const entry of yield* Effect.orDie(store.outbox(teamId))) {
+        const left = yield* Effect.orDie(store.outbox(teamId))
+        for (const entry of left) {
           const tag = entry.intent._tag
-          // Bound to a launch, which the restart ended: retired, never replayed.
-          if (LAUNCH_BOUND.has(tag) && (entry.status === "pending" || entry.status === "started")) {
-            yield* Effect.orDie(store.markIntent(entry.id, entry.status, "retired"))
-            continue
-          }
+          // Settled below, once it is known which launches outlived the restart.
+          if (LAUNCH_BOUND.has(tag)) continue
           if (entry.status !== "started") continue
           if (LAUNCH_BOUND_ONCE_BEGUN.has(tag)) {
             yield* Effect.orDie(store.markIntent(entry.id, "started", "retired"))
@@ -215,6 +214,14 @@ export const layer = (options: ExecutorOptions) =>
               )
         yield* system(teamId, { _tag: "Recover", kept })
         const team = yield* Effect.orDie(store.load(teamId))
+        // Bound to a launch: retired, never replayed, unless that launch goes on in an active
+        // team. (In an interrupted one, the rules ask for the step again when the user continues.)
+        const alive = new Set(team.status === "active" ? kept : [])
+        for (const { id, intent, status } of left) {
+          if (!LAUNCH_BOUND.has(intent._tag) || (status !== "pending" && status !== "started")) continue
+          const to = goesOnWith(intent, alive) ? "pending" : "retired"
+          if (to !== status) yield* Effect.orDie(store.markIntent(id, status, to))
+        }
         for (const agent of Object.values(team.agents)) {
           const launch = launchOf(agent)
           // Without a saved PID, the process may have been starting when the server

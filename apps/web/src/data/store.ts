@@ -131,7 +131,7 @@ export class Store {
         const current = this.state.teams.get(id)
         if (current === undefined || current.entries.some((e) => e.seq === entry.seq)) return
         this.setTeam(id, { entries: [...current.entries, entry] })
-        void this.refresh(id)
+        this.refreshLater(id)
       },
       (end) => {
         if (this.closed || this.unwatch.get(id) !== stop) return
@@ -161,12 +161,19 @@ export class Store {
         }
       } finally {
         this.refreshing.delete(id)
-        if (this.again.delete(id)) void this.refresh(id)
+        if (this.again.delete(id)) this.refreshLater(id)
       }
     })()
     this.refreshing.set(id, run)
     return run
   }
+
+  /** A refresh nobody waits for. When it fails, the view would stay old, so everything is loaded again. */
+  private refreshLater(id: string): void {
+    this.refresh(id).catch(this.failed)
+  }
+
+  private readonly failed = () => this.lost({ _tag: "error" })
 
   private lost(end: { readonly _tag: "closed" | "session" | "error" }) {
     if (this.closed) return
@@ -210,8 +217,8 @@ export class Store {
     } catch {
       outcome = { ok: false, reason: "connection" }
     }
-    if (outcome.ok && request.command._tag === "CreateTeam") await this.follow(request.teamId)
-    else if (this.state.teams.has(request.teamId)) void this.refresh(request.teamId)
+    if (outcome.ok && request.command._tag === "CreateTeam") await this.follow(request.teamId).catch(this.failed)
+    else if (this.state.teams.has(request.teamId)) this.refreshLater(request.teamId)
     return outcome
   }
 }
