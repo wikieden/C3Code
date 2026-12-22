@@ -400,6 +400,10 @@ export const T = {
     noResultTitle: (who: string) => `${who} 停下了，但没有交结果`,
     noResultBody:
       "C3Code 已经提醒过它一次，它又停下了，既没交结果也没提问。主 agent 也知道了。可以打开它的终端看看，或者直接给它发消息。",
+    /** An agent in a chat has no terminal to open. */
+    noResultChatBody:
+      "C3Code 已经提醒过它一次，它又停下了，既没交结果也没提问。主 agent 也知道了。可以看看它的记录，或者停止团队。",
+    openAgent: "看它的记录",
     agentExitedBody: "它的工作还没完成，C3Code 不会自动重启它。可以让它继续，通过主 agent 调整计划，或者停止整个团队。",
     agentContinue: "让它继续",
     agentAdjust: "给主 agent 发消息",

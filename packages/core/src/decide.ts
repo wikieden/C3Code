@@ -26,6 +26,7 @@ import { afterAnswer, settledAsks } from "./asks.ts"
 import { evolve } from "./evolve.ts"
 import {
   allMerged,
+  conflictFilesOf,
   markersLeft,
   MAX_REWORKS,
   outsideScope,
@@ -68,11 +69,17 @@ const mayBeAlive = (process: ProcessStatus) => process === "starting" || process
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
-/** Collects events and applies each one, so later steps see earlier changes. */
+/**
+ * Told to the worker with a conflict rework. The task's goal can say something else than the
+ * resolution the user chose, and in a real run (2026-12-22) the worker then changed no file.
+ */
+const CONFLICT_INSTRUCTIONS =
+  "The files in conflictFiles now hold this task's work merged with the other tasks' work, with conflict markers (<<<<<<<, =======, >>>>>>>). Edit each of them now: make the conflicting lines as note says, and remove every marker line. The user chose what note says, so where goal or doneWhen says something else, note wins. Change nothing else. Then submit your result. C3Code does not take it while markers are left."
 /** O8: told to the lead when a conflict rework comes back with conflict markers. */
 export const UNRESOLVED_NOTE =
   "The worker delivered this task with conflict markers still in these files, so it was not merged. Propose a resolution again, with the exact result each conflicting line must have. The user decides."
 
+/** Collects events and applies each one, so later steps see earlier changes. */
 class Draft {
   readonly events: Array<Event> = []
   team: Team
@@ -364,7 +371,13 @@ const rework = (team: Team, draft: Draft, taskId: string, note: string, by: "lea
   // A "task" message, so the worker starts on it as on its first task.
   draft.message(worker.id, "task", {
     ...contract,
-    rework: { number: git.reworks + 1, note, review, conflictFiles: files },
+    rework: {
+      number: git.reworks + 1,
+      note,
+      review,
+      conflictFiles: files,
+      ...(files.length === 0 ? {} : { instructions: CONFLICT_INSTRUCTIONS }),
+    },
   })
   // M8 run 2: the lead was not told and called the user's rework one "nobody asked for".
   if (by === "user") draft.message("lead", "rework", { taskId, by, note, number: git.reworks + 1, conflict })
@@ -1209,6 +1222,10 @@ export const decide = (team: Team, actor: Actor, command: Command, context: Deci
 
 export const REMINDER_TEXT =
   'You ended your turn without submitting a result or asking a question. If your task is done, run: c3code submit "<what you did and how you checked it>". If you cannot go on, run: c3code ask "<your question>". Then end your turn.'
+const CHAT_REMINDER_TEXT =
+  "You ended your turn without submitting a result or asking a question. If your task is done, call submit_result. If you cannot go on, call ask_lead. Then end your turn."
+const CHAT_NO_RESULT_TEXT =
+  "This worker ended its turn again without submitting a result, after C3Code reminded it once. The user was told."
 export const NO_RESULT_TEXT =
   "This worker ended its turn again without submitting a result, after C3Code reminded it once. The user was told and can look at its terminal."
 
@@ -1216,6 +1233,8 @@ export const NO_RESULT_TEXT =
  * O5: a worker in a terminal has no tool call that ends its turn, so it can stop with neither
  * a result nor a question. The first time, it is reminded; the next time, the lead is told,
  * and the user sees it (the web's "no-result" item). Nothing more is sent after that.
+ * The same goes for a worker in a chat that resolves a conflict: C3Code refuses its result
+ * while conflict markers are left, and it could stop there.
  */
 const nudges = (team: Team, events: ReadonlyArray<Event>): ReadonlyArray<Event> => {
   if (team.status !== "active") return []
@@ -1223,7 +1242,9 @@ const nudges = (team: Team, events: ReadonlyArray<Event>): ReadonlyArray<Event> 
   for (const event of events) {
     if (event._tag !== "TurnEnded" || event.outcome !== "completed") continue
     const agent = own(draft.team.agents, event.agentId)
-    if (agent?.role !== "worker" || agent.runtime !== "terminal" || agent.process !== "running") continue
+    if (agent?.role !== "worker" || agent.process !== "running") continue
+    const chat = agent.runtime !== "terminal"
+    if (chat && conflictFilesOf(draft.team, agent.id).length === 0) continue
     if (agent.taskId === null || agent.turn !== null || agent.paused !== null) continue
     if (own(draft.team.results, agent.taskId) !== undefined) continue
     if (draft.team.questions.some((q) => q.agentId === agent.id && q.status !== "answered")) continue
@@ -1235,9 +1256,14 @@ const nudges = (team: Team, events: ReadonlyArray<Event>): ReadonlyArray<Event> 
     )
       continue
     const { reminded, leadTold } = noResultState(draft.team, agent.id)
-    if (!reminded) draft.message(agent.id, "reminder", { taskId: agent.taskId, text: REMINDER_TEXT })
+    if (!reminded)
+      draft.message(agent.id, "reminder", { taskId: agent.taskId, text: chat ? CHAT_REMINDER_TEXT : REMINDER_TEXT })
     else if (!leadTold)
-      draft.message("lead", "no-result", { agentId: agent.id, taskId: agent.taskId, text: NO_RESULT_TEXT })
+      draft.message("lead", "no-result", {
+        agentId: agent.id,
+        taskId: agent.taskId,
+        text: chat ? CHAT_NO_RESULT_TEXT : NO_RESULT_TEXT,
+      })
   }
   return draft.events
 }

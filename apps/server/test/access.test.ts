@@ -26,6 +26,7 @@ import {
   WebFiles,
 } from "../src/transport/http.ts"
 import { Security } from "../src/transport/Security.ts"
+import { ResultCheck } from "../src/app/resultCheck.ts"
 import * as TeamStore from "../src/app/store/TeamStore.ts"
 import { capabilitiesOf } from "../src/runtime/providers/index.ts"
 import { mcpClient, plan, task } from "./harness.ts"
@@ -62,6 +63,7 @@ const setup = Effect.fnUntraced(function* (version: string = "2025-06-18") {
     ),
     Layer.provideMerge(Security.layer({ port, launchCredential })),
     Layer.provideMerge(McpConnections.layer),
+    Layer.provide(Layer.succeed(ResultCheck, { problem: () => null })),
     Layer.provideMerge(TeamStore.layerSqlite(join(dir, "m1.db"), { capabilities: capabilitiesOf() })),
     Layer.provide(NodeHttpServer.layer(createServer, { host: "127.0.0.1", port })),
   )

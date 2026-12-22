@@ -17,6 +17,7 @@ import { type AgentCommand, AgentTools, Rejected, ROLE_COMMANDS, TOOL_COMMANDS, 
 import { own } from "@c3code/core"
 import { bearer } from "./Security.ts"
 import { callAgentTool, type CallingAgent } from "../app/agentCalls.ts"
+import { ResultCheck } from "../app/resultCheck.ts"
 import { AgentChannel } from "../app/services.ts"
 import { TeamStore } from "../app/store/TeamStore.ts"
 
@@ -79,10 +80,11 @@ export interface ToolCall {
 const Handlers = AgentToolkit.toLayer(
   Effect.gen(function* () {
     const store = yield* TeamStore
+    const check = yield* ResultCheck
     const connections = yield* McpConnections
     const run = Effect.fnUntraced(function* (tool: ToolName, params: { readonly requestId: string }) {
       const agent = yield* CurrentAgent
-      return yield* callAgentTool(store, agent, tool, params, "mcp", (record) => {
+      return yield* callAgentTool(store, check, agent, tool, params, "mcp", (record) => {
         const call: ToolCall = {
           agentId: agent.agentId,
           launchId: agent.launchId,

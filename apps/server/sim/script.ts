@@ -46,8 +46,12 @@ export interface Behavior {
   readonly envNames?: ReadonlyArray<string>
   /** M6, worker: steps for a rework turn instead of `work`. A conflict rework also resolves the conflict's files. */
   readonly rework?: ReadonlyArray<WorkStep>
-  /** O8, worker: hands a conflict rework back with the markers still in the files. */
-  readonly leaveMarkers?: boolean
+  /**
+   * O8, worker: submits a conflict rework with the markers still in the files. true: again and
+   * again until it is taken. "once": resolves the conflict after the first refusal. "give-up":
+   * ends its turn when refused.
+   */
+  readonly leaveMarkers?: boolean | "once" | "give-up"
   /** M6, lead: proposes this resolution when told about a merge conflict. */
   readonly proposeResolution?: string
   /** M6, lead: asks once for this task to be reworked when the review arrives. */

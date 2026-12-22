@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect"
 import { createHash } from "node:crypto"
 import { type AgentCommand, AgentTools, Rejected, type Role, type Team, type ToolName } from "@c3code/contracts"
 import { own } from "@c3code/core"
+import type { ResultCheck } from "./resultCheck.ts"
 import type { Direction } from "./store/raw.ts"
 import type { AgentIdentity, TeamStore } from "./store/TeamStore.ts"
 
@@ -40,6 +41,7 @@ const DIRECTIONS: Readonly<Record<CallWay, readonly [Direction, Direction]>> = {
  */
 export const callAgentTool = Effect.fnUntraced(function* (
   store: TeamStore["Service"],
+  check: ResultCheck["Service"],
   agent: CallingAgent,
   tool: ToolName,
   params: { readonly requestId: string },
@@ -66,8 +68,9 @@ export const callAgentTool = Effect.fnUntraced(function* (
       )
       .pipe(Effect.orDie)
   yield* raw(callDirection, { tool, params })
+  const team = yield* Effect.orDie(store.load(agent.teamId))
   // The turn the agent was in when it called. Null between turns.
-  const turnId = own((yield* Effect.orDie(store.load(agent.teamId))).agents, agent.agentId)?.turn?.id ?? null
+  const turnId = own(team.agents, agent.agentId)?.turn?.id ?? null
   const record = (outcome: CallRecord["outcome"], reason: string | null) =>
     onRecord({
       command,
@@ -82,6 +85,12 @@ export const callAgentTool = Effect.fnUntraced(function* (
     record("rejected", "contains the credential")
     yield* raw(resultDirection, { rejected: "contains the credential" })
     return yield* new Rejected({ reason: "a message must not contain your credential" })
+  }
+  const problem = command._tag === "SubmitResult" ? check.problem(team, agent.agentId, agent.launchId) : null
+  if (problem !== null) {
+    record("rejected", problem)
+    yield* raw(resultDirection, { rejected: problem })
+    return yield* new Rejected({ reason: problem })
   }
   const actor = { _tag: "Agent", agentId: agent.agentId, launchId: agent.launchId } as const
   // Only a rule's rejection is shown to the agent. Storage errors are internal.
