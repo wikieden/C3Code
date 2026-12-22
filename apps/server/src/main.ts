@@ -13,7 +13,7 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { type Capabilities, type Provider, TerminalAccess } from "@c3code/contracts"
 import { DEFAULT_GUARDED, guardProblem } from "@c3code/core"
-import { ADAPTERS, capabilitiesOf, unavailableReason } from "./runtime/providers/index.ts"
+import { ADAPTERS, capabilitiesOf, listedProviders, unavailableReason } from "./runtime/providers/index.ts"
 import { checkVersion, makeGit } from "./infra/git/runner.ts"
 import { agentChannel, DEFAULT_WEB_DIR, McpConnections, Providers, routes, WebFiles } from "./transport/http.ts"
 import { commandCalls } from "./transport/commandCalls.ts"
@@ -218,7 +218,7 @@ const server = HttpRouter.serve(routes, { disableLogger: true }).pipe(
   Layer.provide(McpConnections.layer),
   Layer.provide(
     Layer.succeed(Providers, {
-      all: Object.keys(ADAPTERS) as ReadonlyArray<Provider>,
+      all: listedProviders(Object.keys(config.providers)),
       configured: Object.keys(config.providers),
       capabilities,
       // O3: agents in a terminal are not held back as in chat; the user is told.

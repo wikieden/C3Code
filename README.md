@@ -6,7 +6,7 @@ C3Code lets several coding agents work on one goal in your repository, with you 
 
 C3Code does not write code itself, and it is not another agent. It drives the agent CLIs you already have installed (Claude Code, Codex, and others) and keeps them in check.
 
-> **Status: pre-release.** v0.1 is not released yet. It runs from source, on macOS only. See [Status](#status) and [Limitations](docs/limitations.md) before you try it.
+> **Status: v0.1, an early version.** It runs from source, on macOS only. See [Status](#status) and [Limitations](docs/limitations.md) before you try it.
 
 ## Why
 
@@ -76,7 +76,7 @@ More detail: [ARCHITECTURE-PLAN.md](ARCHITECTURE-PLAN.md) (in Chinese).
 | A1–A5, R1–R3 | Layered architecture; hardening (conditional writes, outbox retries, recovery after restart) | Done |
 | O1–O8 | Terminal route: agents run in their own terminal UI with your own sign-in, plus hooks, a `c3code` command for agents, and the desktop app | Done (all four real runs in O8 passed on 2026-12-21, in chat and in terminals; chat is the default, and each agent can be chosen to run in a terminal) |
 
-v0.1 ships after O1–O8 are done and we hear back from Anthropic about running Claude Code this way. Plans for later versions (remote access, trusted merge, more ACP agents, budgets) are in [release-plan.md](release-plan.md) (in Chinese).
+What v0.1 includes: [release notes](docs/releases/v0.1.0.md). Plans for later versions (remote access, trusted merge, more ACP agents, budgets) are in [release-plan.md](release-plan.md) (in Chinese).
 
 ## Try it from source
 
@@ -96,7 +96,7 @@ corepack pnpm c3code init --repo <your project> --claude-model <Claude model id>
 
 `init` finds your CLIs, writes `~/.c3code/config.json`, and prints the two commands that start the server and open the UI.
 
-By default Claude Code uses your own Anthropic API key (`ANTHROPIC_API_KEY`). Codex uses your own sign-in in `~/.codex`. Each agent is billed to your own account under its vendor's terms. Full steps, including the optional macOS app: [docs/install.md](docs/install.md) (in Chinese).
+By default Claude Code uses your own Anthropic API key (`ANTHROPIC_API_KEY`); with `--claude-auth subscription` it uses the sign-in you already have in Claude Code. Codex uses your own sign-in in `~/.codex`. Each agent is billed to your own account under its vendor's terms. Full steps, including the optional macOS app: [docs/install.md](docs/install.md) (in Chinese).
 
 ## Limitations
 

@@ -4,6 +4,14 @@
 > 依据：[接入检查](work/m1-collab/results/CLI-FINDINGS.md) 第 2 节（2026-12-01 读的官方文档），[ACP 接入检查](work/m1-collab/results/ACP-FINDINGS.md) 2.6，[release-plan.md](release-plan.md) 4.4。**文档可能已经改过，发出前请再看一遍链接里的原文。**
 > 不是法律意见。2026-12-08 重新核对过一次，结果见第 6 节。
 
+## 回复（2026-12-21）
+
+你说 Anthropic 已经回复，确认我们的请求可以。**v0.1 的这个发布条件满足。** 回信原文没有放进仓库，C3Code 也没有看到，所以这里不写它具体同意了哪几项、有没有附加条件。因此先保持原来的做法，直到按原文逐项核对过：
+
+- Claude 默认用 API key，订阅登录是用户自己选的选项；
+- 不把 Agent SDK 打包进 app 或安装包，由用户自己的 `pnpm install` 从 npm 下载（信里的第 3 个问题）；
+- 文档和发布说明不写「经 Anthropic 认可」一类的话。
+
 ## 你的决定（2026-12-08）
 
 - **第 4 项：免费、开源，Apache-2.0。** 仓库根目录加了 `LICENSE`（Apache-2.0 原文，和 apache.org 的文件逐字节相同），各 `package.json` 写了 `"license": "Apache-2.0"`。

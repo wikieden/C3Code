@@ -48,6 +48,8 @@ export interface AdapterEntry {
   readonly notices: ReadonlyArray<NoticeId>
   /** O3: how it runs in a terminal, for providers that can. Claude and Codex first (decision C). */
   readonly terminal?: TerminalProgram
+  /** For tests: listed for the user only when the config names it. */
+  readonly simulated?: true
 }
 
 export interface ProgramConfig {
@@ -56,8 +58,8 @@ export interface ProgramConfig {
 }
 
 export const ADAPTERS: Readonly<Record<Provider, AdapterEntry>> = {
-  "sim-a": { make: simA, capabilities: simCapabilities(true), closeGraceMs: 0, notices: [] },
-  "sim-b": { make: simB, capabilities: simCapabilities(false), closeGraceMs: 0, notices: [] },
+  "sim-a": { make: simA, capabilities: simCapabilities(true), closeGraceMs: 0, notices: [], simulated: true },
+  "sim-b": { make: simB, capabilities: simCapabilities(false), closeGraceMs: 0, notices: [], simulated: true },
   claude: { make: claude, capabilities: CLAUDE_CAPABILITIES, closeGraceMs: 0, notices: [], terminal: CLAUDE_TERMINAL },
   // Codex deletes its MCP session as it closes; its credential must still work until then.
   codex: {
@@ -78,6 +80,12 @@ export const ADAPTERS: Readonly<Record<Provider, AdapterEntry>> = {
     notices: ["cooperative-gate", "network-not-sandboxed", "every-action-asks", "content-to-deepseek"],
   },
 }
+
+/** The providers the user is shown: every real one, and a simulated one only when it is configured. */
+export const listedProviders = (configured: ReadonlyArray<string>): ReadonlyArray<Provider> =>
+  (Object.keys(ADAPTERS) as ReadonlyArray<Provider>).filter(
+    (provider) => ADAPTERS[provider].simulated !== true || configured.includes(provider),
+  )
 
 /**
  * M7: why a provider cannot be used, as a fixed code, or null. A preflight refusal about
