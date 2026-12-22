@@ -55,6 +55,13 @@ export const unconfirmed = (task: TaskGit): boolean => {
 export const markersLeft = (task: TaskGit): ReadonlyArray<string> =>
   task.resolution === null ? (task.record?.markers ?? []) : []
 
+/** The files a worker was last asked to resolve a conflict in; empty for any other task. */
+export const conflictFilesOf = (team: Team, agentId: string): ReadonlyArray<string> => {
+  const task = team.messages.findLast((m) => m.to === agentId && m.kind === "task")
+  const rework = (task?.body as { readonly rework?: { readonly conflictFiles?: unknown } } | undefined)?.rework
+  return Array.isArray(rework?.conflictFiles) ? rework.conflictFiles.filter((f) => typeof f === "string") : []
+}
+
 /**
  * What still stops a task from being merged, or null when it can be merged: recorded for
  * its current attempt, outside-scope files accepted, changes without approval confirmed, no

@@ -33,6 +33,7 @@ import { processPort } from "./infra/processes.ts"
 import type { ChatRuntimeOptions } from "./runtime/chat/runtime.ts"
 import { agentRuntimes, type TerminalConfig } from "./runtime/runtimes.ts"
 import * as AgentHooks from "./runtime/terminal/agentHooks.ts"
+import { ResultCheck } from "./app/resultCheck.ts"
 import * as TeamStore from "./app/store/TeamStore.ts"
 import * as WorkLimit from "./app/workLimit.ts"
 
@@ -207,10 +208,11 @@ const server = HttpRouter.serve(routes, { disableLogger: true }).pipe(
   Layer.provide(Running.layer),
   Layer.provide(AgentHooks.layer({ programs: terminalPrograms, home, providerEnv: config.providerEnv })),
   Layer.provide(runtimes),
+  Layer.provide(commandCalls(calls)),
+  Layer.provide(ResultCheck.layer),
   Layer.provide(
     gitPort({ workRoot: config.workRoot, home: config.gitHome, log: config.gitLog, timeout: config.gitTimeoutMs }),
   ),
-  Layer.provide(commandCalls(calls)),
   Layer.provide(TerminalWatch.layer),
   Layer.provide(processPort),
   Layer.provide(terminalHost({ socket: config.ptydSocket ?? defaultPtydSocket(config.dataDir) })),

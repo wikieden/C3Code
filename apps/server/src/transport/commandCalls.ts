@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema"
 import { AgentTools, StrictParse, type ToolName, toolsForRole } from "@c3code/contracts"
 import { own } from "@c3code/core"
 import { callAgentTool, checkText } from "../app/agentCalls.ts"
+import { ResultCheck } from "../app/resultCheck.ts"
 import { TeamStore } from "../app/store/TeamStore.ts"
 import type { CallFiles, CallRequest } from "../infra/calls/files.ts"
 
@@ -93,6 +94,7 @@ export const commandCalls = (files: CallFiles) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
       const store = yield* TeamStore
+      const check = yield* ResultCheck
 
       const handle = Effect.fnUntraced(function* (launchId: string, request: CallRequest) {
         const identity = yield* Effect.orDie(store.authenticate(request.token))
@@ -154,7 +156,7 @@ export const commandCalls = (files: CallFiles) =>
           )
         }
         const calling = { ...identity, role: agent.role, token: request.token }
-        return yield* callAgentTool(store, calling, op.tool, decoded.success, "command").pipe(
+        return yield* callAgentTool(store, check, calling, op.tool, decoded.success, "command").pipe(
           Effect.map((result) => ok(DONE[op.tool]?.(result) ?? "Done.")),
           Effect.catchTag("Rejected", (error) => Effect.succeed(refused(error.reason))),
         )

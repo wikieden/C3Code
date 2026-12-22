@@ -152,14 +152,23 @@ function Body({
       return (
         <>
           <div className="body">
-            <p>{T.tray.noResultBody}</p>
+            <p>{item.agent.runtime === "terminal" ? T.tray.noResultBody : T.tray.noResultChatBody}</p>
           </div>
           <footer>
             <button
               className="btn primary"
-              onClick={(e) => openPanel({ kind: "agent", agentId: item.agent.id, tab: "terminal" }, e.currentTarget)}
+              onClick={(e) =>
+                openPanel(
+                  {
+                    kind: "agent",
+                    agentId: item.agent.id,
+                    ...(item.agent.runtime === "terminal" ? { tab: "terminal" as const } : {}),
+                  },
+                  e.currentTarget,
+                )
+              }
             >
-              {T.tray.openTerminal}
+              {item.agent.runtime === "terminal" ? T.tray.openTerminal : T.tray.openAgent}
             </button>
           </footer>
         </>

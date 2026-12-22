@@ -6,6 +6,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Actor, Command } from "@c3code/contracts"
+import type { Behavior } from "../sim/script.ts"
 import { decide } from "@c3code/core"
 import { REVIEWER_READS_ONLY } from "@c3code/core/decide"
 import { capabilitiesOf } from "../src/runtime/providers/index.ts"
@@ -212,7 +213,7 @@ describe("M6 criterion 6: the exit check for a CLI that only cooperates", () => 
   })
 })
 
-const conflicting = async (leaveMarkers = false) => {
+const conflicting = async (leaveMarkers: Behavior["leaveMarkers"] = false) => {
   const repo = makeRepo(dirs)
   world = await startGitWorld({
     repo,
@@ -293,6 +294,13 @@ describe("M6 criterion 7: conflicts", () => {
   })
 })
 
+/** Why each refused result was refused. */
+const refusals = () =>
+  world!
+    .log()
+    .filter((e) => e.event === "result" && e.data.name === "submit_result" && e.data.error !== undefined)
+    .map((e) => JSON.stringify(e.data.error))
+
 describe("O8: a conflict rework handed back with conflict markers", () => {
   it("opens the conflict again and tells the lead; with no rework left, the user resolves it", async () => {
     const { repo, conflict } = await conflicting(true)
@@ -306,6 +314,7 @@ describe("O8: a conflict rework handed back with conflict markers", () => {
     const first = await again(1)
     expect(first.git!.merge.conflict).toMatchObject({ taskId, files: ["src/shared.txt"], by: null })
     expect(first.git!.merge.entries).toHaveLength(1)
+    expect(refusals()).toHaveLength(2)
     const told = first.messages.filter((m) => m.to === "lead" && m.kind === "conflict")
     expect(told.map((m) => m.body)).toMatchObject([{ taskId }, { taskId, unresolved: true, reworksLeft: 1 }])
 
@@ -323,6 +332,40 @@ describe("O8: a conflict rework handed back with conflict markers", () => {
     )
     expect(filesAt(repo, team.git!.merge.commit!)["src/shared.txt"]).toBe("one\nAPI and WEB\nthree")
   }, 60_000)
+
+  it("is refused at once, twice, before it is taken; a worker that then resolves it uses one rework", async () => {
+    const { repo, conflict } = await conflicting("once")
+    expect((await world!.user({ _tag: "ResolveConflict", by: "agent" })).status).toBe(200)
+    const team = await untilTeam(world!, "the merged result", (t) =>
+      t.git?.merge.conflict === null && t.git.merge.entries.length === 2 ? t : null,
+    )
+    expect(team.git!.reworks).toBe(1)
+    expect(filesAt(repo, team.git!.merge.commit!)["src/shared.txt"]).not.toMatch(/^(<{7}|={7}|>{7})/m)
+    const refused = refusals()
+    expect(refused).toHaveLength(1)
+    expect(refused[0]).toContain("still have conflict markers")
+    expect(refused[0]).toContain("src/shared.txt")
+    // The worker is told what to do, and that the user's choice wins over the task's goal.
+    const sent = team.messages.findLast((m) => m.to === `w-${conflict.taskId}` && m.kind === "task")!
+    expect(sent.body).toMatchObject({
+      rework: {
+        conflictFiles: ["src/shared.txt"],
+        instructions: expect.stringMatching(/remove every marker line.*note wins/s),
+      },
+    })
+  })
+
+  it("a worker in a chat that gives up after the refusal is reminded once, then the lead and the user are told", async () => {
+    await conflicting("give-up")
+    expect((await world!.user({ _tag: "ResolveConflict", by: "agent" })).status).toBe(200)
+    const told = await untilTeam(world!, "the lead to be told", (t) =>
+      t.messages.some((m) => m.to === "lead" && m.kind === "no-result") ? t : null,
+    )
+    const reminders = told.messages.filter((m) => m.kind === "reminder")
+    expect(reminders).toHaveLength(1)
+    expect(JSON.stringify(reminders[0]!.body)).toContain("submit_result")
+    expect(told.git!.reworks).toBe(1)
+  })
 
   it("an ordinary rework of that task is a conflict rework, and only the user may ask for it", async () => {
     const { conflict } = await conflicting(true)

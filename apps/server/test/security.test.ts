@@ -19,6 +19,7 @@ import { capabilitiesOf } from "../src/runtime/providers/index.ts"
 import { Changes, McpConnections, Providers, Recheck, RouteTable, routes, WebFiles } from "../src/transport/http.ts"
 import { EXCHANGE_PATH, LAUNCH_PATH, LAUNCH_SCRIPT_PATH, Security, SESSION_COOKIE } from "../src/transport/Security.ts"
 import { redactRaw, REDACTED } from "../src/app/store/raw.ts"
+import { ResultCheck } from "../src/app/resultCheck.ts"
 import * as TeamStore from "../src/app/store/TeamStore.ts"
 import { plan, task, World } from "./harness.ts"
 import { noTerminals } from "./terminalWorld.ts"
@@ -57,6 +58,7 @@ const setup = Effect.fnUntraced(function* (options: { readonly ttlMs?: number } 
     ),
     Layer.provide(Security.layer({ port, launchCredential, ttlMs: options.ttlMs, now: () => now })),
     Layer.provideMerge(McpConnections.layer),
+    Layer.provide(Layer.succeed(ResultCheck, { problem: () => null })),
     Layer.provideMerge(TeamStore.layerSqlite(join(dir, "c3code.db"), { capabilities: capabilitiesOf() })),
     Layer.provide(NodeHttpServer.layer(createServer, { host: "127.0.0.1", port })),
   )
