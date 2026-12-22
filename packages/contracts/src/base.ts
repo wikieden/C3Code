@@ -20,10 +20,14 @@ import {
 
 export * from "./primitives.ts"
 
+/** What a lead is told about a task's scope, in chat (the tool's schema) and in a terminal (prompts.ts). */
+export const SCOPE_DESCRIPTION =
+  'The files or folders the task may change, as paths from the repository\'s root, one per entry, for example ["README.md", "src/api"]. A folder covers everything in it. Only paths: no patterns, notes or sentences (say those in the goal). [] if the task changes no files.'
+
 export const TaskContract = Schema.Struct({
   taskId: TaskId,
   goal: Text,
-  scope: Schema.Array(Text),
+  scope: Schema.Array(Text).annotate({ description: SCOPE_DESCRIPTION }),
   doneWhen: Text,
   provider: Provider,
 })

@@ -1167,7 +1167,8 @@
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 4000
-                          }
+                          },
+                          "description": "The files or folders the task may change, as paths from the repository's root, one per entry, for example [\"README.md\", \"src/api\"]. A folder covers everything in it. Only paths: no patterns, notes or sentences (say those in the goal). [] if the task changes no files."
                         },
                         "doneWhen": {
                           "type": "string",
@@ -4058,7 +4059,8 @@
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 4000
-                              }
+                              },
+                              "description": "The files or folders the task may change, as paths from the repository's root, one per entry, for example [\"README.md\", \"src/api\"]. A folder covers everything in it. Only paths: no patterns, notes or sentences (say those in the goal). [] if the task changes no files."
                             },
                             "doneWhen": {
                               "type": "string",
@@ -6483,7 +6485,8 @@
                                     "type": "string",
                                     "minLength": 1,
                                     "maxLength": 4000
-                                  }
+                                  },
+                                  "description": "The files or folders the task may change, as paths from the repository's root, one per entry, for example [\"README.md\", \"src/api\"]. A folder covers everything in it. Only paths: no patterns, notes or sentences (say those in the goal). [] if the task changes no files."
                                 },
                                 "doneWhen": {
                                   "type": "string",
@@ -6599,7 +6602,8 @@
                                     "type": "string",
                                     "minLength": 1,
                                     "maxLength": 4000
-                                  }
+                                  },
+                                  "description": "The files or folders the task may change, as paths from the repository's root, one per entry, for example [\"README.md\", \"src/api\"]. A folder covers everything in it. Only paths: no patterns, notes or sentences (say those in the goal). [] if the task changes no files."
                                 },
                                 "doneWhen": {
                                   "type": "string",
@@ -8837,7 +8841,8 @@
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 4000
-                          }
+                          },
+                          "description": "The files or folders the task may change, as paths from the repository's root, one per entry, for example [\"README.md\", \"src/api\"]. A folder covers everything in it. Only paths: no patterns, notes or sentences (say those in the goal). [] if the task changes no files."
                         },
                         "doneWhen": {
                           "type": "string",

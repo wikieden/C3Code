@@ -135,6 +135,24 @@ export const overlappingScopes = (
 export const teamRef = (teamId: string, name: string) => `refs/c3code/${teamId}/${name}`
 
 /**
+ * Why a scope entry cannot be a path, or null. A lead once wrote "README.md (only the install
+ * section)" and "read other files only", so its worker's right change was listed as outside.
+ * It is a guess from the text, because a task may name files that do not exist yet. A name it
+ * refuses by mistake can still be covered by its folder.
+ */
+export const scopeEntryProblem = (entry: string): string | null => {
+  const path = norm(entry)
+  if (path === "") return "it is empty"
+  if (/^[/~]|^[A-Za-z]:[\\/]/.test(path)) return "it is not a path from the repository's root"
+  const parts = path.split("/")
+  if (parts.includes("..")) return "it is not a path from the repository's root"
+  if (path.includes("*")) return "patterns are not supported; name the folder instead"
+  const sentence =
+    /[\n，。；：！？、（）]|[,;:]\s|\s\(/.test(path) || parts.some((part) => part.trim().split(/\s+/).length > 3)
+  return sentence ? "it reads like a note, not a path" : null
+}
+
+/**
  * M3's scope rule: files that no scope entry covers. An entry is a path inside the
  * repository: it covers that file, or everything under that folder. No patterns.
  */

@@ -679,14 +679,14 @@ const PLAN: Plan = {
     {
       taskId: "backend",
       goal: "在登录接口加上速率限制",
-      scope: ["src/auth/**"],
+      scope: ["src/auth"],
       doneWhen: "超过限制时返回 429 和 Retry-After",
       provider: "claude",
     },
     {
       taskId: "tests",
       goal: "为速率限制写测试",
-      scope: ["test/auth/**"],
+      scope: ["test/auth"],
       doneWhen: "覆盖账号、IP 和时间窗口重置",
       provider: "codex",
     },
