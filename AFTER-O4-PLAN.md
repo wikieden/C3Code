@@ -1,6 +1,6 @@
 # O4 之后的计划：到 v0.1 发布
 
-> 日期：2026-12-16。状态：**已批准（2026-12-16，第 5 节的 4 项你都选了建议）**。每一步仍然等你说开始才做。**2026-12-21：第 1–5 步都做完了**（O8 见 [O8-REPORT.md](O8-REPORT.md)），只剩第 6 步发布；同一天你说 Anthropic 已回复确认，发布条件都满足了。第 1 节是 2026-12-16 时的情况。
+> 日期：2026-12-16。状态：**已批准（2026-12-16，第 5 节的 4 项你都选了建议）**。每一步仍然等你说开始才做。**2026-12-21：六步都做完了**（O8 见 [O8-REPORT.md](O8-REPORT.md)），[v0.1.0](https://github.com/wikieden/C3Code/releases/tag/v0.1.0) 已发布。第 1 节是 2026-12-16 时的情况。
 > 步骤和要求来自 [ORCA-ROUTE-PLAN.md](ORCA-ROUTE-PLAN.md) 第 3、4、9 节。这里写现在的差距、先后顺序，以及 O4 做完后发现要改的地方。
 
 ## 1. 现在到哪里了
@@ -85,7 +85,13 @@
 
 ### 第 6 步：发布
 
-发布条件：O8 全部通过；两个 Node 上检查都通过；install.md 和 limitations.md 更新；Anthropic 回信。**2026-12-21 都满足了**（回信见 [M8-QUESTIONS.md](M8-QUESTIONS.md) 开头）。发布说明见 [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)。打标签和发布等你同意。v0.2 和以后的计划不变。
+发布条件：O8 全部通过；两个 Node 上检查都通过；install.md 和 limitations.md 更新；Anthropic 回信。**2026-12-21 都满足了**（回信见 [M8-QUESTIONS.md](M8-QUESTIONS.md) 开头）。发布说明见 [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)。
+
+**[v0.1.0](https://github.com/wikieden/C3Code/releases/tag/v0.1.0) 已于 2026-12-21 发布**，标签在 f574d83。发布前你在桌面 app 里用真实的 Claude 跑通了一次：改 README，保存到新分支。那次没有用到 Codex，也没有审阅。第一次试用发现并修好了一个问题：`init` 写进配置的 `homes` 目录没有人创建（#57）。
+
+以后要改进：主 agent 可能把任务范围写成一句话，而不是文件路径，这时正常的改动也会被标成「超出范围」，要你多确认一次。
+
+v0.2 和以后的计划不变。
 
 ## 4. 主要风险
 
