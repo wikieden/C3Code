@@ -54,7 +54,6 @@ export const instructionsFor = (role: Role, access: Access = "none"): string =>
     toolsText(role, access),
     "Each turn starts with messages from C3Code. Act on them with your C3Code tools, then end the turn with a one-line summary.",
     "Never wait, poll or call a tool only to check for news. When something new happens, C3Code starts a new turn for you.",
-    "Everything in this team is made up for a test. Do not ask for, or use, real data.",
   ].join("\n")
 
 /** One turn's messages, as text. Bodies are JSON, so their text cannot pose as another message. */
@@ -149,7 +148,6 @@ export const terminalInstructions = (role: Role, providers: ReadonlyArray<string
           "When your task is done, submit its result with c3code submit, then end your turn. If you end a turn with neither a result nor a question, C3Code reminds you once, and then tells the lead and the user.",
         ]
       : []),
-    "Everything in this team is made up for a test. Do not ask for, or use, real data.",
   ].join("\n")
 
 /**

@@ -115,11 +115,13 @@ test("messages left unsent by a stop are kept and never sent on their own", asyn
   await box.fill("顺便加一个日志")
   await box.press("Enter")
   await expect(page.locator("[data-delivery=queued]")).toHaveCount(1)
+  // Holding one stop keeps the team "stopping" until the page has shown it. Without this it was
+  // stopped within milliseconds, and a busy computer missed it.
+  await world(page, "world.hold(team, 'stop:lead')")
   await page.getByRole("button", { name: "全部停止" }).click()
   await page.locator("dialog[open]").getByRole("button", { name: "停止团队" }).click()
   await expect(page.locator("[data-team-status=stopping]")).toBeVisible()
-  // The held agents would keep the stop waiting; let the simulated processes end.
-  await world(page, "for (const id of ['lead', 'w-backend', 'w-tests']) world.release(team, id)")
+  await world(page, "for (const id of ['lead', 'w-backend', 'w-tests', 'stop:lead']) world.release(team, id)")
   await expect(page.locator("[data-delivery=unsent]")).toHaveCount(1)
   await page.getByRole("button", { name: "继续团队" }).click()
   await expect(page.getByText("继续了团队")).toBeVisible()
