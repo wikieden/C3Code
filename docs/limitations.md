@@ -22,10 +22,18 @@
 - 它自带的子 agent 不单独计时。
 - 可以在配置里用 `workLimitMinutes` 改（1 到 1440 分钟），见 [install.md](install.md)。不能关掉，因为 C3Code 不限制费用。
 
-## 对话里的 Claude 比 Claude Code 弱
+## 对话里的 Claude 和直接用 Claude Code 的区别
 
-- **它不读项目的 `CLAUDE.md`**，也不用你的 skill、MCP server 和网络。终端里的 Claude 会用你自己的设置。
+做任务和审阅的 Claude 用 Claude Code 自己的系统提示，再加上 C3Code 的说明和项目的规则文件。区别有：
+
+- **规则文件由 C3Code 读**：`CLAUDE.md` 和 `.claude/CLAUDE.md`（两个都没有时读 `AGENTS.md`，和 Claude Code 一样）、`.claude/rules/`，以及它们用 `@路径` 引用的文件。只读 worktree 里有的文件，所以没有提交的规则（比如 `CLAUDE.local.md`）读不到。指向项目外的引用和链接不读。全部加起来超过 20 万字符时会截断，并告诉 agent。
+- **不加载项目的 `.claude/settings.json`**，因为里面可以有会运行命令的 hook 和自动允许的规则。
+- **不用你自己的 skill、MCP server 和 `~/.claude/CLAUDE.md`**，也不写 Claude Code 的自动记忆。
+- **做任务的 Claude 可以联网查资料**（WebSearch、WebFetch），每次都先问你，审批卡上有网址或搜索词。你批准后，这些内容会离开你的电脑。审阅的 Claude 不能联网。
+- **主 agent 还读不到项目**，也没有这些规则。
 - 它没有调用次数和费用上限（v0.1.1 和以前每轮最多 10 次模型调用，每个会话最多约 0.5 美元），只有上面的连续工作时间上限。
+
+终端里的 Claude 会用你自己的设置。
 
 ## agent 能读到什么
 

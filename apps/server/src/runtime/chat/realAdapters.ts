@@ -39,7 +39,7 @@ import {
   onlyReads,
   WORKER_READ_TOOLS,
   WORKER_TOOLS,
-  WORKER_WRITE_TOOLS,
+  WORKER_ASK_TOOLS,
   isObject,
   type Json,
   line,
@@ -49,14 +49,22 @@ import {
 } from "./adapterKit.ts"
 import type { Role, TurnOutcome } from "@c3code/contracts"
 import { instructionsFor, turnText } from "../prompts.ts"
+import { inputText } from "../terminal/hooks.ts"
 import { CODEX_LISTINGS, CODEX_OWN_SERVER } from "../providers/codex.ts"
 
 const unexpectedTurn = fault("unexpected-turn")
 const forbidden = fault("forbidden-action")
 
 const turn = (turnId: string, input: unknown) => line({ kind: "turn", turnId, text: turnText(input) })
-const hello: Adapter["hello"] = (h) =>
-  line({ kind: "hello", ...h, access: h.access ?? "none", instructions: instructionsFor(h.role as Role, h.access) })
+const helloWith =
+  (web: boolean): Adapter["hello"] =>
+  (h) =>
+    line({
+      kind: "hello",
+      ...h,
+      access: h.access ?? "none",
+      instructions: instructionsFor(h.role as Role, h.access, web),
+    })
 
 // ---------------------------------------------------------------- Claude
 
@@ -150,8 +158,8 @@ export const claude = ({ access }: AdapterOptions = { access: "none" }): Adapter
         if (allowed.has(key)) out.push({ type: "done", key })
       } else if (WORKER_READ_TOOLS.includes(name)) {
         out.push({ type: "unapproved", tool: name, detail: null })
-      } else if (WORKER_WRITE_TOOLS.includes(name)) {
-        // Claude Code ran a command or changed a file without asking.
+      } else if (WORKER_ASK_TOOLS.includes(name)) {
+        // Claude Code ran a command, changed a file or went online without asking.
         return forbidden
       }
     }
@@ -261,10 +269,12 @@ export const claude = ({ access }: AdapterOptions = { access: "none" }): Adapter
     if (current === null) return [{ type: "approval", reply: deny(id) }, ...unexpectedTurn]
     asked.set(id, toolUseID)
     const files = [input.file_path, input.path, value.blockedPath].filter((f) => typeof f === "string")
+    const kind = kindOfTool(toolName)
     const request = approvalRequest({
-      kind: kindOfTool(toolName),
+      kind,
       tool: toolName,
-      command: input.command,
+      // For the web tools, the address or the search, as the user sees it for a terminal agent.
+      command: kind === "tool" ? inputText(input) : input.command,
       cwd: value.cwd,
       reason: input.description ?? value.decisionReason,
       files: files.length > 0 ? files : null,
@@ -273,7 +283,7 @@ export const claude = ({ access }: AdapterOptions = { access: "none" }): Adapter
   }
 
   return {
-    hello,
+    hello: helloWith(true),
     turn: (turnId, input) => {
       current = turnId
       return turn(turnId, input)
@@ -572,7 +582,7 @@ export const codex = ({ access }: AdapterOptions = { access: "none" }): Adapter 
   }
 
   return {
-    hello,
+    hello: helloWith(false),
     turn: (turnId, input) => {
       current = { turnId, providerTurnId: null }
       early = []

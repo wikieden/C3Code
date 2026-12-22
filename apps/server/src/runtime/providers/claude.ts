@@ -20,7 +20,7 @@ import { type TerminalProgram, withTask } from "../terminal/program.ts"
 export const CLAUDE_CAPABILITIES: Capabilities = {
   resumesSession: false,
   midTurnMessages: "unused",
-  approvalKinds: ["command", "file-change"],
+  approvalKinds: ["command", "file-change", "tool"],
   denyNoteInReply: true,
   gateStrength: "full",
   roles: ["lead", "worker", "reviewer"],

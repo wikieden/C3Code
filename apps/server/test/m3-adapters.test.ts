@@ -207,17 +207,32 @@ describe("Claude with worker tools", () => {
     expect(a.decode(sdk(toolResult("w1")))).toEqual(forbidden)
   })
 
+  it("asks about each use of the web, with the address or the search, and stops on one it did not ask about", () => {
+    const a = startClaude()
+    a.decode(sdk(toolUse("f1", "WebFetch")))
+    const input = { url: "https://example.test/docs", prompt: "what changed" }
+    expect(a.decode(canUse("p1", "WebFetch", "f1", input))).toMatchObject([
+      { type: "ask", key: "p1", request: { kind: "tool", tool: "WebFetch", command: JSON.stringify(input) } },
+    ])
+    a.answer("p1", true, null)
+    expect(a.decode(sdk(toolResult("f1")))).toEqual([{ type: "done", key: "p1" }])
+    a.decode(sdk(toolUse("s1", "WebSearch")))
+    expect(a.decode(canUse("p2", "WebSearch", "s1", { query: "effect 4 streams" }))).toMatchObject([
+      { type: "ask", request: { kind: "tool", tool: "WebSearch", command: '{"query":"effect 4 streams"}' } },
+    ])
+    a.decode(sdk(toolUse("s2", "WebSearch")))
+    expect(a.decode(sdk(toolResult("s2")))).toEqual(forbidden)
+  })
+
   it("F9: stops on any other tool, in the tool list or in use", () => {
     const a = startClaude()
     const init = (tools: Array<string>) => sdk({ type: "system", subtype: "init", tools })
     expect(a.decode(init(["mcp__c3code__submit_result", "Bash", "Read"]))).toEqual([])
-    expect(a.decode(init(["mcp__c3code__submit_result", "WebSearch"]))).toEqual([
-      { type: "fault", reason: "wrong-tools" },
-    ])
+    expect(a.decode(init(["mcp__c3code__submit_result", "Task"]))).toEqual([{ type: "fault", reason: "wrong-tools" }])
     expect(startClaude().decode(sdk(toolUse("t", "Task")))).toEqual(forbidden)
     expect(
       startClaude()
-        .decode(canUse("p", "WebFetch", "x", {}))
+        .decode(canUse("p", "NotebookEdit", "x", {}))
         .map((s) => s.type),
     ).toEqual(["approval", "fault"])
   })

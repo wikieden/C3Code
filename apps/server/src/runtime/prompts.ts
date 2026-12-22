@@ -24,8 +24,11 @@ const ROLE: Readonly<Record<Role, string>> = {
 const WORKER_TOOLS_TEXT = [
   "Besides C3Code's tools, you can read and edit files and run commands, only inside your current folder, which is your own git worktree. Stay inside it and inside your task's scope.",
   "The user approves each command and file change once. If the user declines, do not try the same thing again: use the user's note, try another way, or ask the lead.",
-  "You have no web access and cannot start other agents.",
 ].join("\n")
+const NO_WEB = "You have no web access and cannot start other agents."
+/** v0.1.2: Claude Code in chat. */
+const WEB =
+  "You can look things up with WebSearch and WebFetch. The user approves each use. Never put secrets or the project's code in a search or an address. You cannot start other agents."
 
 /**
  * M6 plan 2.6: a reviewer reads the merged result, and only reads.
@@ -41,17 +44,19 @@ export const REVIEWER_TOOLS_TEXT = [
   "C3Code refuses any other command (git, tests, scripts) and every file change. You have no web access.",
 ].join("\n")
 
-const toolsText = (role: Role, access: Access): string => {
+const toolsText = (role: Role, access: Access, web: boolean): string => {
   const own = toolsForRole(role).join(", ")
-  if (access === "worker-tools" && role === "worker") return `Your C3Code tools are: ${own}.\n${WORKER_TOOLS_TEXT}`
+  if (access === "worker-tools" && role === "worker") {
+    return `Your C3Code tools are: ${own}.\n${WORKER_TOOLS_TEXT}\n${web ? WEB : NO_WEB}`
+  }
   if (access === "worker-tools" && role === "reviewer") return `Your C3Code tools are: ${own}.\n${REVIEWER_TOOLS_TEXT}`
   return `Your only tools are C3Code's: ${own}. You have no files, commands or web access, and need none.`
 }
 
-export const instructionsFor = (role: Role, access: Access = "none"): string =>
+export const instructionsFor = (role: Role, access: Access = "none", web = false): string =>
   [
     `You are ${ROLE[role]} in a C3Code team. C3Code connects you with the user and the other agents.`,
-    toolsText(role, access),
+    toolsText(role, access, web),
     "Each turn starts with messages from C3Code. Act on them with your C3Code tools, then end the turn with a one-line summary.",
     "Never wait, poll or call a tool only to check for news. When something new happens, C3Code starts a new turn for you.",
   ].join("\n")
