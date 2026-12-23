@@ -24,6 +24,7 @@ import {
   RepoPath,
   ReviewComments,
   Role,
+  StartedFrom,
   TaskId,
   Unapproved,
 } from "./base.ts"
@@ -254,6 +255,11 @@ export const TeamView = Schema.Struct({
   exists: Schema.Boolean,
   /** v0.1.2: "direct": the user works with one agent. Absent: a team with a lead. */
   mode: Schema.optionalKey(Schema.Literal("direct")),
+  /**
+   * v0.1.2: this team starts from a direct task's snapshot. Its changes and new files are shown
+   * since `base`, where that task started, because saving saves that task's work too.
+   */
+  from: Schema.optionalKey(StartedFrom),
   goal: Schema.String,
   status: Schema.Literals(["active", "stopping", "stopped", "interrupted"]),
   planVersion: Schema.Int,

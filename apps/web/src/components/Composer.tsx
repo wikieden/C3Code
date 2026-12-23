@@ -15,8 +15,18 @@ import { EnterGuard } from "../a11y/enter.ts"
 import { useAnnounce } from "../a11y/live.tsx"
 import { useApp } from "../app/App.tsx"
 import { newTeamId } from "../data/store.ts"
-import { agentName, canSendNow, choices, editable, leadNotices, leadOf, queuedForLead, sentTo } from "../model/team.ts"
-import { PROVIDER_NAME, T } from "../text/zh.ts"
+import {
+  agentName,
+  canSendNow,
+  choices,
+  editable,
+  isDirect,
+  leadNotices,
+  mainOf,
+  queuedForMain,
+  sentTo,
+} from "../model/team.ts"
+import { PROVIDER_NAME, T, wordsOf } from "../text/zh.ts"
 import { ConfirmStop } from "./Dialog.tsx"
 import { Notices } from "./Notices.tsx"
 
@@ -28,22 +38,26 @@ const grow = (t: HTMLTextAreaElement) => {
 }
 
 export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
-  const { team, providers, act, create } = useApp()
+  const { team, providers, act, create, newMode, setNewMode } = useApp()
   const announce = useAnnounce()
   const [text, setText] = useState("")
   const [hint, setHint] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState<{ readonly messageId: string; readonly draft: string } | null>(null)
-  const leadChoices = choices(providers, "lead").filter((c) => c.allowed)
+  // v0.1.2: a new task goes to one agent, or to a team through its lead.
+  const alone = newMode === "direct"
+  const direct = team === null ? alone : isDirect(team.team)
+  const words = wordsOf(direct ? { mode: "direct" } : null)
+  const leadChoices = choices(providers, alone ? "solo" : "lead").filter((c) => c.allowed)
   const [leadPick, setLeadPick] = useState<string | null>(null)
   const [leadTerminal, setLeadTerminal] = useState(false)
   const guard = useRef(new EnterGuard())
   const box = useRef<HTMLTextAreaElement | null>(null)
   const id = useId()
 
-  const lead = team === null ? undefined : leadOf(team.team)
-  const chosenLead = leadPick ?? leadChoices[0]?.entry.provider ?? null
+  const lead = team === null ? undefined : mainOf(team.team)
+  const chosenLead = (leadChoices.find((c) => c.entry.provider === leadPick) ?? leadChoices[0])?.entry.provider ?? null
   // O5-3: chat by default; a terminal only for a lead whose own CLI can run in one here.
   const leadCanTerminal = providers.some((p) => p.provider === chosenLead && p.terminal)
   const inTerminal = leadCanTerminal && leadTerminal
@@ -61,12 +75,22 @@ export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
     if (team === null) {
       if (chosenLead === null) return
       setBusy(true)
-      const outcome = await create(newTeamId(), {
-        _tag: "CreateTeam",
-        goal: value,
-        lead: chosenLead as never,
-        ...(inTerminal ? { leadRuntime: "terminal" as const } : {}),
-      })
+      const outcome = await create(
+        newTeamId(),
+        alone
+          ? {
+              _tag: "StartDirect",
+              task: value,
+              provider: chosenLead,
+              ...(inTerminal ? { runtime: "terminal" as const } : {}),
+            }
+          : {
+              _tag: "CreateTeam",
+              goal: value,
+              lead: chosenLead,
+              ...(inTerminal ? { leadRuntime: "terminal" as const } : {}),
+            },
+      )
       setBusy(false)
       if (outcome.ok) setText("")
       return
@@ -90,7 +114,11 @@ export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
       return
     }
     setBusy(true)
-    const outcome = await act({ _tag: "SendToLead", text: value })
+    const outcome = await act(
+      direct && lead !== undefined
+        ? { _tag: "SendToAgent", agentId: lead.id, text: value }
+        : { _tag: "SendToLead", text: value },
+    )
     setBusy(false)
     if (outcome.ok) {
       setText("")
@@ -101,7 +129,9 @@ export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
   }
 
   const showStop = team !== null && working && text.trim() === "" && editing === null
-  const queued = team === null ? [] : queuedForLead(team.team)
+  const placeholder =
+    team !== null ? words.composerPlaceholder : alone ? T.composerPlaceholderDirect : T.composerPlaceholderNew
+  const queued = team === null ? [] : queuedForMain(team.team)
 
   return (
     <>
@@ -121,9 +151,26 @@ export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
           }}
         />
       )}
+      {team === null && (
+        <fieldset className="modes">
+          <legend className="sr">{T.mode.label}</legend>
+          {(["direct", "team"] as const).map((mode) => (
+            <label key={mode} htmlFor={`${id}-${mode}`} data-mode={mode}>
+              <input
+                id={`${id}-${mode}`}
+                type="radio"
+                name={`${id}-mode`}
+                checked={newMode === mode}
+                onChange={() => setNewMode(mode)}
+              />
+              {T.mode[mode]}
+            </label>
+          ))}
+        </fieldset>
+      )}
       <div className="composer">
         <label className="sr" htmlFor={`${id}-box`}>
-          {team === null ? T.composerPlaceholderNew : T.composerLabel}
+          {team === null ? placeholder : words.composerLabel}
         </label>
         <textarea
           id={`${id}-box`}
@@ -135,7 +182,7 @@ export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
           rows={1}
           value={text}
           disabled={team !== null && !active}
-          placeholder={team === null ? T.composerPlaceholderNew : T.composerPlaceholder}
+          placeholder={placeholder}
           aria-describedby={
             [hint === null ? null : `${id}-hint`, editing === null ? null : "queue-editing"]
               .filter((x) => x !== null)
@@ -167,7 +214,7 @@ export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
         <div className="tools">
           {team === null ? (
             <label className="small">
-              {T.leadLabel}{" "}
+              {words.leadLabel}{" "}
               <select value={chosenLead ?? ""} onChange={(e) => setLeadPick(e.target.value)}>
                 {leadChoices.map((c) => (
                   <option key={c.entry.provider} value={c.entry.provider}>
@@ -177,17 +224,17 @@ export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
               </select>
               {leadCanTerminal && (
                 <RuntimeSelect
-                  label={T.runtime.of(T.leadLabel)}
+                  label={T.runtime.of(words.leadLabel)}
                   terminal={leadTerminal}
                   onChange={setLeadTerminal}
-                  data="lead"
+                  data={alone ? "agent" : "lead"}
                 />
               )}
             </label>
           ) : (
             lead !== undefined && (
-              <span className="small" title={T.leadFixed}>
-                {T.leadLabel}：{PROVIDER_NAME[lead.provider]}
+              <span className="small" title={words.leadFixed}>
+                {words.leadLabel}：{PROVIDER_NAME[lead.provider]}
               </span>
             )
           )}
@@ -196,7 +243,7 @@ export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
           </span>
           <span className="grow" />
           {showStop ? (
-            <button className="btn icon send danger" aria-label={T.stopTeam} onClick={() => setConfirming(true)}>
+            <button className="btn icon send danger" aria-label={words.stopTeam} onClick={() => setConfirming(true)}>
               ■
             </button>
           ) : (
@@ -223,6 +270,7 @@ export function Composer({ ref }: { readonly ref?: Ref<HTMLTextAreaElement> }) {
             inTerminal,
           )}
           id={`${id}-n`}
+          direct={alone}
         />
       )}
       <ConfirmStop
@@ -273,8 +321,8 @@ function Queue({
 }) {
   const { team, act } = useApp()
   if (team === null) return null
-  const queued = queuedForLead(team.team)
-  const lead = leadOf(team.team)
+  const queued = queuedForMain(team.team)
+  const lead = mainOf(team.team)
   const canResend = team.team.status === "active" && lead?.process === "running"
   return (
     <section className="queue" aria-label={T.queue.region}>

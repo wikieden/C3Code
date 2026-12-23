@@ -185,12 +185,12 @@ export const writes = (files: Readonly<Record<string, string>>, extra: Behavior 
 })
 
 /** The GetChanges RPC, over WebSocket as the UI reads it. */
-export const getChanges = (world: World) =>
+export const getChanges = (world: World, teamId = "team") =>
   Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
         const client = yield* rpcClient(world.port, world.userToken)
-        return yield* client.GetChanges({ teamId: "team" })
+        return yield* client.GetChanges({ teamId })
       }),
     ),
   )

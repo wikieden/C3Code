@@ -4,7 +4,7 @@
  * playing commands through the server's own rules (world.ts), so no scene is a state the
  * server could not be in.
  */
-import type { ApprovalRequest, HookFact, HookSetup, TerminalAsk } from "@c3code/contracts"
+import type { ApprovalRequest, HookFact, HookSetup, Provider, TerminalAsk } from "@c3code/contracts"
 import { MAX_WORK_MS } from "@c3code/core"
 import { MockTerminal } from "./terminal.ts"
 import { DEFAULT_SCRIPT, type FileChange, GOAL, MockWorld, NO_PROCESSES, type Script } from "./world.ts"
@@ -206,6 +206,24 @@ const longChanges: ReadonlyArray<FileChange> = Array.from({ length: 50 }, (_, f)
     text: `export const limit${f}_${i} = { account: ${i}, ip: ${f}, window: 60 } // ${"x".repeat(i % 40)}`,
   })),
 }))
+
+export const DIRECT_TASK = "登录失败时写一行日志。"
+
+/** v0.1.2: a direct task whose agent was asked to do this, as far as it gets without the user. */
+const startDirect = (world: MockWorld, script: Script = DEFAULT_SCRIPT, provider: Provider = "claude") => {
+  world.create(TEAM, script)
+  user(world, { _tag: "StartDirect", task: DIRECT_TASK, provider })
+}
+
+const saveDirect = (world: MockWorld, branch: string) => {
+  const newFiles = world.snapshot(TEAM).team.git?.merge.newFiles ?? []
+  user(world, { _tag: "SaveResult", branch, newFiles })
+}
+
+const DIRTY = {
+  kind: "uncommitted-changes" as const,
+  detail: "3 files have changes that are not committed; the agents start from the last commit and do not see them",
+}
 
 export const SCENES = {
   empty: { label: "新任务", build: () => {} },
@@ -455,6 +473,89 @@ export const SCENES = {
       const launchId = w.snapshot(TEAM).team.agents["w-backend"]?.launchId
       if (launchId != null)
         w.system(TEAM, { _tag: "RecordEnd", agentId: "w-backend", launchId, confirmed: true, detail: NO_PROCESSES })
+    },
+  },
+  direct: {
+    label: "直接做：做完一轮",
+    git: true,
+    build: (w) => startDirect(w),
+  },
+  "direct-working": {
+    label: "直接做：正在做，仓库有未提交的改动",
+    build: (w) => {
+      w.hold(TEAM, "agent")
+      startDirect(w, { ...DEFAULT_SCRIPT, git: { ...DEFAULT_SCRIPT.git, warnings: [DIRTY] } })
+    },
+  },
+  "direct-approval": {
+    label: "直接做：请求运行命令",
+    build: (w) =>
+      startDirect(w, {
+        ...DEFAULT_SCRIPT,
+        solo: DEFAULT_SCRIPT.solo.map((t, i) => (i === 0 ? { ...t, asks: DEFAULT_SCRIPT.approval } : t)),
+      }),
+  },
+  "direct-saved": {
+    label: "直接做：已保存",
+    git: true,
+    build: (w) => {
+      startDirect(w)
+      saveDirect(w, "c3code/login-log")
+    },
+  },
+  "direct-save-failed": {
+    label: "直接做：没有保存成功",
+    git: true,
+    build: (w) => {
+      startDirect(w)
+      saveDirect(w, "main")
+    },
+  },
+  "direct-refused": {
+    label: "直接做：仓库不能用",
+    git: true,
+    build: (w) =>
+      startDirect(w, {
+        ...DEFAULT_SCRIPT,
+        git: { ...DEFAULT_SCRIPT.git, refused: "this repository has no commit to start from" },
+      }),
+  },
+  "direct-unconfirmed": {
+    label: "直接做：没有审批的改动（dsh）",
+    git: true,
+    build: (w) =>
+      startDirect(
+        w,
+        { ...DEFAULT_SCRIPT, unapproved: { task: { files: ["src/auth/login.ts"], tools: [], commands: [] } } },
+        "dsh",
+      ),
+  },
+  "direct-stopped": {
+    label: "直接做：已停止",
+    build: (w) => {
+      w.hold(TEAM, "agent")
+      startDirect(w)
+      stop(w)
+    },
+  },
+  "team-from-direct": {
+    label: "从直接任务的改动开始的团队",
+    git: true,
+    build: (w) => {
+      const source = "login-log"
+      w.create(source, DEFAULT_SCRIPT)
+      w.user({
+        teamId: source,
+        requestId: "source",
+        command: { _tag: "StartDirect", task: DIRECT_TASK, provider: "claude" },
+      })
+      w.runUntilIdle()
+      const commit = w.snapshot(source).team.git?.merge.commit
+      if (commit == null) throw new Error("the direct task has no changes")
+      w.create(TEAM, { ...DEFAULT_SCRIPT, approvalTask: null, questionTask: null })
+      user(w, { _tag: "CreateTeam", goal: GOAL, lead: "claude", from: { team: source, commit } })
+      approve(w)
+      w.runUntilIdle()
     },
   },
   long: {

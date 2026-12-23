@@ -16,5 +16,14 @@ export { evolve } from "./evolve.ts"
 export { decide, type Decision, NEW_SESSION_NOTE, UNCERTAIN_NOTE } from "./decide.ts"
 export { DEFAULT_GUARDED, guardedBy, guardProblem } from "./guard.ts"
 export { countEvent, MAX_WORK_MS, newWorkClock, type WorkClock, workedBy, workState } from "./workLimit.ts"
-export { directBusy, directInspection, snapshotDue, recentConversation, SOLO_AGENT, SOLO_TASK } from "./direct.ts"
+export {
+  directBusy,
+  directInspection,
+  directUnsavable,
+  notStartable,
+  snapshotDue,
+  recentConversation,
+  SOLO_AGENT,
+  SOLO_TASK,
+} from "./direct.ts"
 export { intentsFor } from "./intents.ts"

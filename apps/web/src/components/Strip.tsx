@@ -6,8 +6,8 @@
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { useAnnounce } from "../a11y/live.tsx"
 import { useApp } from "../app/App.tsx"
-import { agentName, stripRows } from "../model/team.ts"
-import { STATUS, STATUS_ICON, T } from "../text/zh.ts"
+import { agentName, isDirect, stripRows } from "../model/team.ts"
+import { STATUS, STATUS_ICON, T, wordsOf } from "../text/zh.ts"
 import { ConfirmStop } from "./Dialog.tsx"
 import { activityText } from "./TerminalState.tsx"
 
@@ -44,45 +44,52 @@ export function Strip({ pendingCount }: { readonly pendingCount: number }) {
   }, [statuses, last, rows, team, announce])
 
   if (team === null || rows.length === 0) return null
+  const words = wordsOf(team.team)
   const running = team.team.status === "active" && rows.some((r) => r.status === "working" || r.status === "queued")
   const open = choice ?? (wide && (running || pendingCount > 0))
   const waiting = rows.filter((r) => r.status === "needs-you").length
+  const list = (
+    <ul className="plain">
+      {rows.map((row) => (
+        <li key={row.agent.id}>
+          <button
+            className="worker"
+            onClick={(e) => openPanel({ kind: "agent", agentId: row.agent.id }, e.currentTarget)}
+          >
+            <span className="grow">
+              <span className="clip block">{agentName(team.team, row.agent)}</span>
+              {row.terminal !== null && <span className="small clip block">{activityText(row.terminal)}</span>}
+              {row.detail !== null && <span className="small clip block">{T.processDetail(row.detail)}</span>}
+              {row.lastAt !== null && <span className="small">{T.strip.lastUpdate(T.time(row.lastAt))}</span>}
+            </span>
+            <span className={`st ${row.status}`}>
+              <i aria-hidden="true">{STATUS_ICON[row.status]}</i>
+              {STATUS[row.status]}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+  // One agent: its row is always there, with nothing to fold.
+  const direct = isDirect(team.team)
   return (
-    <section className="strip" aria-label={T.strip.region}>
+    <section className={direct ? "strip direct" : "strip"} aria-label={words.strip.region}>
+      {direct && list}
       <div className="striphead">
-        <button className="fold grow" aria-expanded={open} onClick={() => setChoice(!open)}>
-          <span>{T.strip.summary(rows.length, waiting)}</span>
-          <span className="sr">{open ? T.strip.collapse : T.strip.expand}</span>
-        </button>
+        {!direct && (
+          <button className="fold grow" aria-expanded={open} onClick={() => setChoice(!open)}>
+            <span>{T.strip.summary(rows.length, waiting)}</span>
+            <span className="sr">{open ? T.strip.collapse : T.strip.expand}</span>
+          </button>
+        )}
         {team.team.status === "active" && (
           <button className="btn sm danger" onClick={() => setConfirming(true)}>
-            {T.strip.stopAll}
+            {words.strip.stopAll}
           </button>
         )}
       </div>
-      {open && (
-        <ul className="plain">
-          {rows.map((row) => (
-            <li key={row.agent.id}>
-              <button
-                className="worker"
-                onClick={(e) => openPanel({ kind: "agent", agentId: row.agent.id }, e.currentTarget)}
-              >
-                <span className="grow">
-                  <span className="clip block">{agentName(team.team, row.agent)}</span>
-                  {row.terminal !== null && <span className="small clip block">{activityText(row.terminal)}</span>}
-                  {row.detail !== null && <span className="small clip block">{T.processDetail(row.detail)}</span>}
-                  {row.lastAt !== null && <span className="small">{T.strip.lastUpdate(T.time(row.lastAt))}</span>}
-                </span>
-                <span className={`st ${row.status}`}>
-                  <i aria-hidden="true">{STATUS_ICON[row.status]}</i>
-                  {STATUS[row.status]}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      {!direct && open && list}
       <ConfirmStop
         open={confirming}
         onCancel={() => setConfirming(false)}

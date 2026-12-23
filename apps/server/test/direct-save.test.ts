@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Team } from "@c3code/core"
 import type { WorkStep } from "../sim/script.ts"
 import { type ServerOptions, World } from "./harness.ts"
-import { autoApprove, cooperative, filesAt, getChanges, gitIn, makeRepo } from "./m6World.ts"
+import { autoApprove, cooperative, filesAt, getChanges, gitIn, gitTask, makeRepo } from "./m6World.ts"
 
 vi.setConfig({ testTimeout: 120_000 })
 
@@ -202,5 +202,79 @@ describe("a direct task's changes and saving them", () => {
     await w.untilTeam("the save", (t) => t.git?.save?.status === "saved")
     expect(log(repo, "work")).toEqual(["fix the typo"])
     expect(readFileSync(join(repo, "src/api/a.txt"), "utf8")).toBe("committed\n")
+  })
+
+  it("a team starts from its changes: both are shown and saved, and the task stays as it was", async () => {
+    const repo = makeRepo(dirs)
+    const added: WorkStep = { kind: "silent", path: "src/web/team.txt", content: "team\n" }
+    const w = new World({
+      plan: { tasks: [gitTask("web")], reviewer: null },
+      behavior: { solo: { work: [silent("one\n"), file("src/api/new.txt", "new\n")] }, web: { work: [added] } },
+    })
+    worlds.push(w)
+    await w.start({ access: "worker-tools", repo })
+    approvers.push(autoApprove(w))
+    await w.user({ _tag: "StartDirect", task: "fix the typo", provider: "sim-b" })
+    const before = await w.untilTeam("the changes", settled)
+    const crew = { teamId: "crew" }
+    const create = (commit: string, team = "team") =>
+      w.user({ _tag: "CreateTeam", goal: "finish it", lead: "sim-a", from: { team, commit } }, crew)
+
+    // Only from what the user looked at, and only from a direct task.
+    expect(JSON.stringify((await create(before.git!.base!)).body)).toContain("not those you looked at")
+    expect(JSON.stringify((await create(before.git!.merge.commit!, "other")).body)).toContain(
+      "a team can only start from",
+    )
+    expect((await create(before.git!.merge.commit!)).status).toBe(200)
+
+    // The user goes on in the checkout meanwhile. That is not in the team's start.
+    writeFileSync(join(repo, "src/shared.txt"), "mine\n")
+    gitIn(repo, "commit", "-qam", "mine")
+    const wait = (what: string, check: (t: Team) => boolean) =>
+      w.until(what, async () => {
+        const { team } = await w.read("crew")
+        return check(team) ? team : null
+      })
+    const planned = await wait("the checked plan", (t) => t.git?.inspection?.version === 1)
+    expect(planned.git!.inspection!.head).toBe(before.git!.merge.commit)
+    expect(planned.messages.find((m) => m.kind === "goal")!.body).toMatchObject({
+      goal: "finish it",
+      earlierWork: { task: "fix the typo", changedFiles: ["src/api/a.txt", "src/api/new.txt"] },
+    })
+    const approve = { _tag: "DecidePlan", version: 1, approve: true, note: null } as const
+    expect((await w.user(approve, crew)).status).toBe(200)
+    const merged = await wait("the merged result", (t) => t.git?.merge.commit != null)
+    // The task's own new file was never confirmed, so it is on the list too.
+    const newFiles = ["src/api/new.txt", "src/web/team.txt"]
+    expect(merged.git!.merge.newFiles).toEqual(newFiles)
+    expect((await getChanges(w, "crew")).files).toEqual([
+      { path: "src/api/a.txt", status: "M", tasks: [] },
+      { path: "src/api/new.txt", status: "A", tasks: [] },
+      { path: "src/web/team.txt", status: "A", tasks: ["web"] },
+    ])
+    expect((await w.user({ _tag: "SaveResult", branch: "crew", newFiles }, crew)).status).toBe(200)
+    const saved = await wait("the save", (t) => t.git?.save?.status === "saved")
+    expect(saved.git!.save!.moved).toBe(true)
+    expect(filesAt(repo, "crew")).toMatchObject({
+      "src/api/a.txt": "one",
+      "src/web/team.txt": "team",
+      "src/shared.txt": "one\ntwo\nthree",
+    })
+
+    // The task goes on by itself.
+    expect((await w.team()).git!.merge.commit).toBe(before.git!.merge.commit)
+    await more(w, silent("two\n"))
+    expect((await save(w, "work")).status).toBe("saved")
+    expect(filesAt(repo, "work")["src/web/team.txt"]).toBeUndefined()
+  })
+
+  it("no team starts from changes nobody approved, until the user confirmed them", async () => {
+    const { w } = await begin([silent("one\n")], { capabilityOverrides: cooperative() })
+    const { git } = await w.untilTeam("the changes", settled)
+    const from = { team: "team", commit: git!.merge.commit! }
+    const create = () => w.user({ _tag: "CreateTeam", goal: "finish it", lead: "sim-a", from }, { teamId: "crew" })
+    expect(JSON.stringify((await create()).body)).toContain("without a matching approval")
+    await w.user({ _tag: "ConfirmUnapproved", taskId: "task" })
+    expect((await create()).status).toBe(200)
   })
 })

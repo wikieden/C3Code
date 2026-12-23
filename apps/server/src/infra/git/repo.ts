@@ -83,6 +83,7 @@ export const inspectRepo = async (
   git: Git,
   repo: string,
   tasks: ReadonlyArray<{ readonly taskId: string; readonly scope: ReadonlyArray<string> }>,
+  from?: string,
 ): Promise<Inspection> => {
   const read = (args: ReadonlyArray<string>) => git.out(repo, args, { readOnly: true })
   if ((await read(["rev-parse", "--is-bare-repository"]))?.trim() === "true") {
@@ -90,8 +91,14 @@ export const inspectRepo = async (
   }
   if ((await read(["rev-parse", "--is-inside-work-tree"]))?.trim() !== "true")
     return refuse("this is not a git repository")
-  const head = (await read(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]))?.trim() ?? ""
-  if (head === "") return refuse("this repository has no commit to start from")
+  const head = (await read(["rev-parse", "--verify", "--quiet", `${from ?? "HEAD"}^{commit}`]))?.trim() ?? ""
+  if (head === "") {
+    return refuse(
+      from === undefined
+        ? "this repository has no commit to start from"
+        : "the earlier task's changes are no longer in this repository",
+    )
+  }
   const common = await commonDir(git, repo)
   if (common === null) return refuse("could not find the repository's .git folder")
 
@@ -102,7 +109,7 @@ export const inspectRepo = async (
   if (changed.length > 0) {
     warnings.push({
       kind: "uncommitted-changes",
-      detail: `${changed.length} files have changes that are not committed; the agents start from the last commit and do not see them`,
+      detail: `${changed.length} files have changes that are not committed; the agents start from ${from === undefined ? "the last commit" : "the earlier task's changes"} and do not see them`,
     })
   }
   const overlaps = overlappingScopes(tasks)

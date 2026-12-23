@@ -6,7 +6,7 @@
 import * as Effect from "effect/Effect"
 import { existsSync, mkdirSync } from "node:fs"
 import { join, relative, resolve } from "node:path"
-import { Rejected, type Team, type Unapproved } from "@c3code/contracts"
+import { Rejected, SAVE_BRANCH_REASON, SAVE_REASON, type Team, type Unapproved } from "@c3code/contracts"
 import {
   type Agent,
   directBusy,
@@ -85,7 +85,7 @@ export const makeGitSteps = (
     const team = yield* load(teamId)
     const plan = team.pending?.version === version ? team.pending.plan : null
     if (repo === undefined || (plan === null && directInspection(team) !== version)) return false
-    const found = yield* promise(() => git.inspectRepo(repo, plan?.tasks ?? []))
+    const found = yield* promise(() => git.inspectRepo(repo, plan?.tasks ?? [], team.from?.commit))
     yield* system(teamId, { _tag: "RecordInspection", version, ...found })
     return true
   })
@@ -281,7 +281,16 @@ export const makeGitSteps = (
       }
       case "Merged": {
         yield* promise(() => git.moveRef(repo, ref, outcome.commit, null))
-        const { entries, commit, newFiles, newFilesComplete } = outcome
+        const { entries, commit } = outcome
+        // Started from a direct task: its new files are saved too, and nobody has confirmed them yet.
+        const all = team.from === undefined ? null : yield* promise(() => git.newFiles(repo, team.from!.base, commit))
+        if (team.from !== undefined && all === null) {
+          const ids = wanted.map((w) => w.taskId)
+          yield* blocked(teamId, "merge", "could not list the new files", ids)
+          return true
+        }
+        const { newFiles, newFilesComplete } =
+          all === null ? outcome : { newFiles: all.files, newFilesComplete: all.complete }
         yield* system(teamId, { _tag: "RecordMerge", entries, commit, newFiles, newFilesComplete })
         return true
       }
@@ -456,7 +465,7 @@ export const makeGitSteps = (
     }
     const valid = yield* promise(() => git.out(repo, ["check-ref-format", "--branch", wanted.branch]))
     if (valid === null) {
-      yield* fail(`"${wanted.branch}" is not a valid branch name`)
+      yield* fail(SAVE_BRANCH_REASON.invalid(wanted.branch))
       return true
     }
     const head = yield* refValue("HEAD")
@@ -467,15 +476,17 @@ export const makeGitSteps = (
       const existing = yield* refValue(`refs/heads/${wanted.branch}`)
       // Decision 9: a save cut short by a crash may have written it already. Recognized, not written twice.
       if (existing !== commit) {
-        yield* fail(
-          existing !== null
-            ? `a branch named "${wanted.branch}" already exists; it was not changed`
-            : "could not write the branch",
-        )
+        yield* fail(existing !== null ? SAVE_BRANCH_REASON.exists(wanted.branch) : SAVE_REASON.noBranch)
         return true
       }
     }
-    yield* system(teamId, { _tag: "RecordSave", request, branch: wanted.branch, commit, moved: head !== g.base })
+    yield* system(teamId, {
+      _tag: "RecordSave",
+      request,
+      branch: wanted.branch,
+      commit,
+      moved: head !== (team.from?.base ?? g.base),
+    })
     return true
   })
 
@@ -566,7 +577,7 @@ export const makeGitSteps = (
     const busy = directBusy(team)
     if (busy !== null) return yield* fail(busy)
     if (worktree === undefined || from === undefined || g.merge.commit !== from) {
-      return yield* fail("the changes are not those you looked at; look at them again")
+      return yield* fail(SAVE_REASON.notSeen)
     }
     const tree = yield* refValue(`${from}^{tree}`)
     const unchanged = promise(
@@ -574,19 +585,18 @@ export const makeGitSteps = (
         tree !== null &&
         (await git.worktreeTree(worktree.path, taskGit(g, SOLO_TASK).startupFiles, scratch(teamId))) === tree,
     )
-    const changed = "files changed after the agent's last turn; look at the changes again"
+    const changed = SAVE_REASON.filesChanged
     if (!(yield* unchanged)) return yield* fail(changed, { again: true })
     const common = yield* promise(() => git.commonDir(repo!))
     const configHash = common === null ? null : git.configHash(common)
-    if (configHash === null) return yield* fail("could not read the repository's config")
+    if (configHash === null) return yield* fail(SAVE_REASON.configUnreadable)
     if (configHash !== g.configHash) {
       // You may have changed it yourself over a long task, so it is said once and then accepted.
-      const reason =
-        "the repository's config or hooks changed since the task started; an agent's command can do that. Look at them, then save again to accept them"
+      const reason = SAVE_REASON.configChanged
       return yield* fail(reason, { configHash })
     }
     if ((yield* promise(() => git.out(repo!, ["check-ref-format", "--branch", branch]))) === null) {
-      return yield* fail(`"${branch}" is not a valid branch name`)
+      return yield* fail(SAVE_BRANCH_REASON.invalid(branch))
     }
     // The same inputs give the same commit, so a save cut short by a crash is recognized below.
     const last = g.saved
@@ -602,23 +612,21 @@ export const makeGitSteps = (
       ? last.commit
       : ((yield* promise(() => git.out(repo!, ["commit-tree", tree!, "-p", parent, "-m", message], { env })))?.trim() ??
         null)
-    if (made === null) return yield* fail("could not make the commit")
+    if (made === null) return yield* fail(SAVE_REASON.noCommit)
     const ref = `refs/heads/${branch}`
     const existing = yield* refValue(ref)
     if (existing !== made) {
       if (existing !== null && (branch !== last?.branch || existing !== last.commit)) {
         return yield* fail(
-          branch === last?.branch
-            ? `the branch "${branch}" was changed after the last save; use another name`
-            : `a branch named "${branch}" already exists; it was not changed`,
+          branch === last?.branch ? SAVE_BRANCH_REASON.movedSince(branch) : SAVE_BRANCH_REASON.exists(branch),
         )
       }
       if (existing !== null && (yield* checkedOut(branch))) {
-        return yield* fail(`the branch "${branch}" is checked out in a folder; use another name`)
+        return yield* fail(SAVE_BRANCH_REASON.checkedOut(branch))
       }
       if (!(yield* unchanged)) return yield* fail(changed, { again: true })
       const written = yield* promise(() => git.run({ cwd: repo!, args: ["update-ref", ref, made, existing ?? ""] }))
-      if (written.code !== 0) return yield* fail("could not write the branch")
+      if (written.code !== 0) return yield* fail(SAVE_REASON.noBranch)
     }
     const head = yield* refValue("HEAD")
     yield* system(teamId, { _tag: "RecordSave", request, branch, commit: made, moved: head !== g.base })

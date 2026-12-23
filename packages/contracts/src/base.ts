@@ -166,7 +166,16 @@ export type TerminalAsk = typeof TerminalAsk.Type
 /** Commands only the user may send. They have no MCP tools. */
 export const UserCommand = Schema.Union([
   /** `leadRuntime` (O5-3): absent means "chat". "terminal" only for a provider that can run in one here. */
-  Schema.TaggedStruct("CreateTeam", { goal: Text, lead: Provider, leadRuntime: Schema.optionalKey(AgentRuntimeKind) }),
+  Schema.TaggedStruct("CreateTeam", {
+    goal: Text,
+    lead: Provider,
+    leadRuntime: Schema.optionalKey(AgentRuntimeKind),
+    /**
+     * v0.1.2: starts from a direct task's changes instead of the checkout's HEAD: `commit` is the
+     * snapshot the user looked at. That task stays as it is.
+     */
+    from: Schema.optionalKey(Schema.Struct({ team: Id, commit: CommitId })),
+  }),
   /**
    * v0.1.2: a direct task: the user works with one agent, with no lead, plan or review. The agent
    * starts at once, in a worktree of the checkout's HEAD. `runtime`: absent means "chat".
@@ -605,6 +614,8 @@ export type EffectChoice = typeof EffectChoice.Type
 
 const launch = { agentId: Id, launchId: Schema.String }
 
+export const StartedFrom = Schema.Struct({ team: Id, commit: CommitId, base: CommitId })
+
 /** Stored events. An unknown event or field stops replay (decoding rule 5). */
 export const Event = Schema.Union([
   Schema.TaggedStruct("TeamCreated", {
@@ -614,6 +625,8 @@ export const Event = Schema.Union([
     leadRuntime: Schema.optionalKey(AgentRuntimeKind),
     /** v0.1.2: absent means a team with a lead. */
     mode: Schema.optionalKey(Schema.Literal("direct")),
+    /** v0.1.2: the direct task's snapshot this team starts from, and the commit that task started from. */
+    from: Schema.optionalKey(StartedFrom),
   }),
   Schema.TaggedStruct("AgentRequested", {
     agentId: Id,
@@ -764,7 +777,7 @@ export const Event = Schema.Union([
     warnings: Schema.Array(GitWarning),
     configHash: Schema.NullOr(Schema.String),
   }),
-  /** Every worktree of the team starts here: the checkout's HEAD when the plan was approved. */
+  /** Every worktree of the team starts here: the checkout's HEAD when the plan was approved, or the snapshot in `from`. */
   Schema.TaggedStruct("BaseRecorded", { commit: CommitId, configHash: Schema.String }),
   /** Files that were in a worker's worktree when it became ready, made by its tool at startup. */
   Schema.TaggedStruct("StartupFilesRecorded", { agentId: Id, files: Schema.Array(RepoPath) }),

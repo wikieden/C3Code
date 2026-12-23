@@ -112,6 +112,15 @@ const advance = async () => {
 }
 
 let queue = advance()
+
+const end = () =>
+  void queue.then(() => {
+    // Stopped: what is left may only be the agent's own last words, never a line C3Code owed.
+    const owed = steps.slice(at).filter((step) => "to" in (step as object)).length
+    report(owed === 0 ? { done: true, stoppedAt: at } : { mismatch: `ended with ${owed} expected lines not sent` })
+    process.exit(0)
+  })
+
 createInterface({ input: process.stdin })
   .on("line", (text) => {
     queue = queue.then(async () => {
@@ -125,11 +134,6 @@ createInterface({ input: process.stdin })
       await advance()
     })
   })
-  .on("close", () => {
-    void queue.then(() => {
-      // Stopped: what is left may only be the agent's own last words, never a line C3Code owed.
-      const owed = steps.slice(at).filter((step) => "to" in (step as object)).length
-      report(owed === 0 ? { done: true, stoppedAt: at } : { mismatch: `ended with ${owed} expected lines not sent` })
-      process.exit(0)
-    })
-  })
+  .on("close", () => end())
+// A stop closes the input and sends this at about the same time: the report comes first either way.
+process.on("SIGTERM", () => end())

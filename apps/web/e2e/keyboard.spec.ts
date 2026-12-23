@@ -18,6 +18,9 @@ test("from a goal to a saved branch, with the keyboard only", async ({ page }) =
   const errors = errorsOf(page)
   await open(page, "empty", 15)
 
+  await go(page, "直接做")
+  await page.keyboard.press("ArrowRight")
+  expect(await focused(page)).toBe("团队")
   await go(page, "输入目标…")
   await page.keyboard.type("给登录接口加上速率限制。")
   await page.keyboard.press("Enter")

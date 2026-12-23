@@ -231,7 +231,7 @@ for (const scene of ["outside", "unconfirmed"] as const) {
 
 test("a failed save says why and can be tried again with another name", async ({ page }) => {
   await open(page, "save-failed", 10)
-  await expect(page.locator("[data-finish]")).toContainText("a branch named main already exists")
+  await expect(page.locator("[data-finish]")).toContainText("已经有叫 main 的分支")
   await page.getByRole("checkbox", { name: "我看过这些新增的文件" }).check()
   await page.getByRole("textbox", { name: "新分支名" }).fill("c3code/second-try")
   await page.getByRole("button", { name: "保存到新分支" }).click()

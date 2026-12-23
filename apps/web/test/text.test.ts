@@ -27,6 +27,29 @@ describe("C3Code's own words (M7 plan 2.6, criterion 6)", () => {
   })
 })
 
+describe("a direct task's words (v0.1.2)", () => {
+  it("say every reason a save can have in Chinese", async () => {
+    const { SAVE_BRANCH_REASON, SAVE_REASON } = await import("@c3code/contracts")
+    const { T } = await import("../src/text/zh.ts")
+    const all = [...Object.values(SAVE_REASON), ...Object.values(SAVE_BRANCH_REASON).map((of) => of("feat/a"))]
+    for (const reason of all) expect(T.save.reason(reason, "feat/a")).toMatch(/[\u4e00-\u9fff]/)
+    expect(new Set(all.map((r) => T.save.reason(r, "feat/a"))).size).toBe(all.length)
+    // Words C3Code does not know are shown as they are.
+    expect(T.save.reason("disk full", "feat/a")).toBe("disk full")
+  })
+
+  it("replace the team's words, and leave a team's as they were", async () => {
+    const { T, wordsOf } = await import("../src/text/zh.ts")
+    expect(wordsOf(null)).toBe(T)
+    expect(wordsOf({})).toBe(T)
+    const direct = wordsOf({ mode: "direct" })
+    expect(direct.stopTeam).toBe("停止任务")
+    expect(direct.notice["no-resume"]("X")).not.toContain("团队")
+    expect(direct.notice["terminal-workers"]("X", undefined)).not.toContain("团队")
+    expect(direct.tray.approve).toBe(T.tray.approve)
+  })
+})
+
 describe("provider names (M7 plan 2.2, criterion 8)", () => {
   it("appear only in the display-name table", () => {
     const names = ["claude", "codex", "dsh", "sim-a", "sim-b"]

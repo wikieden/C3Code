@@ -263,7 +263,9 @@ export const layer = (context: DecideContext) =>
                 return { late: null, result: JSON.parse(receipt.result) as unknown, saved: [] }
               }
             }
-            const decision = decide(team, actor, command, context)
+            const from = command._tag === "CreateTeam" ? command.from : undefined
+            const source = from === undefined ? undefined : (yield* snapshot(from.team)).team
+            const decision = decide(team, actor, command, { ...context, source })
             if (decision._tag === "Rejected") return yield* new Rejected({ reason: decision.reason })
             let seq = last
             let next = team
