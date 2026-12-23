@@ -11,6 +11,8 @@ export interface DecideContext {
   readonly git?: boolean | undefined
   /** O5-3: whether this provider's own CLI can run in a terminal here. Absent: none can. */
   readonly terminals?: ((provider: Provider) => boolean) | undefined
+  /** v0.1.2: for `CreateTeam` with `from`: that task, read in the same transaction. */
+  readonly source?: Team | undefined
 }
 
 /** Agents besides the lead, including the reviewer. This is not a spending cap. */

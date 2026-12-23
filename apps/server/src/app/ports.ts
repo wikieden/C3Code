@@ -178,6 +178,8 @@ export class GitPort extends Context.Service<
     readonly inspectRepo: (
       repo: string,
       tasks: ReadonlyArray<{ readonly taskId: string; readonly scope: ReadonlyArray<string> }>,
+      /** The commit to start from; absent: the checkout's HEAD. */
+      from?: string,
     ) => Promise<Inspection>
     readonly changesView: (repo: string, team: Team) => Promise<ChangesView | string>
     /** M3: files changed in a worktree since `base`, for teams without the Git layer. */

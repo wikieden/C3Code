@@ -50,12 +50,14 @@ export const changesView = async (git: Git, repo: string, team: Team): Promise<C
   const g = team.git
   if (g === null) return "this team does not use the Git layer"
   const base = g.base
+  // Started from a direct task: its changes are saved with the team's, so they are shown too.
+  const since = team.from?.base ?? base
   const commit = g.merge.commit
   let files: ChangesView["files"] = []
   let diff = ""
   let truncated = false
-  if (base !== null && commit !== null) {
-    const all = await changed(git, repo, base, commit)
+  if (base !== null && since !== null && commit !== null) {
+    const all = await changed(git, repo, since, commit)
     if (all === null) return "could not read the merged result"
     // Which tasks changed each file: the files each task's merged commit changed from the start.
     const byTask = new Map<string, ReadonlySet<string>>()
@@ -67,7 +69,7 @@ export const changesView = async (git: Git, repo: string, team: Team): Promise<C
       ...f,
       tasks: g.merge.entries.filter((e) => byTask.get(e.taskId)?.has(f.path) === true).map((e) => e.taskId),
     }))
-    const text = await git.out(repo, ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", base, commit])
+    const text = await git.out(repo, ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", since, commit])
     if (text === null) return "could not read the merged result"
     ;({ text: diff, truncated } = cut(text, MAX_DIFF))
   }
@@ -86,5 +88,5 @@ export const changesView = async (git: Git, repo: string, team: Team): Promise<C
       })),
     )
   }
-  return { base, commit, files, diff, truncated, conflict }
+  return { base: since, commit, files, diff, truncated, conflict }
 }

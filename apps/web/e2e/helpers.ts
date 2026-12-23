@@ -58,6 +58,9 @@ export const tabTo = async (page: Page, name: string | RegExp, { back = false, l
 export const expectNoPointer = async (page: Page) =>
   expect(await page.evaluate(() => (window as { c3pointer?: number }).c3pointer)).toBe(0)
 
+/** v0.1.2: a new task is done by one agent unless the user picks a team. */
+export const pickTeam = (page: Page) => page.getByRole("radio", { name: "团队" }).check()
+
 /** The key that moves to the next control in this engine (see tabTo). */
 export const nextKey = (page: Page) => (page.context().browser()?.browserType().name() === "webkit" ? "Alt+Tab" : "Tab")
 

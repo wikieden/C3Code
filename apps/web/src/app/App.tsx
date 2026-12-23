@@ -26,7 +26,7 @@ import { Strip } from "../components/Strip.tsx"
 import { Tray } from "../components/Tray.tsx"
 import { Welcome } from "../components/Welcome.tsx"
 import { nextActivityChange } from "../model/activity.ts"
-import { leadOf, pendingItems } from "../model/team.ts"
+import { directChanges, isDirect, mainOf, pendingItems } from "../model/team.ts"
 import { T } from "../text/zh.ts"
 import { useNow } from "./useNow.ts"
 
@@ -52,7 +52,11 @@ export interface AppApi {
   readonly dismissed: ReadonlySet<string>
   readonly dismiss: (id: string) => void
   readonly focusComposer: () => void
+  /** v0.1.2: how the next new task is done. */
+  readonly newMode: NewMode
+  readonly setNewMode: (mode: NewMode) => void
 }
+export type NewMode = "direct" | "team"
 
 const AppContext = createContext<AppApi | null>(null)
 export const useApp = (): AppApi => {
@@ -72,6 +76,7 @@ export function App({ store, scenes }: { readonly store: Store; readonly scenes:
   const [panel, setPanel] = useState<PanelView | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set())
+  const [newMode, setNewMode] = useState<NewMode>("direct")
   const [hooks, setHooks] = useState<HookRequest | null>(null)
   const opener = useRef<HTMLElement | null>(null)
   const composerRef = useRef<HTMLTextAreaElement | null>(null)
@@ -135,8 +140,10 @@ export function App({ store, scenes }: { readonly store: Store; readonly scenes:
       dismissed,
       dismiss: (id) => setDismissed((d) => new Set([...d, id])),
       focusComposer: () => composerRef.current?.focus(),
+      newMode,
+      setNewMode,
     }),
-    [state, team, now, teamId, store, announce, openTeam, closePanel, dismissed],
+    [state, team, now, teamId, store, announce, openTeam, closePanel, dismissed, newMode],
   )
 
   // Esc closes a panel or the task list. It never stops an agent (ui-design section 5).
@@ -157,7 +164,7 @@ export function App({ store, scenes }: { readonly store: Store; readonly scenes:
   }, [panel, menuOpen, closePanel])
 
   const pending = team === null ? [] : pendingItems(team.team, team.entries, now, dismissed)
-  const lead = team === null ? undefined : leadOf(team.team)
+  const direct = team !== null && isDirect(team.team)
 
   return (
     <AppContext.Provider value={api}>
@@ -176,8 +183,13 @@ export function App({ store, scenes }: { readonly store: Store; readonly scenes:
               ☰
             </button>
             <h1 className="grow clip">{team === null ? T.newTask : team.team.goal}</h1>
-            {lead !== undefined && team !== null && <LeadState team={team} />}
-            {team !== null && (
+            {team !== null && !direct && <LeadState team={team} />}
+            {direct && (
+              <button className="btn sm" onClick={(e) => api.openPanel({ kind: "merged" }, e.currentTarget)}>
+                {T.direct.count(directChanges(team.team).length)}
+              </button>
+            )}
+            {team !== null && !direct && (
               <button className="btn sm" onClick={(e) => api.openPanel({ kind: "messages" }, e.currentTarget)}>
                 {T.panel.messages}
               </button>
@@ -206,7 +218,7 @@ export function App({ store, scenes }: { readonly store: Store; readonly scenes:
 }
 
 function LeadState({ team }: { readonly team: TeamState }) {
-  const lead = leadOf(team.team)
+  const lead = mainOf(team.team)
   if (lead === undefined) return null
   const busy = lead.turn !== null
   return <span className="small">{busy ? "主 agent 正在工作" : "主 agent 在等待"}</span>

@@ -8,9 +8,9 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 
 import { EnterGuard } from "../a11y/enter.ts"
 import { useAnnounce } from "../a11y/live.tsx"
 import { useApp } from "../app/App.tsx"
-import { agentName, agentStatus, diffFiles, diffPartEnd, gateOf, taskTitle } from "../model/team.ts"
-import { PROVIDER_NAME, ROLE_NAME, STATUS, STATUS_ICON, T } from "../text/zh.ts"
-import { ConfirmStopAgent } from "./Dialog.tsx"
+import { agentName, agentStatus, diffFiles, diffPartEnd, gateOf, isDirect, taskTitle } from "../model/team.ts"
+import { PROVIDER_NAME, ROLE_NAME, STATUS, STATUS_ICON, T, wordsOf } from "../text/zh.ts"
+import { ConfirmStop, ConfirmStopAgent } from "./Dialog.tsx"
 import { TerminalState } from "./TerminalState.tsx"
 import { TerminalTab } from "./TerminalTab.tsx"
 
@@ -35,7 +35,7 @@ export function Panel({ view }: { readonly view: PanelView }) {
       : view.kind === "conflict"
         ? T.panel.conflict
         : view.kind === "merged"
-          ? T.panel.merged
+          ? wordsOf(team.team).panel.merged
           : agent === undefined
             ? ""
             : agentName(team.team, agent)
@@ -100,6 +100,8 @@ type Tab = (typeof TABS)[number]
 
 function AgentView({ team, agent, first }: { readonly team: Team; readonly agent: Agent; readonly first: Tab }) {
   const { act, now, providers } = useApp()
+  // A direct task is its agent: the message box writes to it, and stopping it stops the task.
+  const direct = isDirect(team)
   const gate = gateOf(agent, providers)
   const [tab, setTab] = useState<Tab>(first)
   const [confirming, setConfirming] = useState(false)
@@ -165,7 +167,7 @@ function AgentView({ team, agent, first }: { readonly team: Team; readonly agent
       >
         {tab === "task" &&
           (task === undefined ? (
-            <p className="small">{ROLE_NAME[agent.role]}</p>
+            <p className={direct ? "pre" : "small"}>{direct ? team.goal : ROLE_NAME[agent.role]}</p>
           ) : (
             <dl className="facts">
               <dt>{T.plan.goal}</dt>
@@ -180,7 +182,7 @@ function AgentView({ team, agent, first }: { readonly team: Team; readonly agent
           <>
             <Messages team={team} only={agent.id} />
             <TerminalState team={team} agent={agent} />
-            {agent.role !== "lead" && team.status === "active" && <SendToAgent team={team} agent={agent} />}
+            {agent.role !== "lead" && !direct && team.status === "active" && <SendToAgent team={team} agent={agent} />}
           </>
         )}
         {tab === "changes" && <AgentChanges team={team} agent={agent} />}
@@ -217,7 +219,7 @@ function AgentView({ team, agent, first }: { readonly team: Team; readonly agent
                 <dt>{T.capability.gate}</dt>
                 <dd data-gate="terminal">{T.terminalAgent.gate(gate, agent.hooks === "installed")}</dd>
                 <dt>{T.capability.resume}</dt>
-                <dd>{T.terminalAgent.resume}</dd>
+                <dd>{wordsOf(team).terminalAgent.resume}</dd>
                 <dt>{T.capability.midTurn}</dt>
                 <dd>{T.terminalAgent.midTurn}</dd>
               </dl>
@@ -228,7 +230,7 @@ function AgentView({ team, agent, first }: { readonly team: Team; readonly agent
                   <code>{caps.gateStrength}</code> · {T.gate[caps.gateStrength]}
                 </dd>
                 <dt>{T.capability.resume}</dt>
-                <dd>{caps.resumesSession ? T.capability.resumeYes : T.capability.resumeNo}</dd>
+                <dd>{caps.resumesSession ? T.capability.resumeYes : wordsOf(team).capability.resumeNo}</dd>
                 <dt>{T.capability.midTurn}</dt>
                 <dd>{T.capability.midTurnNo}</dd>
                 <dt>{T.capability.approvals}</dt>
@@ -241,23 +243,33 @@ function AgentView({ team, agent, first }: { readonly team: Team; readonly agent
             )}
             {agent.role !== "lead" && (
               <>
-                <p className="small">{agent.stopRequested ? T.panel.stopRequested : T.panel.stopOneNote}</p>
+                <p className="small">
+                  {agent.stopRequested ? T.panel.stopRequested : direct ? T.panel.stopTaskNote : T.panel.stopOneNote}
+                </p>
                 {/* aria-disabled, not disabled: focus comes back here after the dialog and must not be lost. */}
                 <button
                   className="btn sm danger self-start"
                   aria-disabled={!stoppable}
                   onClick={() => stoppable && setConfirming(true)}
                 >
-                  {T.panel.stopOne}
+                  {direct ? wordsOf(team).stopTeam : T.panel.stopOne}
                 </button>
               </>
             )}
           </>
         )}
       </div>
+      <ConfirmStop
+        open={direct && confirming}
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => {
+          setConfirming(false)
+          void act({ _tag: "StopTeam" })
+        }}
+      />
       <ConfirmStopAgent
         who={agentName(team, agent)}
-        open={confirming}
+        open={!direct && confirming}
         onCancel={() => setConfirming(false)}
         onConfirm={() => {
           setConfirming(false)
@@ -331,8 +343,10 @@ function SendToAgent({ team, agent }: { readonly team: Team; readonly agent: Age
 
 /** One task's recorded files (M6). The diff itself is shown merged, with each file's task. */
 function AgentChanges({ team, agent }: { readonly team: Team; readonly agent: Agent }) {
-  if (team.git === null) return <p className="small">{T.panel.noRepo}</p>
+  const changes = useApp().team?.changes ?? null
+  if (team.git === null) return <p className="small">{wordsOf(team).panel.noRepo}</p>
   if (agent.taskId === null) return <p className="small">{T.panel.noChanges}</p>
+  if (isDirect(team)) return <Changes changes={changes} team={team} />
   const task = team.git.tasks[agent.taskId]
   const record = task?.record ?? null
   return (
@@ -373,12 +387,15 @@ function AgentChanges({ team, agent }: { readonly team: Team; readonly agent: Ag
 
 function Changes({ changes, team }: { readonly changes: ChangesView | null; readonly team: Team }) {
   const files = useMemo(() => (changes === null ? [] : diffFiles(changes.diff)), [changes])
-  if (team.git === null) return <div className="pbody small">{T.panel.noRepo}</div>
+  const direct = isDirect(team)
+  if (team.git === null) return <div className="pbody small">{wordsOf(team).panel.noRepo}</div>
+  if (direct && team.git.merge.commit === null) return <div className="pbody small">{T.direct.empty}</div>
   if (changes === null || changes.commit === null) return <div className="pbody small">{T.panel.loading}</div>
   if (files.length === 0) return <div className="pbody small">{T.panel.noChanges}</div>
   return (
     <div className="pbody">
-      <p className="small">{T.panel.sourceNote}</p>
+      {!direct && <p className="small">{T.panel.sourceNote}</p>}
+      {direct && team.agents.agent?.turn != null && <p className="note">{T.direct.older}</p>}
       {changes.truncated && <p className="note">{T.panel.truncated}</p>}
       <DiffParts files={files} changes={changes} team={team} />
     </div>
@@ -421,7 +438,8 @@ function DiffParts({
               }}
             >
               <code>{file.path}</code>
-              {tasks.length > 0 && (
+              {tasks.length === 0 && team.from !== undefined && <span className="small"> · {T.direct.earlier}</span>}
+              {tasks.length > 0 && !isDirect(team) && (
                 <span className="small"> · {tasks.map((t) => T.panel.source(taskTitle(team, t))).join("、")}</span>
               )}
             </summary>

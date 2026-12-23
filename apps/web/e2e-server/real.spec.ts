@@ -92,6 +92,9 @@ test("the real server: from a goal to a saved branch through a conflict, keyboar
   await expect(page.locator("main")).toHaveAttribute("aria-busy", "false")
 
   // The goal, with the keyboard.
+  await go(page, "直接做")
+  await page.keyboard.press("ArrowRight")
+  expect(await focused(page)).toBe("团队")
   await go(page, "输入目标…")
   await page.keyboard.type("把两个模块的改动合在一起。")
   await page.keyboard.press("Enter")
@@ -173,6 +176,34 @@ test("the real server: from a goal to a saved branch through a conflict, keyboar
   await page.waitForTimeout(4_000)
   expect(requests).toBe(0)
   expect(errors.filter((e) => !/WebSocket|401|Failed to load resource/.test(e))).toEqual([])
+})
+
+test("the real server: a small change, from typing it to a branch, with no plan", async ({ page }) => {
+  test.setTimeout(120_000)
+  const errors = errorsOf(page)
+  const repo = makeRepo(dirs)
+  world = new World({
+    plan: { tasks: [], reviewer: null },
+    behavior: {
+      solo: { work: [{ kind: "file", path: "src/api/limit.txt", content: "new\n" }] },
+    },
+  })
+  await world.start({ access: "worker-tools", repo, webDir: DIST, exchange: false })
+  const base = `http://127.0.0.1:${world.port}`
+  await page.goto(`${base}/auth/launch#${world.launchCredential.trim()}`)
+  await page.waitForURL(`${base}/`)
+  await expect(page.locator("main")).toHaveAttribute("aria-busy", "false")
+  await page.getByRole("textbox", { name: "输入要做的事…" }).fill("加一个限制文件。")
+  await page.keyboard.press("Enter")
+  await approveUntil(page, async () => (await page.locator("[data-changes]").count()) > 0)
+  await expect(page.locator("[data-changes]")).toContainText("改了 1 个文件")
+  await expect(page.locator("[data-plan]")).toHaveCount(0)
+  await page.getByLabel("我看过这些新增的文件").check()
+  await page.getByLabel("分支名").fill("feat/limit")
+  await page.getByRole("button", { name: "保存", exact: true }).click()
+  await expect(page.locator("[data-saved]")).toContainText("feat/limit", { timeout: 30_000 })
+  expect(gitIn(repo, "show", "feat/limit:src/api/limit.txt")).toContain("new")
+  expect(errors).toEqual([])
 })
 
 test("files and data need a session; another origin cannot connect", async ({ page }) => {

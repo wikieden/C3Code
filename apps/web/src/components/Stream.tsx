@@ -10,6 +10,7 @@ import {
   agentName,
   blocked,
   choices,
+  isDirect,
   planNotices,
   terminalChoice,
   streamItems,
@@ -18,9 +19,11 @@ import {
   type StreamItem,
 } from "../model/team.ts"
 import { useAnnounce } from "../a11y/live.tsx"
-import { NO_PROCESS_NOTE, PROVIDER_NAME, T } from "../text/zh.ts"
+import { NO_PROCESS_NOTE, PROVIDER_NAME, T, wordsOf } from "../text/zh.ts"
 import { RuntimeSelect } from "./Composer.tsx"
+import { DirectChanges, RepoWarnings, StartedFrom } from "./DirectTask.tsx"
 import { Notices } from "./Notices.tsx"
+import { BRANCH, NewFiles } from "./SaveFields.tsx"
 
 export function Stream() {
   const { team } = useApp()
@@ -51,9 +54,13 @@ function Item({
   switch (item.kind) {
     case "goal":
       return (
-        <div className="user" aria-label={T.stream.you}>
-          {item.text}
-        </div>
+        <>
+          <div className="user" aria-label={T.stream.you}>
+            {item.text}
+          </div>
+          <StartedFrom team={team} />
+          {isDirect(team) && <RepoWarnings team={team} />}
+        </>
       )
     case "user": {
       const to = item.to === null ? undefined : team.agents[item.to]
@@ -135,7 +142,7 @@ function Item({
       return (
         <p className="record bad" role="note">
           <span aria-hidden="true">■</span>
-          {T.tray.faultTitle}：
+          {wordsOf(team).tray.faultTitle}：
           {T.tray.faultBody(
             agent === undefined ? item.agentId : agentName(team, agent),
             T.fault[item.reason as keyof typeof T.fault] ?? item.reason,
@@ -192,6 +199,7 @@ function Decision({ item, team }: { readonly item: Extract<StreamItem, { kind: "
     const found = agent(id)
     return found === undefined ? "" : agentName(team, found)
   }
+  const words = wordsOf(team)
   let text = ""
   if (what === "plan") text = T.stream.planDecided(Number(a), b === "true")
   if (what === "approval") text = `${T.stream.approvalDecided(a === "true")} · ${name(b)}`
@@ -199,12 +207,12 @@ function Decision({ item, team }: { readonly item: Extract<StreamItem, { kind: "
   if (what === "continue") text = T.stream.continued(name(a))
   if (what === "stop-agent") text = T.stream.stoppedAgent(name(a))
   if (what === "outside") text = T.stream.acceptedOutside(taskTitle(team, a ?? ""))
-  if (what === "unapproved") text = T.stream.confirmedUnapproved(taskTitle(team, a ?? ""))
+  if (what === "unapproved") text = words.stream.confirmedUnapproved(taskTitle(team, a ?? ""))
   if (what === "rework") text = T.stream.rework(a === "lead" ? "lead" : "user", taskTitle(team, b ?? ""))
   if (what === "resolve") text = T.stream.resolveChosen(a === "agent" ? "agent" : "user")
   if (what === "resolved") text = T.stream.resolved
   if (what === "retry") text = T.stream.retried(a === "true")
-  if (what === "save") text = T.stream.saveRequested
+  if (what === "save") text = words.stream.saveRequested
   return (
     <p className="record" data-record={what}>
       <span aria-hidden="true">↳</span>
@@ -234,6 +242,7 @@ function TeamLine({
   readonly latest: boolean
 }) {
   const { act } = useApp()
+  const words = wordsOf(team)
   const line = useRef<HTMLElement>(null)
   // Stopping removes the button that asked for it. If focus fell to nothing, the newest
   // team line takes it, so a keyboard or screen-reader user lands next to what happened.
@@ -241,15 +250,15 @@ function TeamLine({
     if (latest && status !== "active" && (document.activeElement === null || document.activeElement === document.body))
       line.current?.focus()
   }, [latest, status])
-  if (status === "active") return <p className="record">{T.stream.resumed}</p>
+  if (status === "active") return <p className="record">{words.stream.resumed}</p>
   if (status === "stopping") {
-    if (!latest || team.status !== "stopping") return <p className="record">{T.stream.stoppedByYou}</p>
+    if (!latest || team.status !== "stopping") return <p className="record">{words.stream.stoppedByYou}</p>
     return (
       <p className="record" data-team-status="stopping" ref={line as never} tabIndex={-1}>
         <span aria-hidden="true">◌</span>
         <span>
-          {T.stream.stopping}
-          {blocked(team) && <span className="block warnText">{T.stream.stopUnknown}</span>}
+          {words.stream.stopping}
+          {blocked(team) && <span className="block warnText">{words.stream.stopUnknown}</span>}
         </span>
       </p>
     )
@@ -259,11 +268,11 @@ function TeamLine({
     <div className="record" data-team-status={status} ref={line as never} tabIndex={latest ? -1 : undefined}>
       <span aria-hidden="true">{status === "stopped" ? "■" : "‖"}</span>
       <span>
-        {status === "stopped" ? T.stream.stopped : T.stream.interrupted}。{NO_PROCESS_NOTE}
+        {status === "stopped" ? words.stream.stopped : words.stream.interrupted}。{NO_PROCESS_NOTE}
         {latest && status === "stopped" && team.status === "stopped" && (
           <span className="block">
             <button className="btn sm" disabled={blocked(team)} onClick={() => void act({ _tag: "ResumeTeam" })}>
-              {T.tray.resume}
+              {words.tray.resume}
             </button>
           </span>
         )}
@@ -554,13 +563,12 @@ function PlanCard({ version, plan }: { readonly version: number; readonly plan: 
   )
 }
 
-const BRANCH = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,100}$/
-
 /** After the results: the merged result, its review, reworks and saving to a new branch (M6). */
 function Finish() {
   const { team } = useApp()
   if (team === null) return null
   const t = team.team
+  if (isDirect(t)) return <DirectChanges key={team.id} teamId={team.id} team={t} />
   const tasks = t.approved?.plan.tasks ?? []
   const allDone = tasks.length > 0 && tasks.every((task) => Object.hasOwn(t.results, task.taskId))
   if (t.git === null) return allDone ? <p className="small">{T.panel.noRepo}</p> : null
@@ -592,7 +600,11 @@ function FinishCard({ team }: { readonly team: Team }) {
       announce(T.save.done(save.branch))
       savedLine.current?.focus()
     } else {
-      announce(save.status === "failed" ? `${T.save.failed}${save.detail ?? ""}` : `${T.save.uncertain}${save.branch}`)
+      announce(
+        save.status === "failed"
+          ? `${T.save.failed}${T.save.reason(save.detail ?? "", save.branch)}`
+          : `${T.save.uncertain}${save.branch}`,
+      )
       branchField.current?.focus()
     }
   }, [save, announce])
@@ -638,34 +650,16 @@ function FinishCard({ team }: { readonly team: Team }) {
         )}
         {state === "ready" && !git.merge.newFilesComplete && <p className="note">{T.save.tooManyNew}</p>}
         {state === "ready" && newFiles.length > 0 && (
-          <fieldset className="warnings">
-            <legend>{T.save.newFiles}</legend>
-            <ul className="files">
-              {newFiles.map((f) => (
-                <li key={f}>
-                  <code>{f}</code>
-                </li>
-              ))}
-            </ul>
-            <div className="check">
-              <input
-                type="checkbox"
-                id={`${id}-n`}
-                checked={seenNew}
-                aria-invalid={error === "new"}
-                onChange={(e) => {
-                  setSeenNew(e.target.checked)
-                  setError(null)
-                }}
-              />
-              <label htmlFor={`${id}-n`}>{T.save.newFilesConfirm}</label>
-            </div>
-            {error === "new" && (
-              <p className="err" role="alert">
-                {T.save.newFilesRequired}
-              </p>
-            )}
-          </fieldset>
+          <NewFiles
+            title={T.save.newFiles}
+            files={newFiles}
+            seen={seenNew}
+            missing={error === "new"}
+            onChange={(yes) => {
+              setSeenNew(yes)
+              setError(null)
+            }}
+          />
         )}
         {save?.status === "requested" && (
           <p className="note" role="status">
@@ -674,7 +668,7 @@ function FinishCard({ team }: { readonly team: Team }) {
         )}
         {save?.status === "failed" && (
           <p className="note bad">
-            {T.save.failed} <code>{save.detail}</code>
+            {T.save.failed} {T.save.reason(save.detail ?? "", save.branch)}
           </p>
         )}
         {save?.status === "uncertain" && (

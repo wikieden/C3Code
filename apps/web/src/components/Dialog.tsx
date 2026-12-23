@@ -4,7 +4,8 @@
  * was opened from.
  */
 import { useEffect, useId, useRef } from "react"
-import { T } from "../text/zh.ts"
+import { useApp } from "../app/App.tsx"
+import { T, wordsOf } from "../text/zh.ts"
 
 interface ConfirmProps {
   readonly open: boolean
@@ -12,7 +13,9 @@ interface ConfirmProps {
   readonly onConfirm: () => void
 }
 
-export const ConfirmStop = (props: ConfirmProps) => <Confirm {...props} text={T.confirmStop} />
+export const ConfirmStop = (props: ConfirmProps) => (
+  <Confirm {...props} text={wordsOf(useApp().team?.team ?? null).confirmStop} />
+)
 
 export const ConfirmStopAgent = ({ who, ...props }: ConfirmProps & { readonly who: string }) => (
   <Confirm {...props} text={{ ...T.confirmStopAgent, title: T.confirmStopAgent.title(who) }} />

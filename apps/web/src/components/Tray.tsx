@@ -10,8 +10,8 @@ import { REQUEST_TEXT_MAX, type Team } from "@c3code/contracts"
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import { useAnnounce } from "../a11y/live.tsx"
 import { useApp } from "../app/App.tsx"
-import { agentName, blocked, taskTitle, type PendingItem } from "../model/team.ts"
-import { T } from "../text/zh.ts"
+import { agentName, blocked, isDirect, taskTitle, type PendingItem } from "../model/team.ts"
+import { T, wordsOf } from "../text/zh.ts"
 import { activityText } from "./TerminalState.tsx"
 
 const describe = (team: Team, item: PendingItem): string => {
@@ -36,7 +36,7 @@ const describe = (team: Team, item: PendingItem): string => {
     case "outside":
       return T.tray.outsideTitle(taskTitle(team, item.taskId))
     case "unconfirmed":
-      return T.tray.unconfirmedTitle(taskTitle(team, item.taskId))
+      return wordsOf(team).tray.unconfirmedTitle(taskTitle(team, item.taskId))
     case "conflict":
       return (item.conflict.unresolvedIn === undefined ? T.tray.conflictTitle : T.tray.conflictLeftTitle)(
         taskTitle(team, item.conflict.taskId),
@@ -46,6 +46,7 @@ const describe = (team: Team, item: PendingItem): string => {
     case "effect":
       return T.tray.effectTitle(T.effectStep[item.effect.intent._tag])
     case "agent-stopped":
+      if (item.why === "refused") return T.direct.refusedTitle
       if (item.why === "limit") return T.tray.agentLimitTitle(agentName(team, item.agent), item.agent.workLimit ?? 0)
       return (item.why === "user" ? T.tray.agentStoppedTitle : T.tray.agentExitedTitle)(agentName(team, item.agent))
     case "no-result":
@@ -135,6 +136,8 @@ function Body({
   readonly onDone: () => void
 }) {
   const { act, dismiss, focusComposer, openPanel } = useApp()
+  const words = wordsOf(team)
+  const direct = isDirect(team)
   const [busy, setBusy] = useState(false)
   const run = async (f: () => Promise<{ ok: boolean }>) => {
     setBusy(true)
@@ -222,7 +225,7 @@ function Body({
               disabled={busy || blocked(team)}
               onClick={() => void run(() => act({ _tag: "ResumeTeam" }))}
             >
-              {T.tray.resume}
+              {words.tray.resume}
             </button>
           </footer>
         </>
@@ -231,7 +234,7 @@ function Body({
       return (
         <>
           <div className="body">
-            <p>{T.tray.failedBody}</p>
+            <p>{words.tray.failedBody}</p>
           </div>
           <footer>
             <button
@@ -248,7 +251,7 @@ function Body({
       return (
         <>
           <div className="body">
-            <p>{T.tray.unapprovedBody}</p>
+            <p>{words.tray.unapprovedBody}</p>
             <ul className="files">
               {team.unapproved
                 .filter((u) => u.agentId === item.agent.id)
@@ -307,7 +310,7 @@ function Body({
       return (
         <>
           <div className="body">
-            <p>{T.tray.unconfirmedBody}</p>
+            <p>{words.tray.unconfirmedBody}</p>
             <Files files={item.unapproved.files} />
             {item.unapproved.tools.length > 0 && (
               <ul className="files">
@@ -333,8 +336,13 @@ function Body({
             >
               {T.tray.confirmUnapproved}
             </button>
+            {direct && (
+              <button className="btn" onClick={(e) => openPanel({ kind: "merged" }, e.currentTarget)}>
+                {T.direct.open}
+              </button>
+            )}
           </footer>
-          <ReworkHere team={team} taskId={item.taskId} onDone={onDone} />
+          {!direct && <ReworkHere team={team} taskId={item.taskId} onDone={onDone} />}
         </>
       )
     case "conflict":
@@ -347,7 +355,7 @@ function Body({
             <p>
               <code className="block">{item.blocked.reason}</code>
             </p>
-            {item.blocked.tasks.length > 0 && (
+            {item.blocked.tasks.length > 0 && !direct && (
               <p className="small">
                 {T.tray.blockedTasks}：{item.blocked.tasks.map((t) => taskTitle(team, t)).join("、")}
               </p>
@@ -361,7 +369,7 @@ function Body({
             >
               {T.tray.retry}
             </button>
-            {item.blocked.tasks.length > 0 && (
+            {item.blocked.tasks.length > 0 && !direct && (
               <button
                 className="btn"
                 disabled={busy}
@@ -389,7 +397,7 @@ function Body({
                 {T.tray.effectError}：<code>{item.effect.detail}</code>
               </p>
             )}
-            <p className="small">{T.tray.effectRedoNote}</p>
+            <p className="small">{words.tray.effectRedoNote}</p>
           </div>
           <footer>
             <button className="btn primary" disabled={busy} onClick={() => settle("redo")}>
@@ -408,14 +416,19 @@ function Body({
     case "agent-stopped": {
       const lead = item.agent.role === "lead"
       const body = {
-        user: T.tray.agentStoppedBody,
-        exited: T.tray.agentExitedBody,
-        limit: lead ? T.tray.leadLimitBody : T.tray.agentLimitBody,
+        user: words.tray.agentStoppedBody,
+        exited: words.tray.agentExitedBody,
+        limit: lead ? T.tray.leadLimitBody : words.tray.agentLimitBody,
+        refused: T.direct.refusedBody,
       }
+      const refused = item.why === "refused" ? (team.git?.inspection?.refused ?? null) : null
       return (
         <>
           <div className="body">
-            <p>{body[item.why]}</p>
+            <p>
+              {body[item.why]} {refused !== null && <code>{refused}</code>}
+            </p>
+            {item.why === "refused" && <p>{T.direct.refusedNext}</p>}
             {item.why === "exited" && item.agent.detail !== "" && (
               <p className="small">{T.processDetail(item.agent.detail)}</p>
             )}
@@ -427,10 +440,10 @@ function Body({
               disabled={busy || blocked(team)}
               onClick={() => void run(() => act({ _tag: "ResumeTeam" }))}
             >
-              {T.tray.agentContinue}
+              {item.why === "refused" ? T.direct.recheck : T.tray.agentContinue}
             </button>
             {/* A lead that was stopped reads nothing until it goes on. */}
-            {!(lead && item.why === "limit") && (
+            {!direct && !(lead && item.why === "limit") && (
               <button className="btn" onClick={focusComposer}>
                 {T.tray.agentAdjust}
               </button>

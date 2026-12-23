@@ -51,6 +51,7 @@ export const evolve = (team: Team, event: Event): Team => {
         exists: true,
         goal: event.goal,
         ...(event.mode === undefined ? {} : { mode: event.mode }),
+        ...(event.from === undefined ? {} : { from: event.from }),
       }
     case "AgentRequested":
       return {

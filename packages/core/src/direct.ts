@@ -2,7 +2,7 @@
  * v0.1.2, a direct task (DIRECT-TASK-DESIGN.md): the user works with one agent, with no lead,
  * plan or review. It is a team with `mode: "direct"` whose only agent has the role "solo". No I/O.
  */
-import type { Event, Git, Team } from "@c3code/contracts"
+import { type Event, type Git, SAVE_REASON, type Team } from "@c3code/contracts"
 import { patchTask, taskGit, unconfirmed } from "./git.ts"
 import { own } from "./team.ts"
 
@@ -39,12 +39,12 @@ export const snapshotDue = (team: Team): boolean => {
 /** Why the agent of a direct task may be changing files now, or null. */
 export const directBusy = (team: Team): string | null => {
   const agent = own(team.agents, SOLO_AGENT)
-  if (agent === undefined) return "this task has no agent"
-  if (agent.process === "unknown") return "C3Code could not check whether the agent's processes ended"
-  if (agent.process === "requested" || agent.process === "starting") return "the agent is starting"
+  if (agent === undefined) return SAVE_REASON.noAgent
+  if (agent.process === "unknown") return SAVE_REASON.unchecked
+  if (agent.process === "requested" || agent.process === "starting") return SAVE_REASON.starting
   const inTerminal = agent.process === "running" && agent.runtime === "terminal" ? agent.activity?.state : undefined
   if (agent.turn !== null || inTerminal === "working" || inTerminal === "waiting") {
-    return "the agent is working; save when it has finished"
+    return SAVE_REASON.working
   }
   return null
 }
@@ -53,12 +53,37 @@ export const directBusy = (team: Team): string | null => {
 export const directUnsavable = (team: Team, git: Git): string | null => {
   const busy = directBusy(team)
   if (busy !== null) return busy
-  if (snapshotDue(team)) return "C3Code is still reading the changes; try again in a moment"
+  if (snapshotDue(team)) return SAVE_REASON.reading
   const task = taskGit(git, SOLO_TASK)
   if (task.record === null || (task.record.changed.length === 0 && git.saved === undefined)) {
-    return "there are no changes to save"
+    return SAVE_REASON.nothing
   }
-  return unconfirmed(task) ? "it has changes without a matching approval; look at them first" : null
+  return unconfirmed(task) ? SAVE_REASON.unapproved : null
+}
+
+/** Why a team cannot start from this commit of a direct task, or null. */
+export const notStartable = (source: Team | undefined, commit: string): string | null => {
+  const git = source?.git ?? null
+  if (source?.mode !== "direct" || git === null || git.base === null)
+    return "a team can only start from the changes of a direct task"
+  if (git.merge.commit !== commit) return SAVE_REASON.notSeen
+  const task = taskGit(git, SOLO_TASK)
+  if ((task.record?.changed.length ?? 0) === 0) return "that task has no changes for a team to start from yet"
+  return unconfirmed(task) ? SAVE_REASON.unapproved : null
+}
+
+/** How many of the changed files the lead is told about. */
+const EARLIER_FILES = 100
+
+/** What the lead of such a team is told: it cannot see the files that are there already. */
+export const earlierWork = (source: Team) => {
+  const changed = source.git?.tasks[SOLO_TASK]?.record?.changed ?? []
+  return {
+    note: "The project's files already hold work one agent did with the user on an earlier task. It is part of what this team starts from. Plan only what the goal still needs.",
+    task: source.goal,
+    changedFiles: changed.slice(0, EARLIER_FILES),
+    ...(changed.length > EARLIER_FILES ? { moreFiles: changed.length - EARLIER_FILES } : {}),
+  }
 }
 
 /** How much of the conversation a new session is given, in characters. */

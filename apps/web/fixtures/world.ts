@@ -25,10 +25,11 @@ import {
   type Team,
   type Unapproved,
   PROCESS_DETAIL,
+  SAVE_BRANCH_REASON,
   SUPPORTED_MCP,
   toolsForRole,
 } from "@c3code/contracts"
-import { decide, emptyTeam, evolve } from "@c3code/core"
+import { decide, directInspection, emptyTeam, evolve, snapshotDue, SOLO_AGENT, SOLO_TASK } from "@c3code/core"
 import { taskGit, wantedMerge } from "@c3code/core/git"
 import type { CommandOutcome, Entry, Request } from "../src/data/backend.ts"
 import { CAPABILITIES } from "./providers.ts"
@@ -83,8 +84,18 @@ export interface Script {
     /** Files changed in the review worktree during the review (voids it). */
     readonly reviewChanged: ReadonlyArray<string>
   }
+  /** v0.1.2, a direct task: what its agent does in each turn. A turn after the last does nothing new. */
+  readonly solo: ReadonlyArray<SoloTurn>
   /** What a stop finds: nothing running, or processes it cannot account for. */
   readonly stopFinds: "nothing" | "unknown"
+}
+
+export interface SoloTurn {
+  readonly says: string
+  readonly changes: ReadonlyArray<FileChange>
+  readonly newFiles: ReadonlyArray<string>
+  /** Asks first, and works once the user answered. */
+  readonly asks?: ApprovalRequest
 }
 
 interface TeamRecord {
@@ -93,6 +104,8 @@ interface TeamRecord {
   script: Script
   launches: number
   turns: number
+  /** v0.1.2: how many of `script.solo` the agent has done. */
+  soloTurns: number
 }
 
 type Job = { readonly teamId: string; readonly agentId: string | null; readonly run: () => void }
@@ -142,6 +155,8 @@ export class MockWorld {
   /** Agents (`teamId/agentId`) whose next steps wait until released. */
   private readonly holding = new Set<string>()
   private readonly held: Array<Job> = []
+  /** How many files each direct task's last snapshot was made of. */
+  private readonly soloSeen = new Map<string, number>()
   /** Called whenever there is new work, so a timer can run it (the browser driver). */
   onWork: (() => void) | null = null
   /** O2: simulated terminals, by "team/agent". */
@@ -185,15 +200,24 @@ export class MockWorld {
     if (record === undefined || git === null) return null
     const { script } = record
     const merged = git.merge.entries.map((e) => e.taskId)
-    const changes = merged.flatMap((taskId) => (script.changes[taskId] ?? []).map((c) => ({ taskId, c })))
+    const mine = merged.flatMap((taskId) =>
+      (record.team.mode === "direct" ? this.soloWork(teamId).changes : (script.changes[taskId] ?? [])).map((c) => ({
+        tasks: [taskId],
+        c,
+      })),
+    )
+    // Started from a direct task: its changes are part of what is saved.
+    const { from } = record.team
+    const earlier = from === undefined ? [] : this.soloWork(from.team).changes.map((c) => ({ tasks: [], c }))
+    const changes = [...earlier, ...mine]
     const conflict = git.merge.conflict
     return {
-      base: git.base,
+      base: from?.base ?? git.base,
       commit: git.merge.commit,
-      files: changes.map(({ taskId, c }) => ({
+      files: changes.map(({ tasks, c }) => ({
         path: c.path,
         status: git.merge.newFiles.includes(c.path) ? "A" : "M",
-        tasks: [taskId],
+        tasks,
       })),
       diff: diffText(
         changes.map(({ c }) => c),
@@ -209,16 +233,28 @@ export class MockWorld {
     }
   }
 
+  /** What a direct task's agent has changed so far: a later turn's version of a file replaces an earlier one. */
+  private soloWork(teamId: string): { changes: ReadonlyArray<FileChange>; newFiles: ReadonlyArray<string> } {
+    const { script, soloTurns } = this.record(teamId)
+    const done = script.solo.slice(0, soloTurns)
+    const files = new Map(done.flatMap((t) => t.changes).map((c) => [c.path, c]))
+    return { changes: [...files.values()], newFiles: [...new Set(done.flatMap((t) => t.newFiles))] }
+  }
+
   // ---- the user's commands ----------------------------------------------------
 
   /** A user request, as the server's `Command` RPC handles it. */
   user(request: Request): CommandOutcome {
     const { teamId, command } = request
     if (command._tag === "RecheckAgent") return this.recheck(teamId, command.agentId)
-    if (command._tag === "CreateTeam" && !this.teams.has(teamId)) this.create(teamId, DEFAULT_SCRIPT)
+    const starts = command._tag === "CreateTeam" || command._tag === "StartDirect"
+    if (starts && !this.teams.has(teamId)) this.create(teamId, DEFAULT_SCRIPT)
     const record = this.teams.get(teamId)
     if (record === undefined) return { ok: false, reason: "no such team" }
-    const decision = decide(record.team, { _tag: "User" }, command, context)
+    const from = command._tag === "CreateTeam" ? command.from : undefined
+    const source = from === undefined ? undefined : this.snapshot(from.team).team
+    const decision = decide(record.team, { _tag: "User" }, command, { ...context, source })
+    if (decision._tag === "Rejected" && !record.team.exists) this.teams.delete(teamId)
     if (decision._tag === "Rejected") return { ok: false, reason: decision.reason }
     this.commit(teamId, decision.events, decision.intents)
     return { ok: true, result: decision.result }
@@ -236,7 +272,7 @@ export class MockWorld {
   // ---- building scenes ----------------------------------------------------------
 
   create(teamId: string, script: Script): void {
-    this.teams.set(teamId, { events: [], team: emptyTeam, script, launches: 0, turns: 0 })
+    this.teams.set(teamId, { events: [], team: emptyTeam, script, launches: 0, turns: 0, soloTurns: 0 })
   }
 
   /** A system command, as the server's outbox or supervisor would send it. Throws if refused. */
@@ -349,18 +385,21 @@ export class MockWorld {
         }, intent.agentId)
       case "InspectRepo":
         return later(() => {
-          if (team().pending?.version !== intent.version) return
+          if (team().pending?.version !== intent.version && directInspection(team()) !== intent.version) return
           this.system(teamId, {
             _tag: "RecordInspection",
             version: intent.version,
-            head: script.git.refused === null ? commit() : null,
+            head: script.git.refused === null ? (team().from?.commit ?? commit()) : null,
             refused: script.git.refused,
             warnings: script.git.warnings,
             configHash: "simulated",
           })
         }, null)
       case "CheckScope":
-        return later(() => this.recordTask(teamId, intent.taskId), null)
+        return later(
+          () => (team().mode === "direct" ? this.snapshotSolo(teamId) : this.recordTask(teamId, intent.taskId)),
+          null,
+        )
       case "MergeTasks":
         return later(() => this.merge(teamId), null)
       case "PrepareRework":
@@ -406,11 +445,11 @@ export class MockWorld {
           const git = team().git
           const save = git?.save ?? null
           if (git === null || save === null || save.request !== intent.request || git.merge.commit === null) return
-          if (script.git.branches.includes(save.branch)) {
+          if (script.git.branches.includes(save.branch) && git.saved?.branch !== save.branch) {
             this.system(teamId, {
               _tag: "RecordSaveFailed",
               request: save.request,
-              reason: `a branch named ${save.branch} already exists`,
+              reason: SAVE_BRANCH_REASON.exists(save.branch),
               uncertain: false,
             })
           } else {
@@ -418,12 +457,36 @@ export class MockWorld {
               _tag: "RecordSave",
               request: save.request,
               branch: save.branch,
-              commit: git.merge.commit,
+              commit: team().mode === "direct" ? commit() : git.merge.commit,
               moved: false,
             })
           }
         }, null)
     }
+  }
+
+  /** v0.1.2: what a direct task's agent changed so far, after one of its turns. */
+  private snapshotSolo(teamId: string): void {
+    const { team, script } = this.record(teamId)
+    const task = taskGit(team.git!, SOLO_TASK)
+    if (!snapshotDue(team)) return
+    const { changes, newFiles } = this.soloWork(teamId)
+    const before = task.record?.changed.length ?? 0
+    const changed = changes.map((c) => c.path)
+    const same = task.record !== null && before === changed.length && this.soloSeen.get(teamId) === changes.length
+    this.soloSeen.set(teamId, changes.length)
+    this.system(teamId, {
+      _tag: "RecordSnapshot",
+      attempt: task.attempt,
+      commit: same ? task.record!.commit : changed.length === 0 ? team.git!.base! : commit(),
+      changed,
+      unapproved:
+        team.agents[SOLO_AGENT]!.capabilities.gateStrength === "cooperative"
+          ? (script.unapproved[SOLO_TASK] ?? { files: [], tools: [], commands: [] })
+          : null,
+      newFiles,
+      newFilesComplete: true,
+    })
   }
 
   /** M6's record of a delivered task: its worktree as a commit, and what it changed. */
@@ -485,7 +548,10 @@ export class MockWorld {
       _tag: "RecordMerge",
       entries,
       commit: entries.at(-1)!.result,
-      newFiles: script.git.newFiles.filter((f) => paths.has(f)),
+      newFiles: [
+        ...(team.from === undefined ? [] : this.soloWork(team.from.team).newFiles),
+        ...script.git.newFiles.filter((f) => paths.has(f)),
+      ],
       newFilesComplete: true,
     })
   }
@@ -574,6 +640,7 @@ export class MockWorld {
     // A stopping team refuses agent commands; the simulated agent simply stays quiet.
     if (record.team.status !== "active" || agent === undefined || agent.process !== "running" || agent.turn === null)
       return
+    if (agent.role === "solo") return this.solo(teamId, agent.launchId!, false)
     const act = (command: AgentCommand) => this.agent(teamId, agentId, command)
     for (const message of messages) {
       const team = this.record(teamId).team
@@ -630,12 +697,33 @@ export class MockWorld {
     this.endTurn(teamId, agentId)
   }
 
+  /** One turn of a direct task's agent: it may ask first, then works and says what it did. */
+  private solo(teamId: string, launchId: string, answered: boolean): void {
+    const record = this.record(teamId)
+    const turn = record.script.solo[record.soloTurns]
+    const launch = { agentId: SOLO_AGENT, launchId }
+    if (turn?.asks !== undefined && !answered) {
+      const key = `k-solo-${record.soloTurns}`
+      this.system(teamId, { _tag: "RequestApproval", ...launch, key, request: turn.asks })
+      return
+    }
+    if (turn !== undefined) record.soloTurns++
+    this.system(teamId, { _tag: "RecordSaid", ...launch, text: turn?.says ?? "好的，没有要改的文件。" })
+    this.endTurn(teamId, SOLO_AGENT)
+  }
+
   private answered(teamId: string, approvalId: string): void {
     const record = this.record(teamId)
     const approval = record.team.approvals.find((a) => a.id === approvalId)
     const agent = approval === undefined ? undefined : record.team.agents[approval.agentId]
     if (approval === undefined || agent === undefined || agent.launchId !== approval.launchId) return
     if (agent.process !== "running" || agent.turn === null) return
+    if (agent.role === "solo") {
+      const launch = { agentId: agent.id, launchId: approval.launchId }
+      if (approval.state === "approved") this.system(teamId, { _tag: "RecordActionDone", ...launch, key: approval.key })
+      if (approval.state === "denied") this.system(teamId, { _tag: "RecordDenial", ...launch })
+      return this.solo(teamId, approval.launchId, true)
+    }
     const taskId = agent.taskId ?? ""
     if (approval.state === "approved") {
       this.system(teamId, {
@@ -762,5 +850,37 @@ export const DEFAULT_SCRIPT: Script = {
     branches: ["main"],
     reviewChanged: [],
   },
+  solo: [
+    {
+      says: "登录接口现在返回 401 时没有写日志。我在 src/auth/login.ts 里加了一行，并新建了 src/auth/log.ts。",
+      changes: [
+        {
+          path: "src/auth/login.ts",
+          lines: lines([
+            ["ctx", "  if (user === null) {"],
+            ["add", "    logFailure(input.account, request.ip)"],
+            ["ctx", "    return unauthorized()"],
+          ]),
+        },
+        {
+          path: "src/auth/log.ts",
+          lines: lines([
+            ["add", "export const logFailure = (account, ip) => log.warn('login failed', { account, ip })"],
+          ]),
+        },
+      ],
+      newFiles: ["src/auth/log.ts"],
+    },
+    {
+      says: "加了一个测试，跑了登录相关的测试，都通过了。",
+      changes: [
+        {
+          path: "test/auth/login.test.ts",
+          lines: lines([["add", "it('writes a log line when the password is wrong', async () => { … })"]]),
+        },
+      ],
+      newFiles: [],
+    },
+  ],
   stopFinds: "nothing",
 }

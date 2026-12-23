@@ -1,8 +1,8 @@
 /** Tasks, grouped only by what they need (ui-design 2), and whether each agent can run. */
 import type { HookInfo } from "@c3code/contracts"
 import { useApp } from "../app/App.tsx"
-import { pendingItems } from "../model/team.ts"
-import { PROVIDER_NAME, T } from "../text/zh.ts"
+import { allSaved, isDirect, mainOf, pendingItems } from "../model/team.ts"
+import { PROVIDER_NAME, T, wordsOf } from "../text/zh.ts"
 
 export function Sidebar({
   open,
@@ -19,9 +19,11 @@ export function Sidebar({
     .map((t) => {
       const waiting = pendingItems(t.team, t.entries, now).length
       const active = t.team.status === "active" || t.team.status === "stopping"
-      const finished =
-        t.team.git?.save?.status === "saved" ||
-        (t.team.git === null && t.team.review !== null && Object.values(t.team.agents).every((a) => a.turn === null))
+      // A direct task goes on for as long as the user talks to it; saved and quiet, it is done for now.
+      const finished = isDirect(t.team)
+        ? allSaved(t.team) && mainOf(t.team)?.turn === null
+        : t.team.git?.save?.status === "saved" ||
+          (t.team.git === null && t.team.review !== null && Object.values(t.team.agents).every((a) => a.turn === null))
       return { t, waiting, group: waiting > 0 ? "needs" : active && !finished ? "active" : "recent" }
     })
   const group = (name: string, label: string) => {
@@ -38,6 +40,7 @@ export function Sidebar({
             onClick={() => openTeam(t.id)}
           >
             <span className="grow clip">{t.team.goal}</span>
+            {!isDirect(t.team) && <span className="tag">{T.direct.teamTag}</span>}
             {waiting > 0 && (
               <span className="badge" aria-label={`${waiting} 项等你处理`}>
                 {waiting}
@@ -60,7 +63,7 @@ export function Sidebar({
       <div className="project">
         {team?.team.git?.base != null && (
           <p>
-            {T.project}：{T.projectBase} <code>{team.team.git.base.slice(0, 7)}</code>
+            {T.project}：{wordsOf(team.team).projectBase} <code>{team.team.git.base.slice(0, 7)}</code>
           </p>
         )}
         <h2 className="group flush">{T.agents}</h2>

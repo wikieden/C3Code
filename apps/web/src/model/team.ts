@@ -2,23 +2,26 @@
  * What the interface shows, worked out from the team as the server sees it. Pure functions:
  * the same inputs give the same output, and none of them looks at a provider's name.
  */
-import type {
-  Agent,
-  Approval,
-  Capabilities,
-  Git,
-  NoticeId,
-  Plan,
-  Provider,
-  ProviderInfo,
-  Question,
-  Team,
-  Unapproved,
-  InTerminal,
-  TerminalGate,
+import {
+  type Agent,
+  type Approval,
+  type Capabilities,
+  type Git,
+  type NoticeId,
+  type Plan,
+  PROCESS_DETAIL,
+  type Provider,
+  type ProviderInfo,
+  type Question,
+  type Role,
+  type Team,
+  type Unapproved,
+  type InTerminal,
+  type TerminalGate,
 } from "@c3code/contracts"
 import type { Entry } from "../data/backend.ts"
 import { PROVIDER_NAME, ROLE_NAME, type StatusKey } from "../text/zh.ts"
+import { SOLO_AGENT, SOLO_TASK } from "@c3code/core/direct"
 import { noResultState } from "@c3code/core/activity"
 import { terminalState, type TerminalState } from "./activity.ts"
 
@@ -55,7 +58,8 @@ export const agentStatus = (team: Team, agent: Agent, now: number): StatusKey =>
     (agent.role === "reviewer" && team.review !== null)
   if (delivered && agent.turn === null) return "delivered"
   if (process === "requested" || process === "starting") return "queued"
-  if (terminal?.state === "idle" && agent.turn === null) return "idle"
+  // The agent of a direct task waits for the user's next message once its turn has ended.
+  if ((terminal?.state === "idle" || (agent.role === "solo" && terminal === null)) && agent.turn === null) return "idle"
   return "working"
 }
 
@@ -129,7 +133,8 @@ export type PendingItem =
       readonly kind: "agent-stopped"
       readonly id: string
       readonly agent: Agent
-      readonly why: "user" | "limit" | "exited"
+      /** "refused": a direct task whose repository cannot be used; nothing was started. */
+      readonly why: "user" | "limit" | "exited" | "refused"
     }
   /** O5: a worker in a terminal ended a turn again without a result, after one reminder. The lead was told too. */
   | { readonly kind: "no-result"; readonly id: string; readonly agent: Agent }
@@ -208,7 +213,12 @@ export const pendingItems = (
     if (a.process === "stopped" && a.stopRequested && team.status === "active")
       rest.push({ kind: "agent-stopped", id: `stopped:${a.id}`, agent: a, why: a.workLimit == null ? "user" : "limit" })
     if (a.process === "interrupted" && team.status === "active")
-      rest.push({ kind: "agent-stopped", id: `exited:${a.id}`, agent: a, why: "exited" })
+      rest.push({
+        kind: "agent-stopped",
+        id: `exited:${a.id}`,
+        agent: a,
+        why: isDirect(team) && a.detail === PROCESS_DETAIL.repoRefused ? "refused" : "exited",
+      })
     // Until it submits or starts another turn.
     const stalled =
       a.taskId !== null &&
@@ -337,7 +347,7 @@ export const canSendNow = (capabilities: Capabilities) =>
   (capabilities.midTurnMessages as string) !== "unused" && (capabilities.midTurnMessages as string) !== "unsupported"
 
 /** Providers that may take a role, with the reason the others may not. */
-export const choices = (providers: ReadonlyArray<ProviderInfo>, role: "lead" | "worker" | "reviewer") =>
+export const choices = (providers: ReadonlyArray<ProviderInfo>, role: Role) =>
   providers.map((entry) => ({
     entry,
     allowed: entry.available && entry.capabilities.roles.includes(role),
@@ -429,7 +439,7 @@ export const streamItems = (team: Team, entries: ReadonlyArray<Entry>): Readonly
         break
       case "MessageQueued":
         // A message straight to an agent also goes to the lead, marked with `sentTo`: shown once, from that copy.
-        if (event.kind === "user" && event.to === "lead") {
+        if (event.kind === "user" && event.to === mainId(team)) {
           const now = team.messages.find((m) => m.id === event.messageId)
           // The current text, after any edit; a deleted message is no longer part of the conversation.
           const body = (now?.body ?? event.body) as { text?: unknown; sentTo?: unknown } | null
@@ -633,13 +643,25 @@ export const diffPartEnd = (
   return end
 }
 
-/** The lead's own state, for the top bar. */
-export const leadOf = (team: Team): Agent | undefined => own(team.agents, "lead")
+/** v0.1.2: the user works with one agent, with no lead, plan or review. */
+export const isDirect = (team: Team): boolean => team.mode === "direct"
 
-/** Messages to the lead that the user wrote and that have not gone out. */
-export const queuedForLead = (team: Team) =>
+/** The agent the message box talks to: the lead, or a direct task's only agent. */
+const mainId = (team: Team) => (isDirect(team) ? SOLO_AGENT : "lead")
+export const mainOf = (team: Team): Agent | undefined => own(team.agents, mainId(team))
+
+/** What a direct task changed since it started, as of its last snapshot. */
+export const directChanges = (team: Team): ReadonlyArray<string> =>
+  own(team.git?.tasks ?? {}, SOLO_TASK)?.record?.changed ?? []
+
+/** Whether every change of a direct task is in the last save. */
+export const allSaved = (team: Team): boolean =>
+  team.git?.saved !== undefined && team.git.saved.from === team.git.merge.commit
+
+/** Messages to that agent that the user wrote and that have not gone out. */
+export const queuedForMain = (team: Team) =>
   team.messages.filter(
-    (m) => m.to === "lead" && m.kind === "user" && m.delivery !== "delivered" && m.delivery !== "deleted",
+    (m) => m.to === mainId(team) && m.kind === "user" && m.delivery !== "delivered" && m.delivery !== "deleted",
   )
 
 /** Whether the user may still change or take back this message: theirs, and not started to be sent (M7 3.3). */
@@ -666,7 +688,11 @@ export const agentTitle = (team: Team, agent: Agent): string => {
 
 /** "title（provider）", as the interface names an agent everywhere. */
 export const agentName = (team: Team, agent: Agent): string =>
-  `${agentTitle(team, agent)}（${PROVIDER_NAME[agent.provider]}）`
+  // The only agent of a direct task needs no other name.
+  agent.role === "solo"
+    ? PROVIDER_NAME[agent.provider]
+    : `${agentTitle(team, agent)}（${PROVIDER_NAME[agent.provider]}）`
 
 export const taskTitle = (team: Team, taskId: string): string =>
-  (team.approved ?? team.pending)?.plan.tasks.find((t) => t.taskId === taskId)?.goal ?? taskId
+  (team.approved ?? team.pending)?.plan.tasks.find((t) => t.taskId === taskId)?.goal ??
+  (isDirect(team) ? team.goal : taskId)

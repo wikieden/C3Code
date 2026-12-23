@@ -37,7 +37,7 @@ export const gitPort = (options: GitOptions) =>
       moveRef: (repo, ref, to, from) => moveRef(git, repo, ref, to, from),
       commonDir: (repo) => commonDir(git, repo),
       configHash,
-      inspectRepo: (repo, tasks) => inspectRepo(git, repo, tasks),
+      inspectRepo: (repo, tasks, from) => inspectRepo(git, repo, tasks, from),
       newFiles: (repo, from, to) => newFiles(git, repo, from, to),
       commitDate: (repo, commit) => commitDate(git, repo, commit),
       changesView: (repo, team) => changesView(git, repo, team),

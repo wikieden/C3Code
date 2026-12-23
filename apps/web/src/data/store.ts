@@ -217,7 +217,8 @@ export class Store {
     } catch {
       outcome = { ok: false, reason: "connection" }
     }
-    if (outcome.ok && request.command._tag === "CreateTeam") await this.follow(request.teamId).catch(this.failed)
+    const starts = request.command._tag === "CreateTeam" || request.command._tag === "StartDirect"
+    if (outcome.ok && starts) await this.follow(request.teamId).catch(this.failed)
     else if (this.state.teams.has(request.teamId)) this.refreshLater(request.teamId)
     return outcome
   }

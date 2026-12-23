@@ -143,7 +143,7 @@ test("agent and user text is shown as text, never as markup", async ({ page }) =
   const errors = errorsOf(page)
   await open(page, "empty")
   const goal = `<img src=x onerror="window.xssRan=1"><b>粗体</b>`
-  await page.getByRole("textbox", { name: "输入目标…" }).fill(goal)
+  await page.getByRole("textbox", { name: "输入要做的事…" }).fill(goal)
   await page.keyboard.press("Enter")
   await expect(page.locator(".user").first()).toHaveText(goal)
   await expect(page.locator(".stream img, .stream b")).toHaveCount(0)

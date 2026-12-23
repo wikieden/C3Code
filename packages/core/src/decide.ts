@@ -25,6 +25,8 @@ import { mayType, noResultState, observeHook } from "./activity.ts"
 import { afterAnswer, settledAsks } from "./asks.ts"
 import {
   directInspection,
+  earlierWork,
+  notStartable,
   directUnsavable,
   snapshotDue,
   SOLO_AGAIN_NOTE,
@@ -538,6 +540,13 @@ export const UNCERTAIN_NOTE =
 export const NEW_SESSION_NOTE =
   "C3Code was stopped or restarted, and the user chose to continue. This is a new session, so your earlier conversation is not available. The rest of this message is the team's state so far. Carry on from there, and do not redo what is already done."
 
+/** What the lead was told of an earlier task's work with the goal, if anything. */
+const earlierWorkOf = (team: Team): { readonly earlierWork?: unknown } => {
+  const goal = team.messages.find((m) => m.to === "lead" && m.kind === "goal")?.body
+  const { earlierWork: told } = (goal ?? {}) as { readonly earlierWork?: unknown }
+  return told === undefined ? {} : { earlierWork: told }
+}
+
 /**
  * The team's state for an agent that continues. `relaunch` is true when it starts again
  * after a stop or restart; for a provider that does not resume, that is a new session,
@@ -550,6 +559,7 @@ const continueBody = (team: Team, agent: Agent, relaunch: boolean): unknown => {
     return {
       ...intro,
       goal: team.goal,
+      ...earlierWorkOf(team),
       plan: team.approved?.plan ?? null,
       waitingForUser: team.pending?.version ?? null,
       assigned: Object.values(team.agents).flatMap((a) => (a.taskId === null ? [] : [a.taskId])),
@@ -598,11 +608,16 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context
     if (!capabilities.roles.includes("lead")) return reject(`${command.lead} cannot be the lead`)
     const terminal = command.leadRuntime === "terminal"
     if (terminal && context.terminals?.(command.lead) !== true) return reject(cannotRunInTerminal(command.lead))
+    const { from } = command
+    const { source } = context
+    const notFrom = from === undefined ? null : notStartable(source, from.commit)
+    if (notFrom !== null) return reject(notFrom)
     draft.add({
       _tag: "TeamCreated",
       goal: command.goal,
       lead: command.lead,
       ...(terminal ? { leadRuntime: "terminal" } : {}),
+      ...(from === undefined ? {} : { from: { ...from, base: source!.git!.base! } }),
     })
     if (context.git === true) draft.add({ _tag: "GitEnabled" })
     draft.add({
@@ -614,7 +629,8 @@ const decideUser = (team: Team, command: Exclude<Command, AgentCommand>, context
       capabilities,
       ...(terminal ? { runtime: "terminal" as const } : {}),
     })
-    return accept(draft.message("lead", "goal", { goal: command.goal }).events)
+    const earlier = from === undefined ? {} : { earlierWork: earlierWork(source!) }
+    return accept(draft.message("lead", "goal", { goal: command.goal, ...earlier }).events)
   }
   if (command._tag === "StartDirect") {
     if (team.exists) return reject("this team already exists")

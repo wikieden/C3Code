@@ -20,7 +20,7 @@ import type {
   TerminalGate,
   UnavailableReason,
 } from "@c3code/contracts"
-import { type ProcessDetailId, processDetailId } from "@c3code/contracts"
+import { type ProcessDetailId, processDetailId, type SaveReasonId, saveReasonId } from "@c3code/contracts"
 
 /** The only place provider names appear in the interface (checked by test/names.test.ts). */
 export const PROVIDER_NAME: Readonly<Record<Provider, string>> = {
@@ -97,8 +97,18 @@ export const T = {
     sessionExpired: "需要重新打开：在终端运行 pnpm c3code open。",
     error: "连接不上 C3Code。",
   },
+  /** v0.1.2: how a new task is done. */
+  mode: {
+    label: "怎么做",
+    direct: "直接做",
+    team: "团队",
+  },
   welcomeTitle: "要让团队做什么？",
   welcomeHint: "说一次目标。主 agent 会先提出计划，你确认后团队才开始工作。",
+  welcomeDirectTitle: "要做什么？",
+  welcomeDirectHint: "选一个 agent，说要做什么，它马上开始。每做完一轮，你可以看改动、接着说，满意了再保存。",
+  agentLabel: "agent",
+  composerPlaceholderDirect: "输入要做的事…",
   leadLabel: "主 agent",
   /** O5-3: chat or terminal, chosen for each agent before it starts. */
   runtime: {
@@ -149,7 +159,7 @@ export const T = {
   },
   /** M6's repository warnings (git/repo.ts), by kind. The server's detail follows each, as C3Code's own words in English. */
   warning: {
-    "uncommitted-changes": "当前有未提交的改动。agent 只从最新的 commit 开始工作，看不到它们。",
+    "uncommitted-changes": "当前有未提交的改动。agent 只从已提交的内容开始工作，看不到它们。",
     "overlapping-scopes": "有任务的范围重叠，合并时更可能冲突。",
     "replaced-config": "仓库配置了 C3Code 不会运行的程序（过滤器或合并驱动）。这些文件按存储的内容处理。",
     lfs: "Git LFS 的文件在 agent 的 worktree 里只是指针文件，agent 看不到内容。",
@@ -511,6 +521,7 @@ export const T = {
     sourceNote: "这里只标出改动来自哪个任务，不是逐行的 AI 归因。",
     stopOne: "停止这个 agent",
     stopOneNote: "只停止这一个 agent，团队和其他 agent 继续。",
+    stopTaskNote: "停止后可以继续，改动都保留。",
     stopRequested: "已要求停止，正在确认它的进程。",
     pid: "进程",
     launch: "启动",
@@ -557,6 +568,11 @@ export const T = {
     blocked: "有一项检查没有通过，在上方处理后才能保存。",
     conflict: "有冲突，处理后才能保存。",
     waitingTasks: "还有任务要你处理后才能合并。",
+    /** Why a save did not happen; an unknown reason is shown as the server's words. */
+    reason: (detail: string, branch: string): string => {
+      const id = saveReasonId(detail, branch)
+      return id === null ? detail : SAVE_REASON_ZH[id].replace("{branch}", () => branch)
+    },
     newFiles: "合并后新增的文件",
     newFilesConfirm: "我看过这些新增的文件",
     newFilesRequired: "请先确认新增的文件。",
@@ -567,6 +583,46 @@ export const T = {
     reworkSend: "发送返工要求",
     reworkLeft: (n: number) => `这个团队还可以返工 ${n} 次。`,
     reworkNoteRequired: "请写下希望怎么修改。",
+  },
+  /** v0.1.2: a direct task (DIRECT-TASK-DESIGN.md). */
+  direct: {
+    title: "改动",
+    files: (n: number) => (n === 0 ? "没有改动" : `改了 ${n} 个文件`),
+    open: "看改动",
+    count: (n: number) => `改动（${n}）`,
+    older: "agent 正在工作。这里显示的是它上一轮结束时的改动。",
+    empty: "还没有改动。agent 每做完一轮，这里就会更新。",
+    branch: "分支名",
+    save: "保存",
+    note: "保存到本地分支。不会修改当前分支、未提交的改动或远程仓库，也不会推送。结果仍然是「未验证」。",
+    again: (branch: string) => `接着保存到 ${branch}，会加一个提交。换个名字就是新分支。`,
+    newFiles: "新增的文件",
+    savedAll: "现在的改动都已保存。",
+    saveElsewhere: "保存到另一个分支…",
+    moved: "你的当前分支在任务开始后有了新的提交。保存的分支从任务开始时的版本出发。",
+    why: {
+      working: "agent 做完这一轮后才能保存。",
+      starting: "agent 正在启动。",
+      reading: "正在读取改动…",
+      unapproved: "有未经审批的改动，在上方处理后才能保存。",
+      unchecked: "无法确认 agent 的进程是否结束，确认后才能保存。",
+    } satisfies Partial<Record<SaveReasonId, string>> as Partial<Record<SaveReasonId, string>>,
+    warnings: "仓库的提醒",
+    toTeam: "转成团队…",
+    teamTitle: "转成团队",
+    teamBody: "会新建一个团队任务，从现在显示的改动开始。这个任务保留，之后两边互不影响。",
+    teamWorking: "agent 正在工作，它这一轮的改动不会带过去。",
+    teamGoal: "团队的目标",
+    teamGoalRequired: "请写下团队的目标。",
+    teamCreate: "新建团队任务",
+    teamTag: "团队",
+    startedFrom: (task: string) => `从任务「${task}」的改动开始`,
+    openSource: "打开原来的任务",
+    earlier: "原来的任务",
+    refusedTitle: "这个仓库不能用，任务还没有开始",
+    refusedBody: "C3Code 的检查结果：",
+    refusedNext: "改好仓库后，再检查一次。",
+    recheck: "再检查一次",
   },
   confirmStopAgent: {
     title: (who: string) => `停止 ${who}？`,
@@ -680,6 +736,103 @@ export const T = {
   time: (iso: string) => new Date(iso).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }),
   esc: "Esc 关闭",
 } as const
+
+/** T with any string where T has one: the same words for a direct task. */
+type Loose<A> = A extends string
+  ? string
+  : A extends (...args: infer P) => string
+    ? (...args: P) => string
+    : { readonly [K in keyof A]: Loose<A[K]> }
+type Some<A> = A extends string | ((...args: never) => unknown) ? A : { readonly [K in keyof A]?: Some<A[K]> }
+export type Words = Loose<typeof T>
+
+/** What reads differently when one agent works with the user: there is no team and no lead. */
+const DIRECT: Some<Words> = {
+  leadLabel: "agent",
+  leadFixed: "开始后不能更换 agent",
+  composerPlaceholder: "接着说…",
+  composerLabel: "给 agent 的消息",
+  stopTeam: "停止任务",
+  projectBase: "任务从这个提交开始",
+  costNote: "agent 会消耗你的订阅额度或费用。C3Code 的时间限制不是费用上限。",
+  notice: {
+    "terminal-workers": (name, gate) =>
+      T.notice["terminal-workers"](name, gate).replace(
+        "用 c3code 命令和团队往来",
+        "用 c3code 命令接收你从这里发的消息",
+      ),
+    "no-resume": (name) => `${name} 重启后恢复：不可用。继续时开新会话，并带上最近的对话。`,
+  },
+  capability: { resumeNo: "不可用：继续时开新会话，并带上最近的对话" },
+  terminalAgent: { resume: "C3Code 重启时，它会继续运行。停止后再继续，会开新会话，并带上最近的对话。" },
+  tray: {
+    failedBody: "C3Code 不会自动重试。可以让它继续，或者停止任务。",
+    unconfirmedTitle: () => "有未经审批的改动",
+    unconfirmedBody:
+      "这个 agent 的 CLI 不会为每个改动询问，这些改动没有对应的审批。确认后才能保存。不想要的话，直接告诉它怎么改。",
+    agentStoppedBody: "它的改动和消息都保留着。可以让它继续：会开新会话，并带上最近的对话。",
+    agentLimitBody:
+      "这是每个 agent 的时间限制，等你处理的时间不算在内。它的改动和消息都保留着。可以让它继续：会开新会话，带上最近的对话，并重新计时。",
+    agentExitedBody: "C3Code 不会自动重启它。它的改动都保留着。可以让它继续：会开新会话，并带上最近的对话。",
+    unapprovedBody: "它的 CLI 不会为这些操作询问。保存前会再列出，由你确认。",
+    faultTitle: "任务已因限制停止",
+    resume: "继续任务",
+    effectRedoNote: "在你决定之前，不能保存。重做前 C3Code 会先检查当前状态，已经不需要的就不做。",
+  },
+  strip: { region: "agent", stopAll: "停止任务" },
+  stream: {
+    stopped: "任务已停止",
+    interrupted: "任务已中断",
+    stopping: "正在停止任务…",
+    stopUnknown: "无法确认是否停止：还有进程状态无法确认。确认前不能继续或保存。",
+    resumed: "继续了任务",
+    confirmedUnapproved: () => "确认了没有经过审批的改动",
+    saveRequested: "保存到分支",
+    stoppedByYou: "停止了任务",
+  },
+  panel: { merged: "改动", noRepo: "C3Code 没有仓库可用，所以没有改动可看，也不能保存。" },
+  confirmStop: {
+    title: "停止这个任务？",
+    body: "agent 会停止，它的改动都保留。排队的消息会保留，标为「未发送」，不会自动发送。",
+    confirm: "停止任务",
+  },
+}
+
+const merged = (base: object, over: object): object =>
+  Object.fromEntries(
+    Object.entries(base).map(([key, value]: [string, unknown]) => {
+      const other = (over as Record<string, unknown>)[key]
+      if (other === undefined) return [key, value]
+      return [key, typeof other === "object" && other !== null ? merged(value as object, other) : other]
+    }),
+  )
+const DIRECT_WORDS = merged(T, DIRECT) as Words
+
+/** The words for a team, or for a direct task. */
+export const wordsOf = (team: { readonly mode?: "direct" } | null): Words =>
+  team?.mode === "direct" ? DIRECT_WORDS : T
+
+/** {branch}: the name the user gave. */
+const SAVE_REASON_ZH: Record<SaveReasonId, string> = {
+  noAgent: "这个任务没有 agent。",
+  unchecked: "无法确认 agent 的进程是否结束。",
+  starting: "agent 正在启动。",
+  working: "agent 正在工作，等它做完再保存。",
+  reading: "C3Code 还在读取改动，请稍后再试。",
+  nothing: "没有可以保存的改动。",
+  unapproved: "有未经审批的改动，请先处理。",
+  notSeen: "改动和你看到的不一样了，请再看一遍。",
+  filesChanged: "agent 上一轮结束后，文件又变了。请再看一遍改动。",
+  configChanged:
+    "任务开始后，仓库的 git 配置或 hooks 变了。可能是你改的，也可能是 agent 运行的命令改的。请先检查，再点一次保存就算接受。",
+  configUnreadable: "读不到仓库的 git 配置。",
+  noCommit: "没能生成提交。",
+  noBranch: "没能写入分支。",
+  invalid: "git 不接受这个分支名，请换一个。",
+  movedSince: "上次保存后，{branch} 又被改过。请换一个名字。",
+  exists: "已经有叫 {branch} 的分支，C3Code 没有动它。请换一个名字。",
+  checkedOut: "{branch} 正在某个文件夹里检出。请换一个名字。",
+}
 
 const PROCESS_DETAIL_ZH: Record<ProcessDetailId, string> = {
   neverStarted: "没有启动过",

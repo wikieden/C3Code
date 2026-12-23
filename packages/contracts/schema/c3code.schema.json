@@ -44,6 +44,22 @@
                       "chat",
                       "terminal"
                     ]
+                  },
+                  "from": {
+                    "type": "object",
+                    "properties": {
+                      "team": {
+                        "type": "string"
+                      },
+                      "commit": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "team",
+                      "commit"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -705,6 +721,26 @@
                 "enum": [
                   "direct"
                 ]
+              },
+              "from": {
+                "type": "object",
+                "properties": {
+                  "team": {
+                    "type": "string"
+                  },
+                  "commit": {
+                    "type": "string"
+                  },
+                  "base": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "team",
+                  "commit",
+                  "base"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -3650,6 +3686,26 @@
                     "enum": [
                       "direct"
                     ]
+                  },
+                  "from": {
+                    "type": "object",
+                    "properties": {
+                      "team": {
+                        "type": "string"
+                      },
+                      "commit": {
+                        "type": "string"
+                      },
+                      "base": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "team",
+                      "commit",
+                      "base"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -6586,6 +6642,26 @@
                 "enum": [
                   "direct"
                 ]
+              },
+              "from": {
+                "type": "object",
+                "properties": {
+                  "team": {
+                    "type": "string"
+                  },
+                  "commit": {
+                    "type": "string"
+                  },
+                  "base": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "team",
+                  "commit",
+                  "base"
+                ],
+                "additionalProperties": false
               },
               "goal": {
                 "type": "string"
