@@ -62,6 +62,18 @@ code {
   overflow: hidden;
   clip-path: inset(50%);
 }
+/* What scrolls contains its own `.sr` text. Otherwise that text makes the page itself taller, and
+   scrolling past the end pushes the whole window up. */
+.side,
+.scroll,
+.above,
+.pbody,
+#tray .body {
+  position: relative;
+}
+#live {
+  top: 0;
+}
 .app {
   display: grid;
   grid-template-columns: 256px minmax(0, 1fr);
