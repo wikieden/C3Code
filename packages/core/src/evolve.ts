@@ -3,6 +3,7 @@
  */
 import type { Agent, Approval, Event, Message, Question, Team } from "@c3code/contracts"
 import type { Git } from "@c3code/contracts"
+import { needsSnapshot } from "./direct.ts"
 import { emptyGit, patchTask, taskGit } from "./git.ts"
 import { own } from "./team.ts"
 
@@ -29,6 +30,9 @@ const patchApproval = (team: Team, id: string, patch: Partial<Approval>): Team =
 
 /** Changes the Git state. Git events only follow GitEnabled, so it is never null here. */
 const patchGit = (team: Team, change: (git: Git) => Git): Team => ({ ...team, git: change(team.git ?? emptyGit) })
+
+/** In a direct task, its files may have changed. In any other team, nothing. */
+const withSnapshotNeeded = (team: Team): Team => ({ ...team, git: needsSnapshot(team) })
 
 /** The merged result changed: a review of an earlier result no longer applies. */
 const staleReview = (git: Git, commit: string | null): Git =>
@@ -111,8 +115,14 @@ export const evolve = (team: Team, event: Event): Team => {
         hooks: event.hooks ?? null,
         ...(event.access === undefined ? {} : { access: event.access }),
       })
-    case "ActivityObserved":
-      return patchAgent(team, event.agentId, { activity: event.activity })
+    case "ActivityObserved": {
+      const before = own(team.agents, event.agentId)
+      const next = patchAgent(team, event.agentId, { activity: event.activity })
+      // Work the user gave it directly in its terminal: C3Code has no turn for it that ends.
+      const was = before?.activity?.state
+      const done = before?.turn === null && (was === "working" || was === "waiting") && event.activity.state === "idle"
+      return done ? withSnapshotNeeded(next) : next
+    }
     case "DraftObserved":
       return patchAgent(team, event.agentId, { draft: event.draft })
     case "ProgramStatusObserved":
@@ -128,7 +138,9 @@ export const evolve = (team: Team, event: Event): Team => {
       })
     }
     case "AgentEnded":
-      return patchAgent(team, event.agentId, { process: event.outcome, turn: null, detail: event.detail })
+      return withSnapshotNeeded(
+        patchAgent(team, event.agentId, { process: event.outcome, turn: null, detail: event.detail }),
+      )
     case "PlanProposed":
       return { ...team, planVersion: event.version, pending: { version: event.version, plan: event.plan } }
     case "PlanDecided": {
@@ -228,10 +240,12 @@ export const evolve = (team: Team, event: Event): Team => {
         messages: team.messages.map((m) => (m.turnId === event.turnId ? { ...m, delivery: "delivered" as const } : m)),
       }
     case "TurnEnded":
-      return patchAgent(team, event.agentId, {
-        turn: null,
-        paused: event.outcome === "completed" ? null : event.outcome,
-      })
+      return withSnapshotNeeded(
+        patchAgent(team, event.agentId, {
+          turn: null,
+          paused: event.outcome === "completed" ? null : event.outcome,
+        }),
+      )
     case "LaunchReady":
       return patchAgent(team, event.agentId, {
         ready: true,
@@ -311,7 +325,11 @@ export const evolve = (team: Team, event: Event): Team => {
       const { taskId, attempt, commit, changed, outside, unapproved, ignoredHash, ignoredComplete, markers } = event
       const record = { attempt, commit, changed, outside, unapproved, ignoredHash, ignoredComplete, markers }
       return {
-        ...patchGit(team, (git) => patchTask(git, taskId, { record })),
+        ...patchGit(team, (git) => {
+          // In a direct task there is no rework to start its checks over: a changed snapshot does.
+          const again = team.mode === "direct" && taskGit(git, taskId).record?.commit !== commit
+          return patchTask(git, taskId, { record, ...(again ? { unapprovedConfirmed: false } : {}) })
+        }),
         scopes: { ...team.scopes, [taskId]: { changed, outside } },
       }
     }
@@ -404,7 +422,7 @@ export const evolve = (team: Team, event: Event): Team => {
         return { ...git, review: { ...git.review, status, changed: event.changed } }
       })
     case "SaveRequested": {
-      const { request, branch, newFiles } = event
+      const { request, branch, newFiles, from } = event
       return patchGit(team, (git) => ({
         ...git,
         save: {
@@ -416,13 +434,25 @@ export const evolve = (team: Team, event: Event): Team => {
           moved: false,
           detail: null,
           label: "unverified",
+          ...(from === undefined ? {} : { from }),
         },
       }))
     }
     case "SaveRecorded":
-      return patchSave(team, event.request, { status: "saved", commit: event.commit, moved: event.moved })
-    case "SaveFailed":
-      return patchSave(team, event.request, { status: event.uncertain ? "uncertain" : "failed", detail: event.reason })
+      return patchGit(
+        patchSave(team, event.request, { status: "saved", commit: event.commit, moved: event.moved }),
+        (git) => {
+          const from = git.save?.request === event.request ? git.save.from : undefined
+          return from === undefined ? git : { ...git, saved: { branch: event.branch, commit: event.commit, from } }
+        },
+      )
+    case "SaveFailed": {
+      const status = event.uncertain ? "uncertain" : "failed"
+      const failed = patchSave(team, event.request, { status, detail: event.reason })
+      const { configHash } = event
+      const next = configHash === undefined ? failed : patchGit(failed, (git) => ({ ...git, configHash }))
+      return event.again === true ? withSnapshotNeeded(next) : next
+    }
     case "EffectHeld": {
       if (team.effects.some((e) => e.id === event.effectId)) return team
       const { effectId: id, intent, state, detail, attempts } = event

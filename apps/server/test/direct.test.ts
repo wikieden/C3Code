@@ -101,6 +101,33 @@ describe("the rules of a direct task", () => {
     expect(refused).toMatchObject({ _tag: "Rejected", reason: "this role cannot do that" })
   })
 
+  it("work the user gives it directly in its terminal asks for a snapshot when it ends, and holds back saving", () => {
+    const inTerminal: DecideContext = { ...context, terminals: () => true }
+    const r = new Rules().run("User", { ...START, runtime: "terminal" }, inTerminal).inspected(1)
+    const launch = { agentId: "agent", launchId: "l1" }
+    r.run("System", { _tag: "BeginLaunch", ...launch, tokenHash: "h", runtime: "terminal" })
+    r.run("System", { _tag: "RecordWorktree", agentId: "agent", path: "/w", branch: "b", base: COMMIT })
+    r.run("System", { _tag: "RecordProcess", ...launch, pid: 1, startTime: "s" })
+    const seen = (state: "idle" | "working") => {
+      const activity = {
+        state,
+        waitingFor: null,
+        tool: null,
+        source: "hook",
+        at: "t",
+        session: "s",
+        prompt: null,
+      } as const
+      r.team = evolve(r.team, { _tag: "ActivityObserved", ...launch, activity })
+      return r.team.git!.tasks.task?.attempt ?? 0
+    }
+    expect([seen("idle"), seen("working")]).toEqual([0, 0])
+    const save = { _tag: "SaveResult", branch: "work", newFiles: [] } as const
+    expect(() => r.run("User", save)).toThrow("the agent is working")
+    expect(seen("idle")).toBe(1)
+    expect(() => r.run("User", save)).toThrow("still reading the changes")
+  })
+
   it("only an agent that can work alone, and in a terminal only one that can run there", () => {
     const leads: DecideContext = { capabilities: () => ({ ...fresh, roles: ["lead"] }) }
     expect(() => new Rules().run("User", START, leads)).toThrow("sim-b cannot work on a task alone")

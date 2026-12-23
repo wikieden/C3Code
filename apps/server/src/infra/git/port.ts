@@ -6,9 +6,10 @@ import * as Layer from "effect/Layer"
 import { GitPort } from "../../app/ports.ts"
 import { changedFiles } from "../git.ts"
 import { changesView } from "./changes.ts"
-import { mergeAll, mergeCommit, mergeTree, moveRef } from "./merge.ts"
+import { mergeAll, mergeCommit, mergeTree, moveRef, newFiles } from "./merge.ts"
 import {
   changedBetween,
+  commitDate,
   conflictMarkers,
   identity,
   ignoredFingerprint,
@@ -37,6 +38,8 @@ export const gitPort = (options: GitOptions) =>
       commonDir: (repo) => commonDir(git, repo),
       configHash,
       inspectRepo: (repo, tasks) => inspectRepo(git, repo, tasks),
+      newFiles: (repo, from, to) => newFiles(git, repo, from, to),
+      commitDate: (repo, commit) => commitDate(git, repo, commit),
       changesView: (repo, team) => changesView(git, repo, team),
       changedFiles,
     }

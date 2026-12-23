@@ -7,12 +7,27 @@ import * as Effect from "effect/Effect"
 import { existsSync, mkdirSync } from "node:fs"
 import { join, relative, resolve } from "node:path"
 import { Rejected, type Team, type Unapproved } from "@c3code/contracts"
-import { directInspection, hasEnded, own } from "@c3code/core"
+import {
+  type Agent,
+  directBusy,
+  directInspection,
+  hasEnded,
+  own,
+  snapshotDue,
+  SOLO_AGENT,
+  SOLO_TASK,
+} from "@c3code/core"
 import { mergeable, outsideScope, taskGit, teamRef, wantedMerge, workerOf } from "@c3code/core/git"
 import { CHECKPOINT_BUDGET_MS, launchOf, type Executor } from "../executor/executor.ts"
 import type { AgentRuntime, GitPort, ProcessPort } from "../ports.ts"
 
 const promise = <A>(f: () => Promise<A>) => Effect.promise(f)
+
+/** Generated messages are v0.1.3; until then, the task's first line. */
+const commitSubject = (task: string) => {
+  const line = task.trim().split("\n")[0]!.trim()
+  return line.length > 72 ? `${line.slice(0, 71)}…` : line
+}
 
 const short = (commit: string) => commit.slice(0, 12)
 
@@ -123,6 +138,34 @@ export const makeGitSteps = (
       return reason
     })
 
+  /**
+   * Plan 2.4 step 4: what an agent changed without a matching approval. Null for one whose CLI
+   * always asks before it changes files.
+   */
+  const withoutApproval = (
+    team: Team,
+    agent: Agent,
+    path: string,
+    changed: ReadonlyArray<string>,
+  ): Unapproved | null => {
+    if (options.capabilities(agent.provider).gateStrength !== "cooperative") return null
+    const mine = team.approvals.filter((a) => a.agentId === agent.id)
+    const approved = new Set(
+      mine
+        .filter((a) => a.state === "done" && a.request.kind === "file-change")
+        .flatMap((a) => a.request.files ?? [])
+        .map((f) => relative(path, resolve(path, f))),
+    )
+    return {
+      files: changed.filter((f) => !approved.has(f)),
+      tools: team.unapproved.filter((u) => u.agentId === agent.id).map((u) => ({ tool: u.tool, detail: u.detail })),
+      // Decision 4: what approved commands changed still counts above; they are listed for context.
+      commands: mine
+        .filter((a) => a.state === "done" && a.request.kind === "command")
+        .map((a) => a.request.command ?? a.request.tool ?? "a command"),
+    }
+  }
+
   /** Plan 2.4 steps 2 to 4: records a delivered task's worktree. The `CheckScope` intent. */
   const record = Effect.fnUntraced(function* (teamId: string, taskId: string) {
     const team = yield* load(teamId)
@@ -177,25 +220,7 @@ export const makeGitSteps = (
     }
     const changed = (yield* promise(() => git.changedBetween(repo, base, made.commit))) ?? []
     const ignored = yield* promise(() => git.ignoredFingerprint(worktree.path, budget))
-    // Plan 2.4 step 4: only for agents whose CLI may change files without asking.
-    let unapproved: Unapproved | null = null
-    if (options.capabilities(worker.provider).gateStrength === "cooperative") {
-      const mine = team.approvals.filter((a) => a.agentId === worker.id)
-      const approved = new Set(
-        mine
-          .filter((a) => a.state === "done" && a.request.kind === "file-change")
-          .flatMap((a) => a.request.files ?? [])
-          .map((f) => relative(worktree.path, resolve(worktree.path, f))),
-      )
-      unapproved = {
-        files: changed.filter((f) => !approved.has(f)),
-        tools: team.unapproved.filter((u) => u.agentId === worker.id).map((u) => ({ tool: u.tool, detail: u.detail })),
-        // Decision 4: what approved commands changed still counts above; they are listed for context.
-        commands: mine
-          .filter((a) => a.state === "done" && a.request.kind === "command")
-          .map((a) => a.request.command ?? a.request.tool ?? "a command"),
-      }
-    }
+    const unapproved = withoutApproval(team, worker, worktree.path, changed)
     const markers = task.conflictBase === null ? [] : git.conflictMarkers(worktree.path, changed)
     yield* system(teamId, {
       _tag: "RecordTask",
@@ -408,6 +433,7 @@ export const makeGitSteps = (
     // R3: "uncertain" too, when the user chose to redo a save the server stopped during.
     const open = wanted?.status === "requested" || wanted?.status === "uncertain"
     if (repo === undefined || g?.base == null || wanted?.request !== request || !open) return false
+    if (team.mode === "direct") return yield* saveDirect(teamId, team, request)
     const commit = g.merge.commit
     const fail = (reason: string) => system(teamId, { _tag: "RecordSaveFailed", request, reason, uncertain: false })
     if (commit === null) {
@@ -470,6 +496,135 @@ export const makeGitSteps = (
     yield* system(teamId, { _tag: "RecordStartupFiles", agentId, files })
   })
 
+  /**
+   * v0.1.2: a direct task's worktree after a turn, as a commit outside the user's branches. The
+   * agent may still run, and may start background programs, so saving compares the files again.
+   */
+  const snapshot = Effect.fnUntraced(function* (teamId: string) {
+    const team = yield* load(teamId)
+    const g = team.git
+    const agent = own(team.agents, SOLO_AGENT)
+    const worktree = own(team.worktrees, SOLO_AGENT)
+    if (repo === undefined || g?.base == null || agent === undefined || worktree === undefined) return false
+    if (!snapshotDue(team) || g.blocked !== null) return false
+    const task = taskGit(g, SOLO_TASK)
+    const ref = teamRef(teamId, `tasks/${SOLO_TASK}`)
+    const previous = yield* refValue(ref)
+    const parent = previous ?? g.base
+    const author = yield* promise(() => git.identity(repo))
+    const made = yield* promise(() =>
+      git.recordWorktree(worktree.path, {
+        parents: [parent],
+        message: "C3Code: snapshot of a direct task",
+        exclude: task.startupFiles,
+        author,
+        scratch: scratch(teamId),
+      }),
+    )
+    const stuck = (reason: string) => Effect.as(blocked(teamId, "record", reason, [SOLO_TASK]), true)
+    if (made === "timeout") return yield* stuck("reading the changes took longer than git's time limit")
+    if (made === null) return yield* stuck("could not read the worktree's changes")
+    // A turn that changed nothing gives no new commit, so what was saved stays saved.
+    const same = (yield* refValue(`${parent}^{tree}`)) === made.tree
+    const commit = same ? parent : made.commit
+    if (!same && !(yield* promise(() => git.moveRef(repo, ref, commit, previous)))) {
+      return yield* stuck(`could not move ${ref}`)
+    }
+    const changed = yield* promise(() => git.changedBetween(repo, g.base!, commit))
+    const added = yield* promise(() => git.newFiles(repo, g.base!, commit))
+    if (changed === null || added === null) return yield* stuck("could not list the changed files")
+    yield* system(teamId, {
+      _tag: "RecordSnapshot",
+      attempt: task.attempt,
+      commit,
+      changed,
+      unapproved: withoutApproval(team, agent, worktree.path, changed),
+      newFiles: added.files,
+      newFilesComplete: added.complete,
+    })
+    return true
+  })
+
+  /** Whether some folder has this branch checked out: moving it would show changes there nobody made. */
+  const checkedOut = (branch: string) =>
+    promise(async () => {
+      const listed = await git.out(repo!, ["worktree", "list", "--porcelain"])
+      return listed === null || listed.split("\n").includes(`branch refs/heads/${branch}`)
+    })
+
+  /**
+   * v0.1.2: saves a direct task's snapshot as one commit on top of the last save. Unlike a
+   * team's result its agent may still run, so the files are compared before the commit is
+   * made and again right before the branch is written.
+   */
+  const saveDirect = Effect.fnUntraced(function* (teamId: string, team: Team, request: number) {
+    const g = team.git!
+    const { branch, from } = g.save!
+    const fail = (reason: string, more: { readonly again?: true; readonly configHash?: string } = {}) =>
+      Effect.as(system(teamId, { _tag: "RecordSaveFailed", request, reason, uncertain: false, ...more }), true)
+    const worktree = own(team.worktrees, SOLO_AGENT)
+    const busy = directBusy(team)
+    if (busy !== null) return yield* fail(busy)
+    if (worktree === undefined || from === undefined || g.merge.commit !== from) {
+      return yield* fail("the changes are not those you looked at; look at them again")
+    }
+    const tree = yield* refValue(`${from}^{tree}`)
+    const unchanged = promise(
+      async () =>
+        tree !== null &&
+        (await git.worktreeTree(worktree.path, taskGit(g, SOLO_TASK).startupFiles, scratch(teamId))) === tree,
+    )
+    const changed = "files changed after the agent's last turn; look at the changes again"
+    if (!(yield* unchanged)) return yield* fail(changed, { again: true })
+    const common = yield* promise(() => git.commonDir(repo!))
+    const configHash = common === null ? null : git.configHash(common)
+    if (configHash === null) return yield* fail("could not read the repository's config")
+    if (configHash !== g.configHash) {
+      // You may have changed it yourself over a long task, so it is said once and then accepted.
+      const reason =
+        "the repository's config or hooks changed since the task started; an agent's command can do that. Look at them, then save again to accept them"
+      return yield* fail(reason, { configHash })
+    }
+    if ((yield* promise(() => git.out(repo!, ["check-ref-format", "--branch", branch]))) === null) {
+      return yield* fail(`"${branch}" is not a valid branch name`)
+    }
+    // The same inputs give the same commit, so a save cut short by a crash is recognized below.
+    const last = g.saved
+    const parent = last?.commit ?? g.base!
+    const env = yield* promise(async () => {
+      const date = await git.commitDate(repo!, from)
+      const author = await git.identity(repo!)
+      return { ...author, ...(date === null ? {} : { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }) }
+    })
+    const nothingNew = last !== undefined && (yield* refValue(`${last.commit}^{tree}`)) === tree
+    const message = commitSubject(team.goal)
+    const made = nothingNew
+      ? last.commit
+      : ((yield* promise(() => git.out(repo!, ["commit-tree", tree!, "-p", parent, "-m", message], { env })))?.trim() ??
+        null)
+    if (made === null) return yield* fail("could not make the commit")
+    const ref = `refs/heads/${branch}`
+    const existing = yield* refValue(ref)
+    if (existing !== made) {
+      if (existing !== null && (branch !== last?.branch || existing !== last.commit)) {
+        return yield* fail(
+          branch === last?.branch
+            ? `the branch "${branch}" was changed after the last save; use another name`
+            : `a branch named "${branch}" already exists; it was not changed`,
+        )
+      }
+      if (existing !== null && (yield* checkedOut(branch))) {
+        return yield* fail(`the branch "${branch}" is checked out in a folder; use another name`)
+      }
+      if (!(yield* unchanged)) return yield* fail(changed, { again: true })
+      const written = yield* promise(() => git.run({ cwd: repo!, args: ["update-ref", ref, made, existing ?? ""] }))
+      if (written.code !== 0) return yield* fail("could not write the branch")
+    }
+    const head = yield* refValue("HEAD")
+    yield* system(teamId, { _tag: "RecordSave", request, branch, commit: made, moved: head !== g.base })
+    return true
+  })
+
   /** The GetChanges RPC: what the user reads about the merged result. */
   const changes = (teamId: string) =>
     Effect.gen(function* () {
@@ -486,6 +641,7 @@ export const makeGitSteps = (
     finish,
     record,
     merge,
+    snapshot,
     prepareRework,
     prepareConflict,
     recordResolution,

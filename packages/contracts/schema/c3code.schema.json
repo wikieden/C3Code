@@ -3107,6 +3107,9 @@
                   "type": "string",
                   "maxLength": 1000
                 }
+              },
+              "from": {
+                "type": "string"
               }
             },
             "required": [
@@ -3169,6 +3172,15 @@
               },
               "uncertain": {
                 "type": "boolean"
+              },
+              "again": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ]
+              },
+              "configHash": {
+                "type": "string"
               }
             },
             "required": [
@@ -6040,6 +6052,9 @@
                       "type": "string",
                       "maxLength": 1000
                     }
+                  },
+                  "from": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -6102,6 +6117,15 @@
                   },
                   "uncertain": {
                     "type": "boolean"
+                  },
+                  "again": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  },
+                  "configHash": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -8329,6 +8353,9 @@
                                 "enum": [
                                   "unverified"
                                 ]
+                              },
+                              "from": {
+                                "type": "string"
                               }
                             },
                             "required": [
@@ -8347,6 +8374,26 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "saved": {
+                        "type": "object",
+                        "properties": {
+                          "branch": {
+                            "type": "string"
+                          },
+                          "commit": {
+                            "type": "string"
+                          },
+                          "from": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "branch",
+                          "commit",
+                          "from"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [

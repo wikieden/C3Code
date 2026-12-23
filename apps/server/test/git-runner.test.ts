@@ -84,6 +84,11 @@ describe("M6 2.3: only the subcommands C3Code uses", () => {
     ).not.toThrow()
     refused(["update-ref", "refs/heads/main", "abc"])
     refused(["update-ref", "refs/heads/main", "abc", "def"])
+    refused(["update-ref", "refs/heads/main", "abc", "0".repeat(39)])
+    // A direct task saved again: only from the exact commit it was left at.
+    expect(() =>
+      checkCall(options, { cwd: "/repo", args: ["update-ref", "refs/heads/saved", "abc", "d".repeat(40)] }),
+    ).not.toThrow()
     refused(["update-ref", "HEAD", "abc"])
     refused(["update-ref", "-d", "refs/c3code/t/merge"])
     refused(["update-ref", "--stdin"])

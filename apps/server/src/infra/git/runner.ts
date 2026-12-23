@@ -120,6 +120,10 @@ export const checkCall = (options: GitOptions, call: GitCall): void => {
       if (ref.startsWith("refs/c3code/") && !ref.includes("..")) return
       // A new branch must not exist yet: the old value "" means exactly that.
       if (ref.startsWith("refs/heads/") && positional.length === 3 && old === "") return
+      // Saving a direct task again: git moves the branch only if it is still at this exact commit.
+      if (ref.startsWith("refs/heads/") && positional.length === 3 && /^([0-9a-f]{40}|[0-9a-f]{64})$/.test(old ?? "")) {
+        return
+      }
       throw new GitRefused(`git update-ref may not move ${ref}`)
     }
     case "add":

@@ -145,6 +145,14 @@ export class GitPort extends Context.Service<
     readonly changedBetween: (cwd: string, from: string, to: string) => Promise<ReadonlyArray<string> | null>
     /** Files that still hold a conflict marker line in this worktree. */
     readonly conflictMarkers: (worktree: string, files: ReadonlyArray<string>) => ReadonlyArray<string>
+    /** Files `to` has and `from` has not, up to a limit; `complete` is false past it. */
+    readonly newFiles: (
+      repo: string,
+      from: string,
+      to: string,
+    ) => Promise<{ readonly files: ReadonlyArray<string>; readonly complete: boolean } | null>
+    /** A commit's date in the form GIT_*_DATE takes. */
+    readonly commitDate: (repo: string, commit: string) => Promise<string | null>
     readonly mergeAll: (
       repo: string,
       base: string,

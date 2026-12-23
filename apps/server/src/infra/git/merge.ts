@@ -79,6 +79,13 @@ export const mergeAll = async (
     }
     entries.push({ taskId, commit, result: current })
   }
+  const added = await newFiles(git, repo, base, current)
+  if (added === null) return { _tag: "Failed", reason: "could not list the new files" }
+  return { _tag: "Merged", entries, commit: current, newFiles: added.files, newFilesComplete: added.complete }
+}
+
+/** Files `to` has and `from` has not, sorted, up to MAX_NEW_FILES. */
+export const newFiles = async (git: Git, repo: string, from: string, to: string) => {
   const added = await git.out(repo, [
     "diff",
     "--no-ext-diff",
@@ -87,18 +94,12 @@ export const mergeAll = async (
     "--diff-filter=A",
     "--name-only",
     "-z",
-    base,
-    current,
+    from,
+    to,
   ])
-  if (added === null) return { _tag: "Failed", reason: "could not list the new files" }
+  if (added === null) return null
   const all = zsplit(added).toSorted()
-  return {
-    _tag: "Merged",
-    entries,
-    commit: current,
-    newFiles: all.slice(0, MAX_NEW_FILES),
-    newFilesComplete: all.length <= MAX_NEW_FILES,
-  }
+  return { files: all.slice(0, MAX_NEW_FILES), complete: all.length <= MAX_NEW_FILES }
 }
 
 /** Moves one of C3Code's refs, only if it still points where C3Code last left it. */

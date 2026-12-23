@@ -159,7 +159,7 @@ export const TaskRecordView = Schema.Struct({
 })
 
 export const TaskGitView = Schema.Struct({
-  /** 0, then one more for each rework. */
+  /** 0, then one more for each rework. In a direct task: one more each time a snapshot is needed. */
   attempt: Schema.Int,
   startupFiles: Schema.Array(RepoPath),
   record: Schema.NullOr(TaskRecordView),
@@ -241,8 +241,12 @@ export const GitView = Schema.Struct({
       detail: Schema.NullOr(Schema.String),
       /** v0.1 results are always unverified (ui-design 3.2 step 8). */
       label: Schema.Literal("unverified"),
+      /** v0.1.2, a direct task: the snapshot to save. */
+      from: Schema.optionalKey(CommitId),
     }),
   ),
+  /** v0.1.2, a direct task: the last save that was written. The next one adds a commit to it. */
+  saved: Schema.optionalKey(Schema.Struct({ branch: BranchName, commit: CommitId, from: CommitId })),
 })
 export type Git = typeof GitView.Type
 
