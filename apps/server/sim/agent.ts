@@ -417,9 +417,12 @@ const runTurn = async (id: string, input: ReadonlyArray<Incoming>) => {
     for (const message of input) {
       if (hello.role === "lead") await lead(message)
       else if (hello.role === "worker") await worker(message)
-      // A direct task: its steps with the task, and nothing to submit.
-      else if (hello.role === "solo") await (message.kind === "goal" ? doWork() : undefined)
-      else {
+      // A direct task: steps, and nothing to submit.
+      else if (hello.role === "solo") {
+        // The user's next messages are steps as JSON.
+        steps = message.kind === "user" ? JSON.parse(message.body.text) : message.kind === "goal" ? undefined : []
+        await doWork()
+      } else {
         if (behavior().work !== undefined) await doWork()
         const comments = behavior().reviewComments
         await call("submit_review", {

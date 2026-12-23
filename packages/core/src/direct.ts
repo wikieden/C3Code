@@ -2,7 +2,8 @@
  * v0.1.2, a direct task (DIRECT-TASK-DESIGN.md): the user works with one agent, with no lead,
  * plan or review. It is a team with `mode: "direct"` whose only agent has the role "solo". No I/O.
  */
-import type { Event, Team } from "@c3code/contracts"
+import type { Event, Git, Team } from "@c3code/contracts"
+import { patchTask, taskGit, unconfirmed } from "./git.ts"
 import { own } from "./team.ts"
 
 /** The only agent of a direct task, and the task its worktree's record belongs to. */
@@ -16,6 +17,48 @@ export const SOLO_TASK = "task"
 export const directInspection = (team: Team): number | null => {
   if (team.mode !== "direct" || team.git === null || team.git.base !== null || team.status !== "active") return null
   return own(team.agents, SOLO_AGENT)?.process === "requested" ? (team.git.inspection?.version ?? 0) + 1 : null
+}
+
+/**
+ * The Git state once the files of a direct task may have changed: a snapshot is needed. Its
+ * worktree must exist. The last snapshot stays, and is shown, until the new one is taken.
+ */
+export const needsSnapshot = (team: Team): Git | null => {
+  const { git } = team
+  if (team.mode !== "direct" || git === null || own(team.worktrees, SOLO_AGENT) === undefined) return git
+  return patchTask(git, SOLO_TASK, { attempt: taskGit(git, SOLO_TASK).attempt + 1 })
+}
+
+/** Whether a direct task waits for a snapshot of its worktree. */
+export const snapshotDue = (team: Team): boolean => {
+  if (team.mode !== "direct" || team.git === null) return false
+  const { attempt, record } = taskGit(team.git, SOLO_TASK)
+  return attempt > 0 && record?.attempt !== attempt
+}
+
+/** Why the agent of a direct task may be changing files now, or null. */
+export const directBusy = (team: Team): string | null => {
+  const agent = own(team.agents, SOLO_AGENT)
+  if (agent === undefined) return "this task has no agent"
+  if (agent.process === "unknown") return "C3Code could not check whether the agent's processes ended"
+  if (agent.process === "requested" || agent.process === "starting") return "the agent is starting"
+  const inTerminal = agent.process === "running" && agent.runtime === "terminal" ? agent.activity?.state : undefined
+  if (agent.turn !== null || inTerminal === "working" || inTerminal === "waiting") {
+    return "the agent is working; save when it has finished"
+  }
+  return null
+}
+
+/** Why a direct task cannot be saved now, or null. The files themselves are compared later. */
+export const directUnsavable = (team: Team, git: Git): string | null => {
+  const busy = directBusy(team)
+  if (busy !== null) return busy
+  if (snapshotDue(team)) return "C3Code is still reading the changes; try again in a moment"
+  const task = taskGit(git, SOLO_TASK)
+  if (task.record === null || (task.record.changed.length === 0 && git.saved === undefined)) {
+    return "there are no changes to save"
+  }
+  return unconfirmed(task) ? "it has changes without a matching approval; look at them first" : null
 }
 
 /** How much of the conversation a new session is given, in characters. */

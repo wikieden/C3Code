@@ -23,7 +23,15 @@ import {
 } from "@c3code/contracts"
 import { mayType, noResultState, observeHook } from "./activity.ts"
 import { afterAnswer, settledAsks } from "./asks.ts"
-import { directInspection, SOLO_AGAIN_NOTE, SOLO_AGENT, SOLO_SESSION_NOTE, SOLO_TASK } from "./direct.ts"
+import {
+  directInspection,
+  directUnsavable,
+  snapshotDue,
+  SOLO_AGAIN_NOTE,
+  SOLO_AGENT,
+  SOLO_SESSION_NOTE,
+  SOLO_TASK,
+} from "./direct.ts"
 import { evolve } from "./evolve.ts"
 import {
   allMerged,
@@ -482,12 +490,15 @@ const decideGit = (team: Team, command: Exclude<Command, AgentCommand>): Decisio
       return accept(draft.add({ _tag: "GitUnblocked", rerecord: command.rerecord }).events)
     case "SaveResult": {
       if (git === null || git.base === null) return reject("this team has no repository")
-      if (git.save?.status === "saved" && git.save.branch === command.branch)
+      if (team.mode !== "direct" && git.save?.status === "saved" && git.save.branch === command.branch)
         return accept([], { saved: git.save.commit })
       if (team.effects.length > 0) return reject(EFFECT_WAITING)
       if (git.save?.status === "requested") return reject("a save is in progress")
       if (git.blocked !== null) return reject(`a check failed and is waiting for you: ${git.blocked.reason}`)
-      if (!allMerged(team, git)) return reject("the merged result does not hold every task yet")
+      const direct = team.mode === "direct"
+      const unsavable = direct ? directUnsavable(team, git) : null
+      if (unsavable !== null) return reject(unsavable)
+      if (!direct && !allMerged(team, git)) return reject("the merged result does not hold every task yet")
       if (team.approved?.plan.reviewer != null && !reviewCurrent(git)) {
         return reject("the merged result has no current review")
       }
@@ -496,7 +507,13 @@ const decideGit = (team: Team, command: Exclude<Command, AgentCommand>): Decisio
         return reject("the new files do not match the list C3Code showed; look at them again")
       }
       const request = (git.save?.request ?? 0) + 1
-      draft.add({ _tag: "SaveRequested", request, branch: command.branch, newFiles: command.newFiles.toSorted() })
+      draft.add({
+        _tag: "SaveRequested",
+        request,
+        branch: command.branch,
+        newFiles: command.newFiles.toSorted(),
+        ...(direct ? { from: git.merge.commit! } : {}),
+      })
       return accept(draft.events, { request })
     }
     default:
@@ -1212,6 +1229,30 @@ const decideGitSystem = (team: Team, command: Exclude<Command, AgentCommand>): D
       draft.add({ _tag: "TaskRecorded", ...recorded })
       return accept(draft.reopenConflict().events)
     }
+    case "RecordSnapshot": {
+      if (git === null || team.mode !== "direct") return reject("this is not a direct task")
+      const { attempt, commit, changed, unapproved, newFiles, newFilesComplete } = command
+      if (taskGit(git, SOLO_TASK).attempt !== attempt) return reject("this is an earlier snapshot")
+      if (!snapshotDue(team)) return accept([])
+      draft.add({
+        _tag: "TaskRecorded",
+        taskId: SOLO_TASK,
+        attempt,
+        commit,
+        changed,
+        outside: [],
+        unapproved,
+        // Ignored files are not compared: nothing in a direct task waits for them.
+        ignoredHash: "",
+        ignoredComplete: false,
+        markers: [],
+      })
+      if (git.merge.commit !== commit) {
+        const entries = [{ taskId: SOLO_TASK, commit, result: commit }]
+        draft.add({ _tag: "MergeRecorded", entries, commit, newFiles, newFilesComplete })
+      }
+      return accept(draft.events)
+    }
     case "RecordMerge": {
       if (git === null) return reject("this team has no repository")
       if (git.merge.commit === command.commit && same(git.merge.entries, command.entries)) return accept([])
@@ -1288,7 +1329,14 @@ const decideGitSystem = (team: Team, command: Exclude<Command, AgentCommand>): D
       return accept(draft.events)
     case "RecordSaveFailed":
       if (git?.save?.request !== command.request || !saveOpen(git.save.status)) return accept([])
-      draft.add({ _tag: "SaveFailed", request: command.request, reason: command.reason, uncertain: command.uncertain })
+      draft.add({
+        _tag: "SaveFailed",
+        request: command.request,
+        reason: command.reason,
+        uncertain: command.uncertain,
+        ...(command.again === undefined ? {} : { again: command.again }),
+        ...(command.configHash === undefined ? {} : { configHash: command.configHash }),
+      })
       return accept(draft.events)
     default:
       return null

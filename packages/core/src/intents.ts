@@ -3,7 +3,7 @@
  */
 import { mayType } from "./activity.ts"
 import { type Agent, type Intent, isRecordOnly, type Team } from "@c3code/contracts"
-import { directInspection } from "./direct.ts"
+import { directInspection, SOLO_TASK, snapshotDue } from "./direct.ts"
 import { allMerged, taskGit, wantedMerge } from "./git.ts"
 import { hasEnded, own } from "./team.ts"
 
@@ -33,6 +33,10 @@ const wantedGit = (team: Team, out: Array<readonly [string, Intent]>) => {
   const direct = directInspection(team)
   if (direct !== null) out.push([`inspect:${direct}`, { _tag: "InspectRepo", version: direct }])
   if (git.base === null) return
+  // Before the next message is sent (below), so a snapshot holds the turns up to it.
+  if (snapshotDue(team) && git.blocked === null) {
+    out.push([`record:${SOLO_TASK}:${taskGit(git, SOLO_TASK).attempt}`, { _tag: "CheckScope", taskId: SOLO_TASK }])
+  }
   // Decision 2: a worker's launch ends once it has delivered; a reviewer's once it has reviewed.
   if (team.status === "active") {
     for (const agent of Object.values(team.agents)) {

@@ -235,7 +235,11 @@ export const UserCommand = Schema.Union([
   Schema.TaggedStruct("MarkResolved", {}),
   /** M6: after a check before merging or saving failed. `rerecord` records the changed worktrees again. */
   Schema.TaggedStruct("RetryGitStep", { rerecord: Schema.Boolean }),
-  /** M6: save the merged result to a new local branch. `newFiles` must be the list C3Code showed. */
+  /**
+   * M6: save the merged result to a new local branch. `newFiles` must be the list C3Code showed.
+   * In a direct task: its latest snapshot. Saving to the branch it was last saved to adds a commit
+   * to that branch, unless something else moved it or it is checked out.
+   */
   Schema.TaggedStruct("SaveResult", { branch: BranchName, newFiles: Schema.Array(RepoPath) }),
   /** R3: decide about a step whose result is unknown or that kept failing (an effect in the team view). */
   Schema.TaggedStruct("SettleEffect", { effectId: Schema.Int, choice: Schema.Literals(["redo", "done", "abandon"]) }),
@@ -432,6 +436,16 @@ export type SystemCommand =
       readonly ignoredComplete: boolean
       readonly markers: ReadonlyArray<string>
     }
+  /** v0.1.2: a direct task's worktree after a turn. `attempt` counts what asked for a snapshot. */
+  | {
+      readonly _tag: "RecordSnapshot"
+      readonly attempt: number
+      readonly commit: string
+      readonly changed: ReadonlyArray<string>
+      readonly unapproved: Unapproved | null
+      readonly newFiles: ReadonlyArray<string>
+      readonly newFilesComplete: boolean
+    }
   | {
       readonly _tag: "RecordMerge"
       readonly entries: ReadonlyArray<MergeEntry>
@@ -475,6 +489,10 @@ export type SystemCommand =
       readonly request: number
       readonly reason: string
       readonly uncertain: boolean
+      /** Direct task: the files are not those of the snapshot, so another one is taken. */
+      readonly again?: true | undefined
+      /** Direct task: the repository's config and hooks as they are now. Saving again accepts them. */
+      readonly configHash?: string | undefined
     }
   /** Checkpoint budget: part of a task's checkpoint was skipped (see the CheckpointSkipped event). */
   | {
@@ -554,7 +572,7 @@ export const Intent = Schema.Union([
   /** Withdraw unanswered requests, close the agent, and check that its processes ended. */
   Schema.TaggedStruct("StopLaunch", { agentId: Id, launchId: Schema.String, pid: Schema.NullOr(Schema.Int) }),
   /**
-   * Record a delivered task's worktree as a commit, list the files it changed, those outside
+   * Record a delivered task's worktree, or a direct task's after a turn, as a commit, list the files it changed, those outside
    * its scope and (for a `cooperative` agent) those without a matching approval.
    */
   Schema.TaggedStruct("CheckScope", { taskId: TaskId }),
@@ -801,14 +819,27 @@ export const Event = Schema.Union([
   Schema.TaggedStruct("ReviewRequested", {}),
   Schema.TaggedStruct("ReviewWorktreeCreated", { commit: CommitId, path: Schema.String }),
   Schema.TaggedStruct("ReviewChecked", { commit: CommitId, changed: Schema.Array(RepoPath) }),
-  Schema.TaggedStruct("SaveRequested", { request: Schema.Int, branch: BranchName, newFiles: Schema.Array(RepoPath) }),
+  Schema.TaggedStruct("SaveRequested", {
+    request: Schema.Int,
+    branch: BranchName,
+    newFiles: Schema.Array(RepoPath),
+    /** v0.1.2, a direct task: the snapshot to save. */
+    from: Schema.optionalKey(CommitId),
+  }),
   Schema.TaggedStruct("SaveRecorded", {
     request: Schema.Int,
     branch: BranchName,
     commit: CommitId,
     moved: Schema.Boolean,
   }),
-  Schema.TaggedStruct("SaveFailed", { request: Schema.Int, reason: Schema.String, uncertain: Schema.Boolean }),
+  Schema.TaggedStruct("SaveFailed", {
+    request: Schema.Int,
+    reason: Schema.String,
+    uncertain: Schema.Boolean,
+    /** v0.1.2, a direct task: see RecordSaveFailed. */
+    again: Schema.optionalKey(Schema.Literal(true)),
+    configHash: Schema.optionalKey(Schema.String),
+  }),
   /**
    * R2, R3: a step C3Code carries out (an outbox intent) needs the user. "failed": it failed
    * every time it was tried. "uncertain": it was cut short (an error, or the server ended),

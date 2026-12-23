@@ -15,7 +15,7 @@ import * as Exit from "effect/Exit"
 import * as Queue from "effect/Queue"
 import type { Intent } from "@c3code/contracts"
 import type { makeAnswer } from "../approvals/answer.ts"
-import { type Agent, hasEnded, own, type Team } from "@c3code/core"
+import { type Agent, hasEnded, own, SOLO_AGENT, type Team } from "@c3code/core"
 import { launchOf, MAX_ATTEMPTS, REDOABLE, type Executor } from "./executor.ts"
 import { hide } from "../store/raw.ts"
 import type { AgentRuntime } from "../ports.ts"
@@ -43,7 +43,7 @@ const agentOfIntent = (team: Team, intent: Intent): Agent | undefined => {
       return own(team.agents, "reviewer")
     default:
       // Team-level Git steps: crash points name the lead.
-      return own(team.agents, "lead")
+      return own(team.agents, "lead") ?? own(team.agents, SOLO_AGENT)
   }
 }
 
@@ -97,6 +97,7 @@ export const makeOutbox = (
         return yield* answer(teamId, intent.approvalId)
       case "CheckScope":
         // M6: with the Git layer, a delivery is recorded as a commit (plan 2.4).
+        if (team.mode === "direct") return yield* git.snapshot(teamId)
         return team.git === null ? yield* checkScope(teamId, intent.taskId) : yield* git.record(teamId, intent.taskId)
       case "InspectRepo":
         return yield* git.inspect(teamId, intent.version)
