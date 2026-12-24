@@ -592,6 +592,8 @@ export const T = {
     count: (n: number) => `改动（${n}）`,
     older: "agent 正在工作。这里显示的是它上一轮结束时的改动。",
     empty: "还没有改动。agent 每做完一轮，这里就会更新。",
+    message: "提交说明",
+    messageRequired: "请写下提交说明。",
     branch: "分支名",
     save: "保存",
     note: "保存到本地分支。不会修改当前分支、未提交的改动或远程仓库，也不会推送。结果仍然是「未验证」。",

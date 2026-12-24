@@ -35,5 +35,11 @@ export const NoFields = Schema.Struct({}).check(Schema.isMaxProperties(0))
 export const CommitId = Schema.String.check(Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/))
 /** A new local branch's name. The server also checks it with `git check-ref-format --branch`. */
 export const BranchName = Schema.String.check(Schema.isPattern(/^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,100}$/))
+/** A save's commit message: some words, and no control characters but line ends and tabs. */
+export const CommitMessage = Schema.String.check(
+  Schema.isMaxLength(4000),
+  // oxlint-disable-next-line no-control-regex
+  Schema.isPattern(/^(?=[\s\S]*\S)[^\u0000-\u0008\u000b-\u001f\u007f]*$/),
+)
 /** A path inside the repository, as git lists it. */
 export const RepoPath = Schema.String.check(Schema.isMaxLength(1000))

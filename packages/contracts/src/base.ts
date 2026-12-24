@@ -9,6 +9,7 @@ import {
   ApprovalKind,
   BranchName,
   CommitId,
+  CommitMessage,
   Id,
   Provider,
   RepoPath,
@@ -247,9 +248,14 @@ export const UserCommand = Schema.Union([
   /**
    * M6: save the merged result to a new local branch. `newFiles` must be the list C3Code showed.
    * In a direct task: its latest snapshot. Saving to the branch it was last saved to adds a commit
-   * to that branch, unless something else moved it or it is checked out.
+   * to that branch, unless something else moved it or it is checked out. `message` is the new
+   * commit's, only in a direct task; absent means the task's first line.
    */
-  Schema.TaggedStruct("SaveResult", { branch: BranchName, newFiles: Schema.Array(RepoPath) }),
+  Schema.TaggedStruct("SaveResult", {
+    branch: BranchName,
+    newFiles: Schema.Array(RepoPath),
+    message: Schema.optionalKey(CommitMessage),
+  }),
   /** R3: decide about a step whose result is unknown or that kept failing (an effect in the team view). */
   Schema.TaggedStruct("SettleEffect", { effectId: Schema.Int, choice: Schema.Literals(["redo", "done", "abandon"]) }),
 ])
@@ -838,6 +844,7 @@ export const Event = Schema.Union([
     newFiles: Schema.Array(RepoPath),
     /** v0.1.2, a direct task: the snapshot to save. */
     from: Schema.optionalKey(CommitId),
+    message: Schema.optionalKey(CommitMessage),
   }),
   Schema.TaggedStruct("SaveRecorded", {
     request: Schema.Int,

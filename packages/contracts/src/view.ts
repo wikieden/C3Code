@@ -12,6 +12,7 @@ import {
   TerminalAsk,
   BranchName,
   CommitId,
+  CommitMessage,
   FaultReason,
   GitOperation,
   GitWarning,
@@ -242,8 +243,9 @@ export const GitView = Schema.Struct({
       detail: Schema.NullOr(Schema.String),
       /** v0.1 results are always unverified (ui-design 3.2 step 8). */
       label: Schema.Literal("unverified"),
-      /** v0.1.2, a direct task: the snapshot to save. */
+      /** v0.1.2, a direct task: the snapshot to save, and the commit message the user gave. */
       from: Schema.optionalKey(CommitId),
+      message: Schema.optionalKey(CommitMessage),
     }),
   ),
   /** v0.1.2, a direct task: the last save that was written. The next one adds a commit to it. */

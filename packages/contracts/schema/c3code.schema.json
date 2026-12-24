@@ -615,6 +615,10 @@
                       "type": "string",
                       "maxLength": 1000
                     }
+                  },
+                  "message": {
+                    "type": "string",
+                    "maxLength": 4000
                   }
                 },
                 "required": [
@@ -3146,6 +3150,10 @@
               },
               "from": {
                 "type": "string"
+              },
+              "message": {
+                "type": "string",
+                "maxLength": 4000
               }
             },
             "required": [
@@ -6111,6 +6119,10 @@
                   },
                   "from": {
                     "type": "string"
+                  },
+                  "message": {
+                    "type": "string",
+                    "maxLength": 4000
                   }
                 },
                 "required": [
@@ -8432,6 +8444,10 @@
                               },
                               "from": {
                                 "type": "string"
+                              },
+                              "message": {
+                                "type": "string",
+                                "maxLength": 4000
                               }
                             },
                             "required": [

@@ -47,11 +47,16 @@ const more = async (w: World, ...work: ReadonlyArray<WorkStep>) => {
   await w.user({ _tag: "SendToAgent", agentId: "agent", text: JSON.stringify(work) })
   return w.untilTeam("the next turn's changes", (t) => settled(t) && t.git!.tasks.task!.attempt > before)
 }
-const ask = async (w: World, branch: string) =>
-  w.user({ _tag: "SaveResult", branch, newFiles: (await w.team()).git!.merge.newFiles })
+const ask = async (w: World, branch: string, message?: string) =>
+  w.user({
+    _tag: "SaveResult",
+    branch,
+    newFiles: (await w.team()).git!.merge.newFiles,
+    ...(message === undefined ? {} : { message }),
+  })
 /** Saves, and returns the finished save. */
-const save = async (w: World, branch: string) => {
-  const reply = await ask(w, branch)
+const save = async (w: World, branch: string, message?: string) => {
+  const reply = await ask(w, branch, message)
   expect(reply.status, JSON.stringify(reply.body)).toBe(200)
   const team = await w.untilTeam("the save's end", (t) => t.git?.save != null && t.git.save.status !== "requested")
   return team.git!.save!
@@ -101,6 +106,20 @@ describe("a direct task's changes and saving them", () => {
     expect(after.agents.agent!.process).toBe("running")
     expect(after.agents.agent!.launchId).toBe(team.agents.agent!.launchId)
     expect(after.faults).toEqual([])
+  })
+
+  it("each save has the commit message the user gave, as written", async () => {
+    const { w, repo } = await begin([file("src/api/a.txt", "one\n")])
+    await w.untilTeam("the changes", settled)
+    const body = (branch: string) => gitIn(repo, "log", "-1", "--format=%B", branch).trim()
+    await save(w, "work", "-m 写第一行\n\n# not a comment\n$(touch no) `id`\n")
+    expect(body("work")).toBe("-m 写第一行\n\n# not a comment\n$(touch no) `id`")
+    await more(w, file("src/api/a.txt", "two\n"))
+    await save(w, "work", "Write the second line")
+    expect(log(repo, "work")).toEqual(["Write the second line", "-m 写第一行"])
+    // Nothing new: another branch gets the same commits, whatever message comes with it.
+    await save(w, "copy", "ignored")
+    expect(gitIn(repo, "rev-parse", "copy")).toBe(gitIn(repo, "rev-parse", "work"))
   })
 
   it("files that change after the turn are not saved; the user sees them first", async () => {

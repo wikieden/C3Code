@@ -199,10 +199,13 @@ test("the real server: a small change, from typing it to a branch, with no plan"
   await expect(page.locator("[data-changes]")).toContainText("改了 1 个文件")
   await expect(page.locator("[data-plan]")).toHaveCount(0)
   await page.getByLabel("我看过这些新增的文件").check()
+  await expect(page.getByLabel("提交说明")).toHaveValue("加一个限制文件。")
+  await page.getByLabel("提交说明").fill("加上限制文件")
   await page.getByLabel("分支名").fill("feat/limit")
   await page.getByRole("button", { name: "保存", exact: true }).click()
   await expect(page.locator("[data-saved]")).toContainText("feat/limit", { timeout: 30_000 })
   expect(gitIn(repo, "show", "feat/limit:src/api/limit.txt")).toContain("new")
+  expect(gitIn(repo, "log", "-1", "--format=%B", "feat/limit").trim()).toBe("加上限制文件")
   expect(errors).toEqual([])
 })
 

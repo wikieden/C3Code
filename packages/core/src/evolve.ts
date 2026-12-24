@@ -423,7 +423,7 @@ export const evolve = (team: Team, event: Event): Team => {
         return { ...git, review: { ...git.review, status, changed: event.changed } }
       })
     case "SaveRequested": {
-      const { request, branch, newFiles, from } = event
+      const { request, branch, newFiles, from, message } = event
       return patchGit(team, (git) => ({
         ...git,
         save: {
@@ -436,6 +436,7 @@ export const evolve = (team: Team, event: Event): Team => {
           detail: null,
           label: "unverified",
           ...(from === undefined ? {} : { from }),
+          ...(message === undefined ? {} : { message }),
         },
       }))
     }
