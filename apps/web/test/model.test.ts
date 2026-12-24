@@ -2,13 +2,17 @@ import { describe, expect, it } from "vitest"
 import { type Capabilities, PROCESS_DETAIL } from "@c3code/contracts"
 import { PROVIDERS } from "../fixtures/providers.ts"
 import { T } from "../src/text/zh.ts"
+import { BRANCH } from "../src/components/SaveFields.tsx"
 import { TEAM, buildScene } from "../fixtures/scenes.ts"
 import {
   agentStatus,
+  branchName,
   canSendNow,
   choices,
+  commitMessage,
   diffFiles,
   diffPartEnd,
+  lastChangeRequest,
   leadNotices,
   pendingItems,
   planNotices,
@@ -303,5 +307,58 @@ describe("the server's process reasons", () => {
     expect(new Set(shown).size).toBe(shown.length)
     for (const [i, d] of Object.values(PROCESS_DETAIL).entries()) expect(shown[i]).not.toBe(d)
     expect(T.processDetail("dsh: plugin missing")).toBe("dsh: plugin missing")
+  })
+})
+
+const DAY = new Date(2026, 11, 3)
+const name = (asked: string, changed: ReadonlyArray<string> = [], taken: ReadonlyArray<string> = []) =>
+  branchName(asked, changed, DAY, taken)
+
+describe("what a direct task's save suggests", () => {
+  it("the message is the last request that changed files, not a question after it", () => {
+    const world = buildScene("direct")
+    const now = () => ({ team: world.snapshot(TEAM).team, entries: world.entries(TEAM) })
+    const asked = () => lastChangeRequest(now().team, now().entries)?.text ?? null
+    expect(asked()).toBe(now().team.goal)
+    const send = (text: string) => {
+      world.user({
+        teamId: TEAM,
+        requestId: `r-${text.length}`,
+        command: { _tag: "SendToAgent", agentId: "agent", text },
+      })
+      world.runUntilIdle()
+    }
+    send("再加一个测试。")
+    const commit = now().team.git!.merge.commit
+    expect(asked()).toBe("再加一个测试。")
+    // A turn with nothing changed: as when the user only asked something.
+    const { entries, team } = now()
+    const sent = entries.findLast((e) => e.event._tag === "TurnSending")!
+    expect(
+      lastChangeRequest(team, [...entries, { ...sent, event: { ...sent.event, messageIds: ["other"] } as never }])
+        ?.text,
+    ).toBe("再加一个测试。")
+    expect(commit).not.toBeNull()
+    expect(lastChangeRequest(team, [])).toBeNull()
+  })
+
+  it("a long or many-line request keeps a short first line", () => {
+    expect(commitMessage("  Fix the typo \n")).toBe("Fix the typo")
+    expect(commitMessage("Fix it\r\n- a\n- b")).toBe("Fix it\n\n- a\n- b")
+    const long = "字".repeat(100)
+    const [first, blank, rest] = commitMessage(long).split("\n")
+    expect([first!.length, blank, rest]).toEqual([72, "", long])
+    expect(commitMessage(`${"x".repeat(3990)}\u001b`)).toHaveLength(4000)
+  })
+
+  it("the branch is the day and the request's plain words, or a changed file", () => {
+    expect(name("只在 crates/types/src/lib.rs 里给 truncate_for_preview 加文档注释")).toBe(
+      "c3code/1203-truncate_for_preview",
+    )
+    expect(name("Fix the login limit in the API")).toBe("c3code/1203-fix-the-login-limit")
+    expect(name("登录失败时写一行日志。", ["src/auth/log.ts"])).toBe("c3code/1203-log")
+    expect(name("改一下", ["文档/说明.md"])).toBe("c3code/1203-changes")
+    expect(name("改一下", ["a/log.ts"], ["c3code/1203-log", "c3code/1203-log-2"])).toBe("c3code/1203-log-3")
+    for (const asked of ["-- x.. y", "a".repeat(200), "x_ y- zz.lock"]) expect(name(asked)).toMatch(BRANCH)
   })
 })

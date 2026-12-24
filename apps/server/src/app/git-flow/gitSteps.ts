@@ -23,7 +23,7 @@ import type { AgentRuntime, GitPort, ProcessPort } from "../ports.ts"
 
 const promise = <A>(f: () => Promise<A>) => Effect.promise(f)
 
-/** Generated messages are v0.1.3; until then, the task's first line. */
+/** The message of a save that came with none: the task's first line. */
 const commitSubject = (task: string) => {
   const line = task.trim().split("\n")[0]!.trim()
   return line.length > 72 ? `${line.slice(0, 71)}…` : line
@@ -570,7 +570,7 @@ export const makeGitSteps = (
    */
   const saveDirect = Effect.fnUntraced(function* (teamId: string, team: Team, request: number) {
     const g = team.git!
-    const { branch, from } = g.save!
+    const { branch, from, message: given } = g.save!
     const fail = (reason: string, more: { readonly again?: true; readonly configHash?: string } = {}) =>
       Effect.as(system(teamId, { _tag: "RecordSaveFailed", request, reason, uncertain: false, ...more }), true)
     const worktree = own(team.worktrees, SOLO_AGENT)
@@ -607,7 +607,7 @@ export const makeGitSteps = (
       return { ...author, ...(date === null ? {} : { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }) }
     })
     const nothingNew = last !== undefined && (yield* refValue(`${last.commit}^{tree}`)) === tree
-    const message = commitSubject(team.goal)
+    const message = given?.trim() ?? commitSubject(team.goal)
     const made = nothingNew
       ? last.commit
       : ((yield* promise(() => git.out(repo!, ["commit-tree", tree!, "-p", parent, "-m", message], { env })))?.trim() ??

@@ -658,6 +658,96 @@ export const directChanges = (team: Team): ReadonlyArray<string> =>
 export const allSaved = (team: Team): boolean =>
   team.git?.saved !== undefined && team.git.saved.from === team.git.merge.commit
 
+interface AskedTurn {
+  readonly ids: ReadonlyArray<string>
+  readonly at: string | null
+}
+
+/** What the user asked for in the last turn that changed files, for a commit message; or null. */
+export const lastChangeRequest = (
+  team: Team,
+  entries: ReadonlyArray<Pick<Entry, "event" | "at">>,
+): { readonly text: string; readonly at: string | null } | null => {
+  let commit: string | null = null
+  let turn: AskedTurn | null = null
+  let last: AskedTurn | null = null
+  for (const { event, at } of entries) {
+    if (event._tag === "BaseRecorded") commit = event.commit
+    if (event._tag === "TurnSending" && event.agentId === SOLO_AGENT) turn = { ids: event.messageIds, at }
+    if (event._tag === "MergeRecorded" && event.commit !== commit) {
+      commit = event.commit
+      if (turn !== null) last = turn
+    }
+  }
+  if (last === null) return null
+  const said = team.messages.flatMap((m) => {
+    if (!last.ids.includes(m.id)) return []
+    const body = m.body as { readonly goal?: unknown; readonly text?: unknown }
+    const words = m.kind === "goal" ? body.goal : m.kind === "user" ? body.text : null
+    return typeof words === "string" && words.trim() !== "" ? [words.trim()] : []
+  })
+  return said.length === 0 ? null : { text: said.join("\n\n"), at: last.at }
+}
+
+const SUBJECT_MAX = 72
+/** As the server takes it (CommitMessage). */
+const MESSAGE_MAX = 4000
+
+/** A commit message from what the user asked for: a short first line, then all of it if that cut some off. */
+export const commitMessage = (asked: string): string => {
+  const text = asked
+    .replace(/\r\n?/g, "\n")
+    // oxlint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "")
+    .trim()
+  const [first = "", ...rest] = text.split("\n")
+  const more = rest.join("\n").trim()
+  const whole =
+    first.length > SUBJECT_MAX
+      ? `${first.slice(0, SUBJECT_MAX - 1)}…\n\n${text}`
+      : more === ""
+        ? first
+        : `${first.trimEnd()}\n\n${more}`
+  return whole.slice(0, MESSAGE_MAX)
+}
+
+const WORDS_MAX = 40
+const two = (n: number) => String(n).padStart(2, "0")
+
+/**
+ * A new branch's name: the day, then the plain words of what was asked (branch names here hold
+ * no Chinese), or a changed file's name if it has none. `taken` are names C3Code saved to.
+ */
+export const branchName = (
+  asked: string,
+  changed: ReadonlyArray<string>,
+  day: Date,
+  taken: ReadonlyArray<string>,
+): string => {
+  const words: Array<string> = []
+  // Paths and commands say little in a name; the plain words around them do.
+  for (const part of asked.split(/[^A-Za-z0-9_./-]+/)) {
+    if (!/^[A-Za-z][A-Za-z0-9_-]+$/.test(part)) continue
+    const word = part.toLowerCase().replace(/[_-]+$/, "")
+    if (words.includes(word) || word.length > WORDS_MAX) continue
+    if ([...words, word].join("-").length > WORDS_MAX || words.length === 4) break
+    words.push(word)
+  }
+  if (words.length === 0) {
+    const file = (changed[0]?.split("/").at(-1) ?? "").replace(/\.[^.]*$/, "")
+    words.push(
+      file
+        .replace(/[^A-Za-z0-9_-]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, WORDS_MAX) || "changes",
+    )
+  }
+  const name = `c3code/${two(day.getMonth() + 1)}${two(day.getDate())}-${words.join("-")}`
+  let free = name
+  for (let n = 2; taken.includes(free); n++) free = `${name}-${n}`
+  return free
+}
+
 /** Messages to that agent that the user wrote and that have not gone out. */
 export const queuedForMain = (team: Team) =>
   team.messages.filter(

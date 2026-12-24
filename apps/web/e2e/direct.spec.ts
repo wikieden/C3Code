@@ -24,6 +24,8 @@ test("a small change: typed, done, saved; then more, saved to the same branch", 
   await expect(page.getByRole("button", { name: "团队消息" })).toHaveCount(0)
 
   // The new file has to be looked at first.
+  await expect(page.getByLabel("提交说明")).toHaveValue("登录失败时写一行日志。")
+  await expect(page.getByLabel("分支名")).toHaveValue(/^c3code\/\d{4}-[a-z]+$/)
   await page.getByLabel("分支名").fill("feat/login-log")
   await save(page).click()
   await expect(changes(page).getByRole("alert")).toBeVisible()
@@ -36,6 +38,7 @@ test("a small change: typed, done, saved; then more, saved to the same branch", 
   await expect(changes(page)).toContainText("改了 3 个文件")
   await expect(page.locator("[data-saved]")).toHaveCount(0)
   await expect(page.getByLabel("分支名")).toHaveValue("feat/login-log")
+  await expect(page.getByLabel("提交说明")).toHaveValue("再加一个测试。")
   await page.getByLabel("我看过这些新增的文件").check()
   await save(page).click()
   await expect(page.locator("[data-saved='feat/login-log']")).toBeVisible()
@@ -54,10 +57,23 @@ test("a branch that is taken: said in Chinese, and another name works", async ({
   await expect(page.locator("[data-saved='feat/other']")).toBeVisible()
   // All of it is saved; it can still go to a second branch.
   await page.getByRole("button", { name: "保存到另一个分支…" }).click()
+  await expect(page.getByLabel("提交说明")).toHaveCount(0)
   await page.getByLabel("我看过这些新增的文件").check()
   await page.getByLabel("分支名").fill("feat/second")
   await save(page).click()
   await expect(page.locator("[data-saved='feat/second']")).toBeVisible()
+})
+
+test("the commit message: the user's own words stay, and it cannot be empty", async ({ page }) => {
+  await open(page, "direct")
+  await page.getByLabel("我看过这些新增的文件").check()
+  await page.getByLabel("提交说明").fill(" ")
+  await save(page).click()
+  await expect(changes(page).getByRole("alert")).toHaveText("请写下提交说明。")
+  await page.getByLabel("提交说明").fill("记录登录失败")
+  await say(page, "再加一个测试。")
+  await expect(changes(page)).toContainText("改了 3 个文件")
+  await expect(page.getByLabel("提交说明")).toHaveValue("记录登录失败")
 })
 
 test("while the agent works, the last changes are shown and cannot be saved", async ({ page }) => {

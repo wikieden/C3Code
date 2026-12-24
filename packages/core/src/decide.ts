@@ -498,6 +498,7 @@ const decideGit = (team: Team, command: Exclude<Command, AgentCommand>): Decisio
       if (git.save?.status === "requested") return reject("a save is in progress")
       if (git.blocked !== null) return reject(`a check failed and is waiting for you: ${git.blocked.reason}`)
       const direct = team.mode === "direct"
+      if (!direct && command.message !== undefined) return reject("only a direct task's save takes a commit message")
       const unsavable = direct ? directUnsavable(team, git) : null
       if (unsavable !== null) return reject(unsavable)
       if (!direct && !allMerged(team, git)) return reject("the merged result does not hold every task yet")
@@ -515,6 +516,7 @@ const decideGit = (team: Team, command: Exclude<Command, AgentCommand>): Decisio
         branch: command.branch,
         newFiles: command.newFiles.toSorted(),
         ...(direct ? { from: git.merge.commit! } : {}),
+        ...(command.message === undefined ? {} : { message: command.message }),
       })
       return accept(draft.events, { request })
     }

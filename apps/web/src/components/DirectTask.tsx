@@ -6,11 +6,20 @@
 import type { SaveReasonId, Team } from "@c3code/contracts"
 import { saveReasonId } from "@c3code/contracts"
 import { directUnsavable, notStartable } from "@c3code/core/direct"
-import { type RefObject, useEffect, useId, useRef, useState } from "react"
+import { type RefObject, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useAnnounce } from "../a11y/live.tsx"
 import { useApp } from "../app/App.tsx"
 import { newTeamId } from "../data/store.ts"
-import { allSaved, blocked, choices, directChanges, leadNotices } from "../model/team.ts"
+import {
+  allSaved,
+  blocked,
+  branchName,
+  choices,
+  commitMessage,
+  directChanges,
+  lastChangeRequest,
+  leadNotices,
+} from "../model/team.ts"
 import { PROVIDER_NAME, T, wordsOf } from "../text/zh.ts"
 import { RuntimeSelect } from "./Composer.tsx"
 import { useModal } from "./Dialog.tsx"
@@ -155,26 +164,45 @@ function Save({
   readonly asked: RefObject<number | null>
   readonly field: RefObject<HTMLInputElement | null>
 }) {
-  const { act } = useApp()
+  const { act, state } = useApp()
   const git = team.git!
   const { save, saved, merge } = git
   const [typed, setTyped] = useState<string | null>(null)
-  const [error, setError] = useState<"branch" | "new" | null>(null)
+  const [written, setWritten] = useState<string | null>(null)
+  const [error, setError] = useState<"branch" | "new" | "message" | null>(null)
   const [busy, setBusy] = useState(false)
   const id = useId()
   const { newFiles } = merge
   // Confirmed for this list only: a later turn may add more.
   const list = newFiles.join("\0")
   const [seen, setSeen] = useState<string | null>(null)
-  const branch = typed ?? saved?.branch ?? `c3code/${teamId}`
+  const entries = state.teams.get(teamId)?.entries
+  const suggested = useMemo(() => {
+    const last = lastChangeRequest(team, entries ?? [])
+    const request = last?.text ?? team.goal
+    const taken = [...state.teams.values()].flatMap((t) => (t.id === teamId ? [] : (t.team.git?.save?.branch ?? [])))
+    const day = last?.at == null ? new Date() : new Date(last.at)
+    return { message: commitMessage(request), branch: branchName(request, directChanges(team), day, taken) }
+  }, [team, teamId, entries, state.teams])
+  // The user's own words stay; otherwise both follow what changed last.
+  const branch = typed ?? saved?.branch ?? suggested.branch
+  const message = written ?? suggested.message
+  // Everything is saved already: another branch gets the same commits, so there is none to describe.
+  const describes = !allSaved(team)
   const why = waiting(team)
   const stop = blocked(team)
   const submit = async () => {
     if (!BRANCH.test(branch.trim())) return setError("branch")
     if (newFiles.length > 0 && seen !== list) return setError("new")
+    if (describes && message.trim() === "") return setError("message")
     setBusy(true)
     asked.current = save?.request ?? 0
-    const outcome = await act({ _tag: "SaveResult", branch: branch.trim(), newFiles })
+    const outcome = await act({
+      _tag: "SaveResult",
+      branch: branch.trim(),
+      newFiles,
+      ...(describes ? { message: message.trim() } : {}),
+    })
     // A refused request has no outcome to wait for; the refusal was already announced.
     if (!outcome.ok) asked.current = null
     setBusy(false)
@@ -208,6 +236,29 @@ function Save({
         <p className="note bad">
           {T.save.uncertain} <code>{save.branch}</code>
         </p>
+      )}
+      {describes && (
+        <>
+          <label htmlFor={`${id}-m`}>{T.direct.message}</label>
+          <textarea
+            id={`${id}-m`}
+            className="field"
+            rows={Math.min(6, Math.max(2, message.split("\n").length))}
+            maxLength={4000}
+            value={message}
+            aria-invalid={error === "message"}
+            aria-describedby={error === "message" ? `${id}-me` : undefined}
+            onChange={(e) => {
+              setWritten(e.target.value)
+              setError(null)
+            }}
+          />
+          {error === "message" && (
+            <p className="err" id={`${id}-me`} role="alert">
+              {T.direct.messageRequired}
+            </p>
+          )}
+        </>
       )}
       <label htmlFor={`${id}-b`}>{T.direct.branch}</label>
       <input

@@ -20,6 +20,9 @@ const request = {
   command: { _tag: "CreateTeam", goal: "build", lead: "claude" },
 }
 
+const messageOk = (message: string) =>
+  decodes(UserRequest, user({ _tag: "SaveResult", branch: "work", newFiles: [], message }))
+
 describe("rule 1: commands decode strictly", () => {
   it("every RPC sets strict parse options", () => {
     const names = [...C3Rpcs.requests.keys()]
@@ -131,6 +134,13 @@ describe("M6: the Git layer's contracts decode strictly", () => {
         ok: false,
       })
     }
+  })
+
+  it("SaveResult takes a commit message with some words and no control characters", () => {
+    for (const message of ["Fix the typo", "修一个错字\n\n\t- 说明", "-m"])
+      expect({ message, ok: messageOk(message) }).toMatchObject({ ok: true })
+    for (const message of ["", " \n ", "a\u0000b", "a\u001b[31m", "x".repeat(4001)])
+      expect({ message, ok: messageOk(message) }).toMatchObject({ ok: false })
   })
 
   it("the lead's new tools take no identity and no extra fields", () => {
